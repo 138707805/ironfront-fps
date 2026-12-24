@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#14161f" />
+    <meta name="description" content="브라우저에서 바로 즐기는 로우폴리 3D 거점전 FPS" />
+    <title>IRONFRONT</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M0 0h32v32H0z' fill='%2314161f'/%3E%3Cpath d='M8 5h16v6h-5v10h5v6H8v-6h5V11H8z' fill='%23ffb24a'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-phase="title">
+    <canvas id="view" data-testid="game-canvas" aria-label="게임 화면"></canvas>
+    <div id="vignette" aria-hidden="true"></div>
+    <div id="scope" aria-hidden="true"><i></i></div>
+
+    <main id="title" class="screen" data-testid="title">
+      <div class="title-main">
+        <svg class="logo" viewBox="-4 -4 530 88" role="img" aria-label="IRONFRONT">
+          <defs>
+            <linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6e2"/><stop offset=".52" stop-color="#ffe0ae"/><stop offset=".56" stop-color="#ffb24a"/><stop offset="1" stop-color="#f0742b"/></linearGradient>
+            <mask id="cut"><rect x="-4" y="-4" width="530" height="88" fill="#fff"/><path d="M-4 47L526 40V43.4L-4 50.4Z" fill="#000"/></mask>
+          </defs>
+          <g fill="#0b0d14" opacity=".55" fill-rule="evenodd" transform="translate(3 4)"><path transform="translate(0 0)" d="M0 0H20V80H0Z"/><path transform="translate(27 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(90 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(153 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(224 0)" d="M0 0H48V18H20V32H42V49H20V80H0Z"/><path transform="translate(279 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(342 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(405 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(470 0)" d="M0 0H52V18H36V80H16V18H0Z"/></g>
+          <g fill="url(#lg)" fill-rule="evenodd" mask="url(#cut)"><path transform="translate(0 0)" d="M0 0H20V80H0Z"/><path transform="translate(27 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(90 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(153 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(224 0)" d="M0 0H48V18H20V32H42V49H20V80H0Z"/><path transform="translate(279 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(342 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(405 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(470 0)" d="M0 0H52V18H36V80H16V18H0Z"/></g>
+        </svg>
+        <p class="tagline" data-testid="title-subtitle">세 개의 거점, 하나의 전선.</p>
+        <button id="play" class="play" data-testid="title-play" type="button"><span>PLAY</span><small>바로 전장 투입</small></button>
+        <p class="brief">분대원 6명과 함께 A·B·C 거점을 점령해 적 티켓 200장을 먼저 0으로 만드세요.</p>
+      </div>
+      <section class="controls" data-testid="title-controls" aria-label="조작 안내">
+        <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>슬라이딩</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 · 휠</kbd><span>무기 전환</span></li><li><kbd>G</kbd><span>수류탄</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+        <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 스틱을 끝까지 밀면 달립니다.</p>
+      </section>
+      <footer class="title-foot">
+        <button class="icon-btn js-mute" data-testid="title-mute" type="button" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path class="on" d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/><path class="off" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <span data-testid="title-version" id="version"></span>
+      </footer>
+    </main>
+
+    <div id="hud" data-testid="hud">
+      <header class="top" data-testid="hud-top">
+        <div class="tickets ally">
+          <b data-testid="hud-ticket-allies" id="tk-ally">200</b>
+          <div class="bar"><i id="tb-ally"></i></div>
+        </div>
+        <div class="points">
+          <div class="point" data-testid="point-a" data-point="A" data-owner="neutral" role="img" aria-label="A 거점">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="20"/><circle class="arc" cx="24" cy="24" r="20" pathLength="100" stroke-dasharray="0 100"/></svg><b>A</b>
+          </div>
+          <div class="point" data-testid="point-b" data-point="B" data-owner="neutral" role="img" aria-label="B 거점">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="20"/><circle class="arc" cx="24" cy="24" r="20" pathLength="100" stroke-dasharray="0 100"/></svg><b>B</b>
+          </div>
+          <div class="point" data-testid="point-c" data-point="C" data-owner="neutral" role="img" aria-label="C 거점">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="20"/><circle class="arc" cx="24" cy="24" r="20" pathLength="100" stroke-dasharray="0 100"/></svg><b>C</b>
+          </div>
+        </div>
+        <div class="tickets enemy">
+          <div class="bar"><i id="tb-enemy"></i></div>
+          <b data-testid="hud-ticket-enemies" id="tk-enemy">200</b>
+        </div>
+      </header>
+      <canvas id="minimap" data-testid="minimap" width="300" height="300" aria-label="미니맵"></canvas>
+      <div class="sys">
+        <button class="icon-btn js-mute" data-testid="hud-mute" type="button" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path class="on" d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/><path class="off" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button class="icon-btn" id="btn-pause" data-testid="touch-pause" type="button" aria-label="일시정지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6ZM14 4h4v16h-4Z"/></svg></button>
+      </div>
+      <ol id="killfeed" data-testid="killfeed" aria-label="처치 기록"></ol>
+      <div id="markers" aria-hidden="true"></div>
+      <div id="banner" data-testid="banner" role="status"></div>
+      <div id="capture" data-testid="capture-status"><span></span><div class="bar"><i></i></div></div>
+      <div id="crosshair" data-testid="crosshair" aria-hidden="true"><i></i><i></i><i></i><i></i><u></u></div>
+      <div id="hitmarker" data-testid="hitmarker" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div id="hurtdir" aria-hidden="true"></div>
+      <div id="score" data-testid="kill-confirm" aria-hidden="true"></div>
+      <div class="hp" data-testid="hud-hp-panel">
+        <b data-testid="hud-hp" id="hp">100</b>
+        <div class="bar"><i id="hpbar"></i></div>
+      </div>
+      <div class="ammo" data-testid="hud-ammo-panel">
+        <div class="slots" id="slots"></div>
+        <div class="count"><span id="wname" data-testid="hud-weapon"></span><b data-testid="hud-ammo" id="ammo">30/120</b></div>
+        <div class="nades" data-testid="hud-grenades" id="nades" aria-label="수류탄"></div>
+      </div>
+      <div id="respawn" data-testid="respawn"><p></p><b></b><span>아군 거점이나 기지에서 부활합니다</span></div>
+    </div>
+
+    <div id="touch" data-testid="touch-controls">
+      <div id="look" data-testid="touch-look"></div>
+      <div id="stick" data-testid="touch-joystick"><i></i></div>
+      <button id="t-fire" data-testid="touch-fire" type="button" aria-label="발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2.4 2.6 3.4 5.2 3.4 8H8.6c0-2.8 1-5.4 3.4-8ZM8.6 11.5h6.8V19H8.6ZM7.8 20.4h8.4V22H7.8Z"/></svg></button>
+      <button id="t-ads" data-testid="touch-ads" type="button" aria-label="조준" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 2.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6ZM11 1h2v6h-2ZM11 17h2v6h-2ZM1 11h6v2H1ZM17 11h6v2h-6Z" fill-rule="evenodd"/></svg></button>
+      <button id="t-jump" data-testid="touch-jump" type="button" aria-label="점프"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 7-2 2-5-5-5 5-2-2ZM12 11l7 7-2 2-5-5-5 5-2-2Z"/></svg></button>
+      <button id="t-slide" data-testid="touch-slide" type="button" aria-label="슬라이딩"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21l-7-7 2-2 5 5 5-5 2 2ZM12 13L5 6l2-2 5 5 5-5 2 2Z"/></svg></button>
+      <button id="t-reload" data-testid="touch-reload" type="button" aria-label="재장전"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 0 1 7.4 5H22l-4 5-4-5h2.9A5.4 5.4 0 0 0 12 6.6 5.4 5.4 0 1 0 17.2 13.6h2.7A8 8 0 1 1 12 4Z"/></svg></button>
+      <button id="t-swap" data-testid="touch-swap" type="button" aria-label="무기 전환"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v3h11v3H7v3L2 8.500ZM17 11v3H6v3h11v3l5-4.500Z"/></svg></button>
+      <button id="t-grenade" data-testid="touch-grenade" type="button" aria-label="수류탄"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z"/></svg></button>
+    </div>
+
+    <div id="pause" class="screen modal" data-testid="pause" role="dialog" aria-label="일시정지">
+      <h2>일시정지</h2>
+      <div class="row">
+        <button id="resume" class="btn main" data-testid="pause-resume" type="button">계속하기</button>
+        <button id="quit" class="btn" data-testid="pause-quit" type="button">타이틀로 나가기</button>
+      </div>
+      <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>슬라이딩</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 · 휠</kbd><span>무기 전환</span></li><li><kbd>G</kbd><span>수류탄</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 스틱을 끝까지 밀면 달립니다.</p>
+    </div>
+
+    <div id="end" class="screen modal" data-testid="end" role="dialog" aria-label="매치 결과">
+      <h2 id="end-title" data-testid="end-title"></h2>
+      <p id="end-sub"></p>
+      <dl id="end-stats" data-testid="end-stats"></dl>
+      <div class="row"><button id="again" class="btn main" data-testid="end-restart" type="button">다시 시작</button></div>
+    </div>
+    <noscript>이 게임은 자바스크립트와 WebGL이 필요합니다.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

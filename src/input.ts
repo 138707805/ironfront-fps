@@ -1,0 +1,224 @@
+import { clamp, wrapAngle } from './core/math';
+import { idleInput, type PlayerInput } from './core/sim';
+
+const MOUSE_SENS = 0.0021;
+const TOUCH_SENS = 0.0062;
+const STICK_R = 48;
+const MAX_PITCH = 1.5;
+
+export interface InputHooks {
+  playing(): boolean;
+  /** 현재 배율 (ADS일수록 작아져 감도도 함께 줄어든다) */
+  zoom(): number;
+  pause(): void;
+  mute(): void;
+  weapon(): number;
+}
+
+/** 키보드·마우스·터치를 하나의 PlayerInput으로 합친다. */
+export class Input {
+  readonly state: PlayerInput = idleInput();
+  /** 이번 프레임의 시점 이동량 (무기 스웨이용) */
+  readonly look = { x: 0, y: 0 };
+  touch = matchMedia('(pointer: coarse)').matches;
+  private readonly keys = new Set<string>();
+  private stick = { x: 0, y: 0 };
+  private wasLocked = false;
+  private lockedAt = 0;
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly hooks: InputHooks) {
+    this.setTouch(this.touch);
+    addEventListener('pointerdown', (e) => this.setTouch(e.pointerType !== 'mouse'), true);
+    this.keyboard();
+    this.mouse();
+    this.touchControls();
+  }
+
+  private setTouch(on: boolean): void {
+    this.touch = on;
+    document.body.classList.toggle('touch', on);
+  }
+
+  turn(dx: number, dy: number): void {
+    const s = this.state;
+    s.yaw = wrapAngle(s.yaw - dx);
+    s.pitch = clamp(s.pitch - dy, -MAX_PITCH, MAX_PITCH);
+    this.look.x += dx;
+    this.look.y += dy;
+  }
+
+  clear(): void {
+    const { yaw, pitch } = this.state;
+    Object.assign(this.state, idleInput(), { yaw, pitch });
+    this.keys.clear();
+    this.stick = { x: 0, y: 0 };
+    document.querySelectorAll('#touch .down').forEach((b) => b.classList.remove('down'));
+    document.getElementById('t-ads')!.setAttribute('aria-pressed', 'false');
+  }
+
+  lock(): void {
+    if (this.touch || document.pointerLockElement === this.canvas) return;
+    // 거부돼도(보안 정책, ESC 직후 재요청 제한) 잠금 없이 계속 플레이할 수 있다
+    try {
+      const r = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+      r?.catch?.(() => {});
+    } catch {
+      /* 미지원 환경 */
+    }
+  }
+
+  private axes(): void {
+    const k = (c: string): number => (this.keys.has(c) ? 1 : 0);
+    const s = this.state;
+    s.mx = clamp(k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + this.stick.x, -1, 1);
+    s.mz = clamp(k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - this.stick.y, -1, 1);
+    s.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Math.hypot(this.stick.x, this.stick.y) > 0.94;
+  }
+
+  private keyboard(): void {
+    const s = this.state;
+    addEventListener('keydown', (e) => {
+      if (e.code === 'KeyM' && !e.repeat) this.hooks.mute();
+      if (!this.hooks.playing()) return;
+      if (e.code === 'Escape') return this.hooks.pause();
+      this.keys.add(e.code);
+      if (!e.repeat) {
+        if (e.code === 'Space') s.jump = true;
+        else if (e.code === 'KeyC' || e.code === 'ControlLeft') s.slide = true;
+        else if (e.code === 'KeyR') s.reload = true;
+        else if (e.code === 'KeyG') s.grenade = true;
+        else if (/^Digit[123]$/.test(e.code)) s.weapon = Number(e.code[5]) - 1;
+      }
+      // 스크롤, Ctrl+S 같은 브라우저 단축키가 전투를 방해하지 않게 한다
+      if (e.ctrlKey || ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote'].includes(e.code)) e.preventDefault();
+      this.axes();
+    });
+    addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      this.axes();
+    });
+    addEventListener('blur', () => {
+      if (this.hooks.playing()) this.hooks.pause();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.hooks.playing()) this.hooks.pause();
+    });
+    // Ctrl(슬라이딩)+W(전진)는 브라우저가 탭 닫기로 처리하므로 그 순간에만 확인창을 띄운다
+    addEventListener('beforeunload', (e) => {
+      if (this.hooks.playing() && this.keys.has('ControlLeft')) e.preventDefault();
+    });
+  }
+
+  private mouse(): void {
+    const s = this.state;
+    this.canvas.addEventListener('mousedown', (e) => {
+      if (this.touch || !this.hooks.playing()) return;
+      this.lock();
+      if (e.button === 0) s.fire = true;
+      if (e.button === 2) s.ads = true;
+    });
+    addEventListener('mouseup', (e) => {
+      if (this.touch) return;
+      if (e.button === 0) s.fire = false;
+      if (e.button === 2) s.ads = false;
+    });
+    addEventListener('mousemove', (e) => {
+      if (this.touch || !this.hooks.playing()) return;
+      // 잠금 직후와 간헐적인 커서 재배치 이벤트는 실제 손 움직임이 아니다
+      if (performance.now() - this.lockedAt < 120 || Math.hypot(e.movementX, e.movementY) > 400) return;
+      const k = MOUSE_SENS * this.hooks.zoom();
+      this.turn(e.movementX * k, e.movementY * k);
+    });
+    addEventListener('contextmenu', (e) => e.preventDefault());
+    this.canvas.addEventListener('wheel', (e) => {
+      if (this.hooks.playing()) s.weapon = (this.hooks.weapon() + (e.deltaY > 0 ? 1 : 2)) % 3;
+    }, { passive: true });
+    document.addEventListener('pointerlockchange', () => {
+      const locked = document.pointerLockElement === this.canvas;
+      if (this.wasLocked && !locked && this.hooks.playing()) this.hooks.pause();
+      if (locked) this.lockedAt = performance.now();
+      this.wasLocked = locked;
+    });
+  }
+
+  private touchControls(): void {
+    const s = this.state;
+    /** 한 손가락을 추적하는 드래그 영역 */
+    const drag = (el: HTMLElement, down: (e: PointerEvent) => void, move: (e: PointerEvent, dx: number, dy: number) => void, up: () => void): void => {
+      let id = -1;
+      let x = 0;
+      let y = 0;
+      el.addEventListener('pointerdown', (e) => {
+        if (id !== -1) return;
+        e.preventDefault();
+        id = e.pointerId;
+        x = e.clientX;
+        y = e.clientY;
+        el.setPointerCapture(id);
+        down(e);
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== id) return;
+        move(e, e.clientX - x, e.clientY - y);
+        x = e.clientX;
+        y = e.clientY;
+      });
+      const end = (e: PointerEvent): void => {
+        if (e.pointerId !== id) return;
+        id = -1;
+        up();
+      };
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+    };
+    const look = (_: PointerEvent, dx: number, dy: number): void => {
+      const k = TOUCH_SENS * this.hooks.zoom();
+      this.turn(dx * k, dy * k);
+    };
+    drag(document.getElementById('look')!, () => {}, look, () => {});
+
+    const base = document.getElementById('stick')!;
+    const knob = base.firstElementChild as HTMLElement;
+    const moveStick = (e: PointerEvent): void => {
+      const r = base.getBoundingClientRect();
+      let dx = (e.clientX - r.left - r.width / 2) / STICK_R;
+      let dy = (e.clientY - r.top - r.height / 2) / STICK_R;
+      const l = Math.hypot(dx, dy);
+      if (l > 1) {
+        dx /= l;
+        dy /= l;
+      }
+      this.stick = l < 0.14 ? { x: 0, y: 0 } : { x: dx, y: dy };
+      knob.style.transform = `translate(${dx * STICK_R}px, ${dy * STICK_R}px)`;
+      base.classList.toggle('run', l > 0.94);
+      this.axes();
+    };
+    drag(base, moveStick, moveStick, () => {
+      this.stick = { x: 0, y: 0 };
+      knob.style.transform = '';
+      base.classList.remove('run');
+      this.axes();
+    });
+
+    const button = (id: string, down: () => void, up: () => void = () => {}): void => {
+      const el = document.getElementById(id)!;
+      drag(el, () => {
+        el.classList.add('down');
+        down();
+      }, look, () => {
+        el.classList.remove('down');
+        up();
+      });
+    };
+    button('t-fire', () => (s.fire = true), () => (s.fire = false));
+    button('t-ads', () => {
+      s.ads = !s.ads;
+      document.getElementById('t-ads')!.setAttribute('aria-pressed', String(s.ads));
+    });
+    button('t-jump', () => (s.jump = true));
+    button('t-slide', () => (s.slide = true));
+    button('t-reload', () => (s.reload = true));
+    button('t-grenade', () => (s.grenade = true));
+    button('t-swap', () => (s.weapon = (this.hooks.weapon() + 1) % 3));
+  }
+}
