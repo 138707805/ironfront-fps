@@ -2,6 +2,8 @@
 
 브라우저에서 바로 실행되는 로우폴리 3D 거점전 FPS입니다. 분대원 6명과 함께 적 8명을 상대로 A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
 
+**라이브**: https://ironfront-fps.pages.dev
+
 Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 Canvas로, 소리는 전부 Web Audio 합성으로 만들기 때문에 외부 텍스처·모델·사운드 파일·CDN이 없습니다.
 
 ## 실행
@@ -82,6 +84,15 @@ window.__IRONFRONT__.getState();
 //   points: [{ id, owner, progress, contested }],
 //   bots: { ally, enemy, alive }, fps }
 ```
+
+## 스크린샷
+
+| PC 1280×720 | 모바일 390×844 |
+| --- | --- |
+| ![타이틀](docs/screenshots/pc-title.png) | ![모바일 타이틀](docs/screenshots/mobile-title.png) |
+| ![인게임](docs/screenshots/pc-ingame.png) | ![모바일 인게임](docs/screenshots/mobile-ingame.png) |
+| ![조준](docs/screenshots/pc-ads.png) | |
+| ![사격](docs/screenshots/pc-firing-ads.png) | |
 
 ## 알려진 한계
 
