@@ -5,7 +5,7 @@ import { GRENADE } from '../core/explosion';
 import { clamp } from '../core/math';
 import type { LiveGrenade } from '../core/sim';
 import type { WeaponId } from '../core/weapons';
-import { HAZE_GLSL } from './atmosphere';
+import { AIR, HAZE_GLSL } from './atmosphere';
 import { bulletHole, scorch, softDot, starFlash } from './textures';
 
 const N = 2400;
@@ -99,7 +99,7 @@ export class Fx {
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { map: { value: softDot() }, uScale: { value: 600 } },
+      uniforms: { map: { value: softDot() }, uScale: { value: 600 }, uAir: AIR },
       vertexShader: /* glsl */ `
         attribute vec4 aColor; attribute vec2 aMisc; varying vec4 vC; varying float vAdd; varying vec3 vRay; uniform float uScale;
         void main() {
@@ -116,7 +116,7 @@ export class Fx {
         void main() {
           float a = texture2D(map, gl_PointCoord).a;
           a = mix(smoothstep(0.02, 0.5, a), a * 1.6, vAdd) * vC.a;
-          vec3 c = mix(vC.rgb, hazeColor(normalize(vRay)), hazeAmount(vRay) * (1.0 - vAdd));
+          vec3 c = mix(vC.rgb * mix(AIR_DUST, vec3(1.0), min(1.0, vAdd * 4.0)), hazeColor(normalize(vRay)), hazeAmount(vRay) * (1.0 - vAdd));
           gl_FragColor = vec4(c * a, a * (1.0 - vAdd));
         }`,
     }));

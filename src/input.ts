@@ -1,5 +1,6 @@
 import { clamp, wrapAngle } from './core/math';
 import { idleInput, SPAWN_IDS, type PlayerInput, type SpawnId } from './core/sim';
+import { orderOfKey, ORDERS } from './core/squad';
 import { cycleSlot, slotOfKey } from './core/weapons';
 
 const MOUSE_SENS = 0.0021;
@@ -19,6 +20,12 @@ export interface InputHooks {
   spawn(id: SpawnId): void;
   /** 조준 보조에 따른 터치 시점 감도 배율 */
   assist(): number;
+  /** 분대 명령 패널: 열려 있는지, 여닫기, 고르기 */
+  ordering(): boolean;
+  panel(open: boolean): void;
+  order(o: (typeof ORDERS)[number]): void;
+  drone(): void;
+  scoreboard(open: boolean): void;
 }
 
 /** 키보드·마우스·터치를 하나의 PlayerInput으로 합친다. */
@@ -92,13 +99,20 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.code === 'KeyM' && !e.repeat) this.hooks.mute();
       if (!this.hooks.playing()) return;
-      if (e.code === 'Escape') return this.hooks.pause();
+      if (e.code === 'Escape') {
+        if (this.hooks.ordering()) return this.hooks.panel(false);
+        return this.hooks.pause();
+      }
       this.keys.add(e.code);
       if (!e.repeat) {
         if (e.code === 'Space') s.jump = true;
         else if (e.code === 'KeyC' || e.code === 'ControlLeft') s.slide = true;
         else if (e.code === 'KeyR') s.reload = true;
         else if (e.code === 'KeyG') s.grenade = true;
+        else if (e.code === 'KeyX') this.hooks.panel(!this.hooks.ordering());
+        else if (e.code === 'KeyV') this.hooks.drone();
+        else if (e.code === 'Tab') this.hooks.scoreboard(true);
+        else if (this.hooks.ordering() && orderOfKey(e.code)) this.hooks.order(orderOfKey(e.code)!);
         else if (slotOfKey(e.code) >= 0) {
           // 숫자키는 살아 있으면 무기, 쓰러졌으면 배치 지점
           if (this.hooks.dead()) this.hooks.spawn(SPAWN_IDS[slotOfKey(e.code)]!);
@@ -110,6 +124,7 @@ export class Input {
       this.axes();
     });
     addEventListener('keyup', (e) => {
+      if (e.code === 'Tab' && this.hooks.playing()) this.hooks.scoreboard(false);
       this.keys.delete(e.code);
       this.axes();
     });
@@ -130,6 +145,8 @@ export class Input {
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.touch || !this.hooks.playing()) return;
       if (this.hooks.dead()) return;
+      // 패널을 닫으려고 누른 클릭으로 총이 나가지 않게 한다
+      if (this.hooks.ordering()) return this.hooks.panel(false);
       this.lock();
       if (e.button === 0) s.fire = true;
       if (e.button === 2) s.ads = true;
@@ -140,7 +157,8 @@ export class Input {
       if (e.button === 2) s.ads = false;
     });
     addEventListener('mousemove', (e) => {
-      if (this.touch || !this.hooks.playing()) return;
+      // 명령 패널이 열린 동안 마우스는 시점이 아니라 단추를 고른다
+      if (this.touch || !this.hooks.playing() || this.hooks.ordering()) return;
       // 잠금 직후와 간헐적인 커서 재배치 이벤트는 실제 손 움직임이 아니다
       if (performance.now() - this.lockedAt < 120 || Math.hypot(e.movementX, e.movementY) > 400) return;
       const k = MOUSE_SENS * this.hooks.zoom();
@@ -237,5 +255,7 @@ export class Input {
     button('t-reload', () => (s.reload = true));
     button('t-grenade', () => (s.grenade = true));
     button('t-swap', () => (s.weapon = cycleSlot(this.hooks.weapon(), 1)));
+    button('t-squad', () => this.hooks.panel(!this.hooks.ordering()));
+    button('t-drone', () => this.hooks.drone());
   }
 }

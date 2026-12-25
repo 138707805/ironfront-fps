@@ -1,33 +1,57 @@
 import * as THREE from 'three';
+import { DEFAULT_ENV, ENVIRONMENTS, type Air, type Environment } from '../core/environment';
 import { mulberry32 } from '../core/math';
 import { canvasTexture } from './textures';
 
-/** 태양 방향 (전장 북동쪽 낮은 고도) */
-export const SUN = new THREE.Vector3(0.62, 0.27, -0.7).normalize();
-export const FOG_DENSITY = 0.0058;
+/** 태양(밤에는 달) 방향. 전장 북동쪽이고, 높이는 프리셋이 정한다. */
+export const SUN = new THREE.Vector3();
+
+/** 셰이더 안의 이름 → uAir 배열의 칸 */
+const COLORS: Record<keyof Air, string> = {
+  hazeW: 'HAZE_W', haze: 'HAZE', hazeE: 'HAZE_E', midW: 'MID_W', midE: 'MID_E', highW: 'HIGH_W', highE: 'HIGH_E', zenith: 'ZENITH',
+  cirrusW: 'CIRRUS_W', cirrusE: 'CIRRUS_E', rockW: 'ROCK_W', rockE: 'ROCK_E', halo: 'HALO',
+  waterSky: 'WATER_SKY', waterDeep: 'WATER_DEEP', glint: 'GLINT', foam: 'FOAM', dust: 'DUST',
+};
+const NAMES = Object.keys(COLORS) as (keyof Air)[];
+/**
+ * 모든 재질이 이 배열 하나를 함께 본다. three는 재질마다 유니폼을 복제하지만 형식화 배열은 참조로 넘기므로,
+ * 여기만 고치면 셰이더를 다시 만들지 않고 하늘·안개·물·먼지가 한꺼번에 바뀐다.
+ */
+export const AIR = { value: new Float32Array((NAMES.length + 3) * 3) };
+
+export function setAir(e: Environment): void {
+  SUN.set(0.62, e.sunY, -0.7).normalize();
+  AIR.value.set([...SUN.toArray(), e.fog, e.lowFog, e.stars, e.disc, e.crater, e.cirrus, ...NAMES.flatMap((k) => e.air[k])]);
+}
+setAir(ENVIRONMENTS[DEFAULT_ENV]);
 
 /**
  * 하늘과 안개가 같은 함수를 쓰므로 먼 산·건물이 하늘에 자연스럽게 녹아든다.
  * 안개는 three가 톤매핑·sRGB 변환 뒤에 섞으므로 여기 색은 모두 화면(sRGB) 기준이다.
  */
 export const HAZE_GLSL = /* glsl */ `
-const vec3 SUN = vec3(${SUN.x.toFixed(5)}, ${SUN.y.toFixed(5)}, ${SUN.z.toFixed(5)});
+uniform vec3 uAir[${NAMES.length + 3}];
+#define SUN uAir[0]
+#define AIR_FOG uAir[1]
+#define AIR_SKY uAir[2]
+${NAMES.map((k, i) => `#define AIR_${COLORS[k]} uAir[${i + 3}]`).join('\n')}
 vec3 hazeColor(vec3 dir) {
   float s = clamp(dot(normalize(vec3(dir.x, max(dir.y, 0.0), dir.z)), SUN) * 0.5 + 0.5, 0.0, 1.0);
-  vec3 c = mix(vec3(0.58, 0.56, 0.70), vec3(0.93, 0.66, 0.53), smoothstep(0.15, 0.8, s));
-  return mix(c, vec3(1.0, 0.79, 0.50), smoothstep(0.72, 1.0, s));
+  vec3 c = mix(AIR_HAZE_W, AIR_HAZE, smoothstep(0.15, 0.8, s));
+  return mix(c, AIR_HAZE_E, smoothstep(0.72, 1.0, s));
 }
 /** 거리 안개 + 땅에 깔린 먼지 안개. ray는 카메라에서 그 점까지의 벡터. */
 float hazeAmount(vec3 ray) {
   float dist = length(ray);
-  float far = dist * ${FOG_DENSITY.toFixed(5)};
+  float far = dist * AIR_FOG.x;
   float low = 0.5 * (exp(-max(cameraPosition.y, 0.0) / 5.0) + exp(-max(cameraPosition.y + ray.y, 0.0) / 5.0));
-  return 1.0 - exp(-far * far - max(dist - 14.0, 0.0) * low * 0.0042);
+  return 1.0 - exp(-far * far - max(dist - 14.0, 0.0) * low * AIR_FOG.y);
 }
 `;
 
 /** 기본 fog 청크를 태양 방향 산란 안개로 교체. 재질을 만들기 전에 한 번 호출. */
 export function installFog(): void {
+  for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) s.uniforms.uAir = AIR;
   const c = THREE.ShaderChunk as Record<string, string>;
   c.fog_pars_vertex = /* glsl */ `
 #ifdef USE_FOG
@@ -53,7 +77,7 @@ export function makeSky(time: { value: number }): THREE.Mesh {
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: { uTime: time },
+    uniforms: { uTime: time, uAir: AIR },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -86,30 +110,37 @@ export function makeSky(time: { value: number }): THREE.Mesh {
         float h = max(d.y, 0.0);
         float s = max(dot(d, SUN), 0.0);
         float east = dot(normalize(d.xz + 1e-4), normalize(SUN.xz)) * 0.5 + 0.5;
-        vec3 mid = mix(vec3(0.49, 0.47, 0.74), vec3(0.96, 0.53, 0.46), east);
+        vec3 mid = mix(AIR_MID_W, AIR_MID_E, east);
         vec3 c = mix(hazeColor(d), mid, smoothstep(0.02, 0.30, h));
-        c = mix(c, mix(vec3(0.36, 0.34, 0.66), vec3(0.58, 0.38, 0.62), east), smoothstep(0.16, 0.42, h));
-        c = mix(c, vec3(0.13, 0.21, 0.50), smoothstep(0.30, 0.85, h));
+        c = mix(c, mix(AIR_HIGH_W, AIR_HIGH_E, east), smoothstep(0.16, 0.42, h));
+        c = mix(c, AIR_ZENITH, smoothstep(0.30, 0.85, h));
+        if (AIR_FOG.z > 0.0) {
+          vec2 g = vec2(atan(d.z, d.x) * 58.0, d.y * 72.0);
+          vec2 cell = floor(g);
+          vec2 at = fract(g) - 0.5 - (vec2(hash(cell), hash(cell + 9.0)) - 0.5) * 0.7;
+          float lum = hash(cell + 4.0);
+          c += vec3(0.80, 0.88, 1.0) * smoothstep(0.10, 0.02, length(at)) * step(0.70, lum) * lum * AIR_FOG.z * smoothstep(0.12, 0.4, h);
+        }
         // 새털구름
         vec2 uv = d.xz / (h + 0.18) * vec2(1.1, 2.6) + vec2(uTime * 0.004, 0.0);
         float n = noise(uv) * 0.5 + noise(uv * 2.3 + 7.0) * 0.3 + noise(uv * 5.1) * 0.2;
         float cirrus = smoothstep(0.52, 0.86, n) * smoothstep(0.05, 0.25, h);
-        c = mix(c, mix(vec3(0.80, 0.62, 0.72), vec3(1.0, 0.82, 0.62), east), cirrus * 0.55);
+        c = mix(c, mix(AIR_CIRRUS_W, AIR_CIRRUS_E, east), cirrus * AIR_SKY.z);
         // 태양: 넓은 빛번짐 + 코로나 + 원반
-        c += vec3(1.0, 0.52, 0.20) * pow(s, 7.0) * 0.26;
-        c += vec3(1.0, 0.72, 0.36) * pow(s, 60.0) * 0.26;
-        c += vec3(1.0, 0.86, 0.60) * pow(s, 500.0) * 0.28;
-        c = mix(c, vec3(1.0, 1.0, 0.94), smoothstep(0.9987, 0.9990, s));
+        c += AIR_HALO * vec3(1.0, 0.52, 0.20) * pow(s, 7.0) * 0.26;
+        c += AIR_HALO * vec3(1.0, 0.72, 0.36) * pow(s, 60.0) * 0.26;
+        c += AIR_HALO * vec3(1.0, 0.86, 0.60) * pow(s, 500.0) * 0.28;
+        c = mix(c, vec3(1.0, 1.0, 0.94) * (1.0 - AIR_SKY.y * smoothstep(0.35, 0.75, noise(d.xy * 48.0))), smoothstep(0.9987, 0.9990, s) * AIR_SKY.x);
         // 겹겹의 먼 능선 실루엣: 뒤로 갈수록 하늘색에 녹는다
         float az = atan(d.z, d.x) / 6.28318 + 0.5;
         for (int k = 0; k < 3; k++) {
           float fk = float(k);
           float top = 0.235 - fk * 0.045 + ridge(az, 13.0 + fk * 8.0, 3.0 + fk * 11.0) * (0.10 - fk * 0.012) - 0.05;
           float edge = smoothstep(0.0, 0.0025, top - d.y);
-          vec3 rock = mix(vec3(0.36, 0.30, 0.52), vec3(0.72, 0.40, 0.40), east);
+          vec3 rock = mix(AIR_ROCK_W, AIR_ROCK_E, east);
           // 산 아래쪽은 먼지에 잠긴다
           vec3 body = mix(rock, hazeColor(d), 0.62 - fk * 0.14 + smoothstep(top, top - 0.13, d.y) * 0.32);
-          body += vec3(1.0, 0.55, 0.22) * pow(s, 18.0) * 0.22;
+          body += AIR_HALO * vec3(1.0, 0.55, 0.22) * pow(s, 18.0) * 0.22;
           c = mix(c, body, edge * 0.94);
         }
         c += (hash(gl_FragCoord.xy) - 0.5) / 255.0;

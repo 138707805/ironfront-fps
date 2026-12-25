@@ -8,22 +8,29 @@ import type { Owner, PointId } from './core/conquest';
 import { BattleRecord, makeReport, type Report } from './core/ending';
 import { GRENADE } from './core/explosion';
 import { gapTo } from './core/covers';
-import { ARC_TIME, bearing, HEAVY_DAMAGE, streakLabel } from './core/feedback';
+import { readFitting, type Attachment, type Fittable } from './core/attachments';
+import { DRONE_FULL } from './core/drone';
+import { ENVIRONMENTS, readEnv, type EnvId } from './core/environment';
+import { ARC_TIME, bearing, closeShake, HEAVY_DAMAGE, Hitstop, streakLabel, winLabel } from './core/feedback';
 import type { Nav } from './core/nav';
 import { raySoldier } from './core/hit';
 import { makeBody } from './core/physics';
 import { Radio } from './core/radio';
 import { BOT_VS_PLAYER, idleInput, makeNav, Sim, type GameEvent, type Soldier, type SpawnId } from './core/sim';
 import { blocked, rayWorld } from './core/solids';
+import { makeScoreboard } from './core/scoreboard';
+import { squadOf, type OrderType } from './core/squad';
 import { recoilKick } from './core/weapons';
 import { Sound } from './audio';
 import { Input } from './input';
 import { BRIEFING, RADIO, type CodexTab, type RadioKind } from './story';
 import { Hud } from './ui/hud';
+import { Panels } from './ui/panels';
 import { StoryUi } from './ui/story';
 import { installFog, SUN } from './view/atmosphere';
 import { Fx } from './view/fx';
 import { gearColors, SoldierView } from './view/soldiers';
+import { Tactics } from './view/tactics';
 import { ViewModel } from './view/viewmodel';
 import { World } from './view/world';
 
@@ -34,6 +41,27 @@ const MAX_DPR = 1.5;
 const MAX_RAISES = 3;
 /** 세로 화면에서도 확보할 최소 가로 시야 비율 */
 const MIN_ASPECT = 0.62;
+/** 이 간격(초) 안에 이어 쏘면 같은 연사로 보고 반동 패턴을 이어 간다 */
+const BURST_GAP = 0.35;
+/** 장비 설정을 만지는 동안 부활을 붙잡아 두는 남은 시간(초) */
+const HOLD_RESPAWN = 0.6;
+
+const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env' } as const;
+// 저장소가 막힌 환경(사생활 보호 모드 등)에서도 선택은 이번 접속 동안 유지된다
+const load = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const save = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* 저장하지 못해도 게임은 계속된다 */
+  }
+};
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const v1 = new THREE.Vector3();
@@ -63,6 +91,15 @@ export class Game {
   private readonly input: Input;
   private readonly sound = new Sound();
   private readonly story = new StoryUi();
+  private readonly panels: Panels;
+  private readonly tactics: Tactics;
+  /** 고른 부착물. Sim과 함께 보므로 바꾸면 다음 스폰부터 달린다. */
+  private readonly fitting = readFitting(load(KEY.fitting));
+  private envId: EnvId = readEnv(load(KEY.env));
+  private readonly hitstop = new Hitstop();
+  /** 이어 쏜 탄 수 */
+  private burst = 0;
+  private boardT = 0;
   private readonly briefing = new Briefing();
   private radio = new Radio();
   private record = new BattleRecord();
@@ -105,7 +142,6 @@ export class Game {
     const r = this.renderer;
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 0.92;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.shadowMap.autoUpdate = false;
@@ -120,14 +156,28 @@ export class Game {
     this.nades = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), new THREE.MeshLambertMaterial({ color: 0x55703a }), 16);
     this.nades.frustumCulled = false;
     this.nades.castShadow = true;
-    this.world.scene.add(this.fx.group, this.troops.group, this.nades);
+    this.tactics = new Tactics(this.world.time);
+    this.world.scene.add(this.fx.group, this.troops.group, this.nades, this.tactics.mesh);
     this.hud = new Hud(this.layout, (id) => this.chooseSpawn(id), () => {
       this.sound.ui();
       this.input.lock();
     });
 
+    this.panels = new Panels({
+      order: (o) => this.command(o.type, o.point),
+      attach: (id, a) => {
+        this.sound.ui();
+        this.attach(id, a);
+      },
+      environment: (id) => {
+        this.sound.ui();
+        this.setEnvironment(id);
+      },
+    });
+    this.setEnvironment(this.envId);
+
     this.input = new Input(canvas, {
-      playing: () => this.phase === 'playing',
+      playing: () => this.phase === 'playing' && !this.panels.equipping,
       zoom: () => Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((fitFov(BASE_FOV, this.camera.aspect) * Math.PI) / 360),
       pause: () => this.pause(),
       mute: () => this.toggleMute(),
@@ -135,6 +185,11 @@ export class Game {
       dead: () => !this.sim.player.alive,
       spawn: (id) => this.chooseSpawn(id),
       assist: () => assistGain(this.aim),
+      ordering: () => this.panels.ordering,
+      panel: (open) => this.showOrders(open),
+      order: (o) => this.command(o.type, o.point),
+      drone: () => this.callDrone(),
+      scoreboard: (open) => this.showBoard(open),
     });
     this.dpr = Math.min(devicePixelRatio, MAX_DPR);
     this.resize();
@@ -183,6 +238,20 @@ export class Game {
       e.preventDefault();
     });
     on('btn-pause', () => this.pause());
+    on('hud-squad', () => this.showOrders(!this.panels.ordering));
+    on('hud-drone', () => this.callDrone());
+    document.querySelectorAll('.js-score').forEach((b) => b.addEventListener('click', () => {
+      this.sound.start();
+      this.sound.ui();
+      this.showBoard(!this.panels.scoring);
+    }));
+    $('scoreboard').addEventListener('click', () => this.showBoard(false));
+    document.querySelectorAll('.js-loadout').forEach((b) => b.addEventListener('click', () => {
+      this.sound.start();
+      this.sound.ui();
+      this.input.clear();
+      this.panels.openLoadout();
+    }));
     document.querySelectorAll('.js-mute').forEach((b) => b.addEventListener('click', () => {
       this.sound.start();
       this.toggleMute();
@@ -220,10 +289,59 @@ export class Game {
     }
   }
 
+  /** 명령 패널. PC에서는 커서를 풀어 단추도 누를 수 있게 하고, 닫으면 다시 잠근다. 이동은 계속된다. */
+  private showOrders(open: boolean): void {
+    if (open === this.panels.ordering || (open && (this.phase !== 'playing' || !this.sim.player.alive))) return;
+    this.panels.showOrders(open);
+    if (open) {
+      this.input.state.fire = false;
+      this.input.unlock();
+    } else if (this.phase === 'playing' && this.sim.player.alive) {
+      // 단추에 남은 초점이 Space·Enter를 가로채지 않게 한다
+      (document.activeElement as HTMLElement | null)?.blur();
+      this.input.lock();
+    }
+  }
+  private command(type: OrderType, point?: PointId): boolean {
+    if (this.phase !== 'playing') return false;
+    this.sim.command(type, point);
+    this.showOrders(false);
+    return true;
+  }
+  private callDrone(): boolean {
+    if (this.phase !== 'playing' || !this.sim.player.alive) return false;
+    const ok = this.sim.launchDrone();
+    if (!ok) this.sound.dry();
+    return ok;
+  }
+  private showBoard(open: boolean): void {
+    if (open && this.phase !== 'playing' && this.phase !== 'paused') return;
+    this.panels.showBoard(open);
+    this.boardT = 0;
+    if (open) this.panels.fillBoard(makeScoreboard(this.sim, this.record));
+  }
+  private attach(id: Fittable, a: Attachment | null): void {
+    this.fitting[id] = a;
+    save(KEY.fitting, JSON.stringify(this.fitting));
+    this.panels.showChoice(this.fitting, this.envId);
+  }
+  private setEnvironment(id: EnvId): void {
+    this.envId = id;
+    const e = ENVIRONMENTS[id];
+    save(KEY.env, id);
+    this.world.setEnvironment(e);
+    this.vm.setEnvironment(e);
+    this.renderer.toneMappingExposure = e.exposure;
+    this.panels.showChoice(this.fitting, id);
+  }
+
   private setPhase(p: Phase): void {
     this.phase = p;
     document.body.dataset.phase = p;
     this.story.closeCodex();
+    this.panels.closeLoadout();
+    this.showOrders(false);
+    this.showBoard(false);
     this.input.clear();
     if (p !== 'playing') {
       if (document.pointerLockElement) document.exitPointerLock();
@@ -237,7 +355,7 @@ export class Game {
 
   startMatch(): void {
     this.briefing.skip();
-    this.sim = new Sim(this.layout, this.nav, Date.now());
+    this.sim = new Sim(this.layout, this.nav, Date.now(), false, this.fitting);
     this.record = new BattleRecord();
     this.radio = new Radio();
     this.radio.say('start', 0);
@@ -338,7 +456,8 @@ export class Game {
     if (raw <= 0) return;
     this.adapt(raw);
     const paused = this.phase === 'paused';
-    const dt = paused ? 0 : Math.min(raw, 0.25);
+    const step = Math.min(raw, 0.25);
+    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) : step;
     this.frameNo++;
     if (this.phase === 'briefing') {
       this.briefing.step(dt);
@@ -350,6 +469,8 @@ export class Game {
     document.body.classList.toggle('dead', (this.phase === 'playing' || paused) && !sim.player.alive);
     if (dt) {
       this.aimAssist(dt);
+      const me = sim.player;
+      if (this.panels.equipping && this.phase === 'playing' && !me.alive) me.respawnT = Math.max(me.respawnT, HOLD_RESPAWN);
       sim.step(dt, this.phase === 'playing' ? this.input.state : idleInput());
       for (const e of sim.events) {
         if (!sim.demo) {
@@ -383,6 +504,7 @@ export class Game {
     this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
     this.fx.update(dt, this.camera, h);
     this.troops.update(sim, dt, this.camera);
+    this.tactics.update(sim);
     sim.grenades.forEach((g, i) => this.nades.setMatrixAt(i, new THREE.Matrix4().makeTranslation(g.x, g.y, g.z)));
     this.nades.count = Math.min(16, sim.grenades.length);
     this.nades.visible = this.nades.count > 0;
@@ -399,6 +521,12 @@ export class Game {
       r.clearDepth();
       r.render(this.vm.scene, this.vm.camera);
       this.hud.update(sim, dt, this.camera, { ...this.sight(), assist: !!this.aim });
+      this.panels.update(sim);
+      this.boardT += dt;
+      if (this.panels.scoring && this.boardT > 0.4) {
+        this.boardT = 0;
+        this.panels.fillBoard(makeScoreboard(sim, this.record));
+      }
       const nade = sim.incoming();
       this.warnT = nade ? this.warnT - dt : 0;
       if (nade && dt && this.warnT <= 0) {
@@ -464,7 +592,7 @@ export class Game {
     // 연사가 끝나면 반동의 일부를 되돌린다
     this.sinceShot += dt;
     if (this.sinceShot > 0.1 && this.recover > 0) {
-      const back = this.recover * damp(9, dt);
+      const back = this.recover * damp(9 * p.loadout.def.recover, dt);
       this.recover -= back;
       i.pitch -= back;
     }
@@ -568,8 +696,10 @@ export class Game {
     this.emitT += dt;
     if (this.emitT < 0.11) return;
     this.emitT = 0;
-    for (let i = 0; i < 2; i++) {
-      this.fx.emit({ x: c.x + rnd(11), y: Math.max(0.3, c.y + rnd(4)), z: c.z + rnd(11), vx: 0.5 + rnd(0.3), vy: rnd(0.16), vz: rnd(0.3), life: 4 + Math.random() * 2, size: 0.045, color: 0xffd08a, alpha: 0.55, add: 1 });
+    const { rain, mist } = ENVIRONMENTS[this.envId];
+    // 비가 오면 먼지가 가라앉는다
+    for (let i = 0; i < (rain ? 0 : 2); i++) {
+      this.fx.emit({ x: c.x + rnd(11), y: Math.max(0.3, c.y + rnd(4)), z: c.z + rnd(11), vx: 0.5 + rnd(0.3), vy: rnd(0.16), vz: rnd(0.3), life: 4 + Math.random() * 2, size: 0.045, color: 0xffd08a, alpha: mist ? 0.2 : 0.55, add: 1 });
     }
     for (const s of this.layout.smokes) {
       if (s.kind === 0 && Math.random() > 0.22) continue;
@@ -602,6 +732,8 @@ export class Game {
         if (e.by === me && e.victim !== me) {
           hud.hit(e.head, e.lethal);
           sound.hit(e.head);
+          this.hitstop.add(e.lethal);
+          this.trauma = Math.max(this.trauma, closeShake(Math.hypot(e.victim.x - me.x, e.victim.z - me.z)));
         }
         if (e.victim === me && live) {
           const heavy = e.head || e.damage >= HEAVY_DAMAGE;
@@ -621,9 +753,11 @@ export class Game {
         if (e.by === me && e.victim !== me) {
           hud.confirm(e.victim, e.head);
           sound.kill(e.head);
+          sound.ping();
         }
         if (e.victim === me) {
           hud.killedBy(e.by, e.cause);
+          this.showOrders(false);
           hud.openSpawn();
           sim.openSpawnSelect();
           this.ghostA = me.yaw;
@@ -634,6 +768,15 @@ export class Game {
       case 'streak':
         hud.streak(e.count);
         if (e.count >= 2) sound.streak(e.count);
+        break;
+      case 'winstreak':
+        sound.winstreak();
+        break;
+      case 'order':
+        sound.order();
+        break;
+      case 'drone':
+        sound.drone(e.on);
         break;
       case 'cover': {
         fx.cover(e.cover, e.at, e.broke);
@@ -724,14 +867,16 @@ export class Game {
     const { fx, sound } = this;
     const mine = !who.brain;
     if (mine) {
-      const kick = recoilKick(who.loadout.def, who.ads, Math.random);
+      this.burst = this.sinceShot < BURST_GAP ? this.burst + 1 : 0;
+      const quiet = who.loadout.slot.fitted === 'suppressor';
+      const kick = recoilKick(who.loadout.def, who.ads, Math.random, this.burst);
       this.input.state.pitch = clamp(this.input.state.pitch + kick.pitch, -1.5, 1.5);
       this.input.state.yaw += kick.yaw;
       this.recover += kick.pitch * 0.62;
       this.punch += kick.pitch * 0.45;
       this.sinceShot = 0;
       this.vm.fired(e.weapon);
-      sound.gun(e.weapon);
+      sound.gun(e.weapon, 0, 0, quiet);
       sound.casing(e.weapon);
       this.vm.muzzleWorld(this.camera, who.ads, e.weapon, v1);
       right.setFromMatrixColumn(this.camera.matrixWorld, 0);
@@ -745,7 +890,7 @@ export class Game {
     }
     const from = v1.clone();
     const near = from.distanceTo(this.camera.position) < 26;
-    if (mine) fx.muzzle(from, 0, e.weapon === 'smg' ? 22 : 34);
+    if (mine) fx.muzzle(from, 0, who.loadout.slot.fitted === 'suppressor' ? 5 : e.weapon === 'smg' ? 22 : 34);
     else fx.muzzle(from, e.weapon === 'shotgun' ? 1.5 : e.weapon === 'smg' ? 0.8 : 1.05, near ? 20 : 0);
     const col = who.team === 'ally' ? 0xffd884 : 0xff8a58;
     e.impacts.forEach((q, i) => {
@@ -780,6 +925,7 @@ export class Game {
         x: p.x, y: p.y, z: p.z, hp: Math.ceil(p.hp), ammo: p.loadout.slot.mag, reserve: p.loadout.slot.reserve,
         weapon: p.loadout.def.id, ads: p.ads > 0.5,
         dead: !p.alive, respawnRemaining: p.alive ? 0 : Math.max(0, p.respawnT), weaponName: p.loadout.def.name,
+        attachment: sim.attachment,
         moving: p.alive && Math.hypot(p.vx, p.vz) > 0.5, yaw: p.yaw, pitch: p.pitch, kills: p.kills, deaths: p.deaths, grenades: sim.grenadeCount,
       },
       spawn: {
@@ -788,7 +934,21 @@ export class Game {
         remaining: p.alive ? 0 : Math.max(0, p.respawnT),
       },
       destructibles: { total: covers.length, alive: alive.length, destroyed: covers.length - alive.length, barrelsAlive: alive.filter((c) => c.def.kind === 'barrel').length },
-      killstreak: { count: streak, label: streak ? streakLabel(streak) : '' },
+      killstreak: { count: streak, label: streak ? streakLabel(streak) : '', run: sim.run, badge: winLabel(sim.run) },
+      squad: { order: sim.order && { ...sim.order }, members: squadOf(sim), panelOpen: this.panels.ordering },
+      drone: {
+        charge: sim.drone.charge, ready: sim.drone.ready, active: sim.drone.active, remaining: sim.drone.remaining,
+        scans: sim.drone.scans(soldiers).map(({ x, z }) => ({ x, z })),
+      },
+      attachments: { ...this.fitting },
+      stealth: { exposed: sim.exposed, lastNoiseAt: sim.noise && { ...sim.noise }, noiseRadius: p.loadout.def.noise },
+      feel: {
+        // 순간 값이라, 마지막으로 건 히트스톱의 길이를 1초 동안 남긴다
+        hitstopMs: this.hitstop.since < 1000 ? this.hitstop.last : 0, hitstopLeft: this.hitstop.left,
+        shake: this.trauma, recoil: ((this.recover + this.punch) * 180) / Math.PI,
+      },
+      environment: { preset: this.envId, rain: ENVIRONMENTS[this.envId].rain, fog: ENVIRONMENTS[this.envId].fog },
+      scoreboard: { open: this.panels.scoring, ...makeScoreboard(sim, this.record) },
       aimAssist: { enabled: this.assistOn, targetAngle: this.aim ? this.aim.angle : null },
       // 방금 맞은 방향이 우선, 없으면 날아오는 적 수류탄
       incoming: hit
@@ -874,6 +1034,29 @@ export class Game {
       return !!e;
     },
     setAimAssist: (on: boolean): void => this.setAssist(on),
+    /** 패널 없이 분대에 명령한다. point를 비우면 규칙이 거점을 고른다. */
+    squadOrder: (type: OrderType, point?: PointId): boolean => ['follow', 'attack', 'defend'].includes(type) && this.command(type, point),
+    /** 드론 게이지를 n만큼 채운다 (기본: 가득) */
+    chargeDrone: (n = DRONE_FULL): boolean => {
+      if (this.phase !== 'playing') return false;
+      this.sim.drone.gain(n);
+      return true;
+    },
+    launchDrone: (): boolean => this.callDrone(),
+    /** 부착물을 고르고, 매치 중이면 지금 든 총에도 바로 단다 (탄약은 가득 찬다) */
+    setAttachment: (weapon: Fittable, attachment: Attachment | null): boolean => {
+      if (!(weapon in this.fitting) || !['scope', 'suppressor', 'extended', null].includes(attachment)) return false;
+      this.attach(weapon, attachment);
+      if (this.phase !== 'playing') return true;
+      this.sim.equip();
+      this.sim.player.loadout.refill();
+      return true;
+    },
+    setEnvironment: (preset: EnvId): boolean => {
+      if (!Object.hasOwn(ENVIRONMENTS, preset)) return false;
+      this.setEnvironment(preset);
+      return true;
+    },
     /** yaw(라디안, 0 = 북쪽 -z)를 주면 시선도 함께 돌린다 */
     teleport: (x: number, y: number, z: number, yaw?: number): boolean => {
       const p = this.sim.player;

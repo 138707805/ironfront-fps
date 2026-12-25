@@ -1,17 +1,20 @@
 import { makeBrain, updateBot, type Brain } from './ai';
+import { attachmentOf, fit, noFitting, type Attachment, type Fitting } from './attachments';
 import {
   drainTickets, inZone, loseTickets, makePoint, makeTickets, stepPoint, winnerOf,
-  type CaptureEvent, type Point, type Tickets,
+  type CaptureEvent, type Point, type PointId, type Tickets,
 } from './conquest';
+import { Drone, GAIN } from './drone';
 import { centerOf, CHAIN_DELAY, gapTo, makeCovers, restsOn, type Cover } from './covers';
 import { BARREL_BLAST, blastAt, blastDamage, GRENADE, predictBlast, stepGrenade, type Blast, type Grenade } from './explosion';
-import { bearing, KillStreak } from './feedback';
+import { bearing, KillStreak, WIN_STREAK } from './feedback';
 import { raySoldier } from './hit';
 import { BASES, HALF_X, HALF_Z, POINT_DEFS, type Layout } from './layout';
 import { clamp, dirFromAngles, mulberry32, other, yawTo, type Rng, type Team, type Vec3 } from './math';
 import { Nav } from './nav';
 import { makeBody, PHYS, stepBody, type Body } from './physics';
 import { blocked, rayWorld, type Material, type Solid } from './solids';
+import { targetPoint, type Order, type OrderType } from './squad';
 import { damageAt, Loadout, scatter, spreadOf, type WeaponId } from './weapons';
 import { SQUADS } from '../story';
 
@@ -34,6 +37,9 @@ const STAGGER = 0.24;
 const STAGGER_GAP = 0.9;
 /** 이 거리 안에 떨어질 적 수류탄을 경고한다 */
 const WARN_RANGE = 11;
+/** 총성으로 들킨 뒤 위치가 드러나 있는 시간과, 들은 적이 경계하는 시간(초) */
+export const EXPOSE_TIME = 2.5;
+const ALERT_TIME = 3;
 
 export type SpawnId = 'hq' | 'a' | 'b' | 'c';
 export const SPAWN_IDS: readonly SpawnId[] = ['hq', 'a', 'b', 'c'];
@@ -99,6 +105,10 @@ export type GameEvent =
   | { t: 'hit'; by: Soldier; victim: Soldier; damage: number; head: boolean; lethal: boolean; from: Vec3 }
   | { t: 'kill'; by: Soldier; victim: Soldier; head: boolean; cause: Cause }
   | { t: 'streak'; count: number }
+  /** 쓰러지지 않고 이어 온 처치가 '연승' 단위에 닿음 */
+  | { t: 'winstreak'; run: number }
+  | { t: 'order'; order: Order }
+  | { t: 'drone'; on: boolean }
   | { t: 'cover'; cover: Cover; by: Soldier; at: Vec3; broke: boolean }
   | { t: 'shout' | 'lob'; who: Soldier }
   | { t: 'point'; point: Point; ev: CaptureEvent }
@@ -131,6 +141,13 @@ export class Sim {
   readonly player: Soldier;
   readonly grenades: LiveGrenade[] = [];
   readonly streak = new KillStreak();
+  /** 마지막으로 쓰러진 뒤의 처치 수 */
+  run = 0;
+  readonly drone = new Drone();
+  /** 분대 명령. null이면 분대원이 스스로 거점을 고른다. */
+  order: Order | null = null;
+  /** 마지막으로 적에게 들린 내 총성 */
+  noise: { x: number; z: number; time: number } | null = null;
   /** 봇 AI 정지 (자동 검증용) */
   frozen = false;
   /** 팀별 다음 수류탄까지 남은 시간: 한꺼번에 쏟아지지 않게 */
@@ -145,12 +162,16 @@ export class Sim {
   pathBudget = 0;
   readonly rng: Rng;
   private supplyT = 0;
+  private lastPoint: PointId | null = null;
   /** 엄폐물이 아닌 지형: 폭발로부터 엄폐물을 가려 주는 것들 */
   private readonly terrain: readonly Solid[];
   private readonly coverOf: ReadonlyMap<Solid, Cover>;
 
-  /** demo: 타이틀 배경용. 플레이어 없이 봇만 싸우고 티켓은 줄지 않는다. */
-  constructor(layout: Layout, readonly nav: Nav, seed: number, readonly demo = false) {
+  /**
+   * demo: 타이틀 배경용. 플레이어 없이 봇만 싸우고 티켓은 줄지 않는다.
+   * fitting: 고른 부착물. 도중에 바꾸면 다음 스폰부터 단다.
+   */
+  constructor(layout: Layout, readonly nav: Nav, seed: number, readonly demo = false, public fitting: Fitting = noFitting()) {
     this.solids = layout.solids.slice();
     this.covers = makeCovers(layout.covers);
     this.coverOf = new Map(this.covers.map((c) => [c.def.solid, c]));
@@ -209,6 +230,36 @@ export class Sim {
     return owned.sort((a, b) => gap(a) - gap(b))[0] ?? BASES[s.team];
   }
 
+  /** 분대 전체에 명령을 내린다. 거점을 비우면 targetPoint가 정한다. */
+  command(type: OrderType, pick?: PointId): Order {
+    const point = targetPoint(type, pick, this.lastPoint, this.points, this.player);
+    if (point) this.lastPoint = point;
+    this.order = { type, point, since: this.time };
+    // 다음 틱에 바로 새 길을 찾는다
+    for (const s of this.soldiers) if (s.team === 'ally' && s.brain) s.brain.repathT = 0;
+    this.events.push({ t: 'order', order: this.order });
+    return this.order;
+  }
+  launchDrone(): boolean {
+    if (!this.drone.launch()) return false;
+    this.events.push({ t: 'drone', on: true });
+    return true;
+  }
+  /** 고른 부착물을 플레이어의 총에 단다. 탄약은 refill이 채운다. */
+  equip(): void {
+    for (const slot of this.player.loadout.slots) {
+      slot.fitted = attachmentOf(this.fitting, slot.def.id);
+      slot.def = fit(slot.def.id, slot.fitted);
+    }
+  }
+  get attachment(): Attachment | null {
+    return this.player.loadout.slot.fitted ?? null;
+  }
+  /** 총성으로 위치가 드러나 있는지 */
+  get exposed(): boolean {
+    return !!this.noise && this.time - this.noise.time < EXPOSE_TIME;
+  }
+
   spawn(s: Soldier, atBase = false): void {
     const pick = s.brain ? null : this.spawnPick;
     if (pick) this.spawnPick = null;
@@ -236,6 +287,7 @@ export class Sim {
     s.ads = 0;
     s.spawnAt = this.time;
     s.hurtAt = -99;
+    if (!s.brain) this.equip();
     s.loadout.refill();
     if (s.brain) {
       s.loadout.slot.reserve = Infinity;
@@ -273,13 +325,17 @@ export class Sim {
     this.nadeGap.ally -= dt;
     this.nadeGap.enemy -= dt;
     this.stepGrenades(dt);
+    if (this.drone.update(dt)) this.events.push({ t: 'drone', on: false });
     for (const c of this.covers) if (c.fuse > 0 && (c.fuse -= dt) <= 0) this.breakCover(c, c.by!);
     for (const p of this.points) {
       const count = (t: Team): number => this.soldiers.filter((s) => s.alive && s.team === t && inZone(p, s)).length;
       const ev = stepPoint(p, count('ally'), count('enemy'), dt);
       if (!ev) continue;
       this.events.push({ t: 'point', point: p, ev });
-      if (ev.kind === 'captured' && ev.team === 'ally' && this.player.alive && inZone(p, this.player)) this.captures++;
+      if (ev.kind === 'captured' && ev.team === 'ally' && this.player.alive && inZone(p, this.player)) {
+        this.captures++;
+        this.drone.gain(GAIN.point);
+      }
     }
     if (this.demo) return;
     drainTickets(this.tickets, this.points, dt);
@@ -390,9 +446,18 @@ export class Sim {
       }
     }
     this.events.push({ t: 'shot', who: s, weapon: w.id, impacts });
+    if (!s.brain && w.noise) this.alarm(s, w.noise);
     for (const [v, h] of hurt) this.damage(v, h.dmg, s, h.head, w.id);
     for (const [c, h] of struck) this.damageCover(c, h.dmg * (s.brain ? BOT_VS_COVER : 1), s, h.at);
     return true;
+  }
+
+  /** 플레이어의 총성: 들리는 거리의 적이 쏜 자리를 돌아보고, 내 위치가 잠시 드러난다. */
+  private alarm(s: Soldier, range: number): void {
+    this.noise = { x: s.x, z: s.z, time: this.time };
+    for (const e of this.soldiers) {
+      if (e.brain && e.team !== s.team && Math.hypot(e.x - s.x, e.z - s.z) <= range) e.brain.alertT = ALERT_TIME;
+    }
   }
 
   /** from: 피해가 날아온 지점 (폭발이면 폭심) */
@@ -419,7 +484,12 @@ export class Sim {
     if (by.team !== v.team) by.kills++;
     if (!this.demo) loseTickets(this.tickets, v.team);
     this.events.push({ t: 'kill', by, victim: v, head, cause });
-    if (by === this.player && v.team !== by.team) this.events.push({ t: 'streak', count: this.streak.add(this.time) });
+    if (v === this.player) this.run = 0;
+    if (by !== this.player || v.team === by.team) return;
+    this.events.push({ t: 'streak', count: this.streak.add(this.time) });
+    if (++this.run % WIN_STREAK === 0) this.events.push({ t: 'winstreak', run: this.run });
+    // 아군 거점에 들어온 적을 막아 내면 거점 몫으로 쳐준다
+    this.drone.gain(this.points.some((p) => p.owner === 'ally' && inZone(p, v)) ? GAIN.point : GAIN.kill);
   }
   staggered(s: Soldier): boolean {
     return !!s.brain && this.time - s.brain.staggerAt < STAGGER;

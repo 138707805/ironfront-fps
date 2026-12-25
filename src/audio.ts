@@ -129,9 +129,16 @@ export class Sound {
   }
 
   /** dist 0 = 내 총. 멀수록 작고 둔탁하고 울린다. */
-  gun(id: WeaponId, dist = 0, pan = 0): void {
+  gun(id: WeaponId, dist = 0, pan = 0, quiet = false): void {
     const t = this.now(dist < 12 ? 1 : 0);
     if (t < 0) return;
+    if (quiet) {
+      // 소음기: 파열음 없이 바람 새는 소리와 노리쇠만 남는다
+      const o = this.out(0.42, pan, 0.06);
+      this.hiss(o, t, 0.09, 'bandpass', [[0, 1500], [0.08, 420]], 1, 0.7);
+      this.tone(o, t, 0.06, 'triangle', [[0, 150], [0.05, 60]], 0.6);
+      return this.click(t + 0.03, 2300, 0.22);
+    }
     const own = dist === 0;
     const vol = own ? 0.85 : 0.6 / (1 + dist * 0.075);
     if (vol < 0.03) return;
@@ -230,6 +237,35 @@ export class Sound {
     this.tone(o, t + 0.03, 0.12, 'sine', [[0, 210], [0.12, 70]], 1.1);
     this.tone(o, t + 0.05, 0.13, 'triangle', [[0, 784], [0.13, 784]], 0.55);
     this.tone(o, t + 0.13, head ? 0.32 : 0.22, 'triangle', [[0, head ? 1568 : 1175], [0.2, head ? 1568 : 1175]], 0.55);
+  }
+  /** 처치 확정 핑: 명중음과 겹치지 않는 아주 높은 유리 소리 */
+  ping(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.3, 0, 0.35);
+    for (const [f, v, d] of [[2794, 0.8, 0.42], [5588, 0.3, 0.24], [7459, 0.16, 0.14]] as const) this.tone(o, t + 0.02, d, 'sine', [[0, f], [d, f]], v, 0.001);
+  }
+  /** 분대 명령: 짧은 두 음 비프 */
+  order(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.2, 0, 0.05);
+    for (const [at, f] of [[0, 880], [0.075, 1320]] as const) this.tone(o, t + at, 0.055, 'square', [[0, f], [0.055, f]], 0.5);
+  }
+  /** 정찰 드론: 떠오르거나(on) 멀어지는 프로펠러와 신호음 */
+  drone(on: boolean): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.3, 0, 0.3);
+    const [a, b] = on ? [90, 210] : [200, 70];
+    this.tone(o, t, 0.9, 'sawtooth', [[0, a], [0.8, b]], 0.32, 0.12);
+    this.hiss(o, t, 0.9, 'bandpass', [[0, a * 9], [0.8, b * 9]], 0.5, 1.4, 0.15);
+    this.tone(o, t + 0.1, 0.12, 'sine', [[0, on ? 1568 : 1047], [0.12, on ? 1568 : 1047]], 0.5);
+    this.tone(o, t + 0.24, 0.2, 'sine', [[0, on ? 2093 : 784], [0.2, on ? 2093 : 784]], 0.5);
+  }
+  /** 연승: 연속 처치음보다 낮고 넓은 화음 */
+  winstreak(): void {
+    this.chord([196, 293.66, 392, 587.33], 0.03, 0.7, 'sawtooth', 0.12);
   }
   /** 연속 처치: 단계가 오를수록 높고 길어지는 상승음 */
   streak(n: number): void {

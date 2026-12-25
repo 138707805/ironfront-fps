@@ -2,13 +2,16 @@ import * as THREE from 'three';
 import { HALF_X, HALF_Z, STREAM, type Layout, type Prop } from '../core/layout';
 import type { Point } from '../core/conquest';
 import type { Sim } from '../core/sim';
-import { damp, mulberry32, noise2 } from '../core/math';
-import { HAZE_GLSL, FOG_DENSITY, makeSky, makeSunGlow, SUN } from './atmosphere';
+import { DEFAULT_ENV, ENVIRONMENTS, type Environment } from '../core/environment';
+import { damp, mulberry32, noise2, smooth } from '../core/math';
+import { AIR, HAZE_GLSL, makeSky, makeSunGlow, setAir, SUN } from './atmosphere';
 import { addGrain, GeoBuilder, hiddenFaces, shadowRange } from './build';
 import { CoverView } from './covers';
 import { flagAtlas, groundTexture, softDot } from './textures';
+import { Weather } from './weather';
 
 export const TEAM_COLOR = { ally: 0x3c9dff, enemy: 0xff4c38, neutral: 0xd2d3d6 } as const;
+const LAMP = 0xffb566;
 const CHUNK = 40;
 /** 남북 구획 경계를 옮겨 세 줄로 떨어지게 한다 */
 const CHUNK_Z = 60;
@@ -141,7 +144,7 @@ function glows(props: Prop[], colors: number[], time: { value: number }): THREE.
   g.setAttribute('color', new THREE.Float32BufferAttribute(props.flatMap((p) => c.setHex(colors[p.kind]!, THREE.LinearSRGBColorSpace).toArray()), 3));
   const m = new THREE.Points(g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
-    uniforms: { map: { value: softDot() }, uTime: time, uScale: { value: 600 } },
+    uniforms: { map: { value: softDot() }, uTime: time, uScale: { value: 600 }, uGain: { value: 0.7 } },
     vertexShader: /* glsl */ `
       attribute float aSize; attribute float aBlink; varying vec3 vC; uniform float uTime, uScale;
       void main() {
@@ -151,8 +154,8 @@ function glows(props: Prop[], colors: number[], time: { value: number }): THREE.
         gl_PointSize = min(220.0, aSize * uScale / -mv.z);
       }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D map; varying vec3 vC;
-      void main() { gl_FragColor = vec4(vC * texture2D(map, gl_PointCoord).a * 0.7, 1.0); }`,
+      uniform sampler2D map; uniform float uGain; varying vec3 vC;
+      void main() { gl_FragColor = vec4(vC * texture2D(map, gl_PointCoord).a * uGain, 1.0); }`,
   }));
   m.frustumCulled = false;
   return m;
@@ -161,7 +164,7 @@ function glows(props: Prop[], colors: number[], time: { value: number }): THREE.
 function waterMaterial(time: { value: number }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
-    uniforms: { uTime: time },
+    uniforms: { uTime: time, uAir: AIR },
     vertexShader: /* glsl */ `
       varying vec3 vP;
       void main() { vP = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
@@ -183,12 +186,12 @@ function waterMaterial(time: { value: number }): THREE.ShaderMaterial {
         vec3 N = normalize(vec3((a + b) * 0.28, 1.0, (a - b) * 0.28));
         vec3 R = reflect(V, N);
         float fres = 0.12 + 0.88 * pow(1.0 - max(dot(-V, N), 0.0), 3.0);
-        vec3 sky = mix(hazeColor(R), vec3(0.33, 0.42, 0.68), smoothstep(0.08, 0.7, R.y));
-        vec3 c = mix(vec3(0.10, 0.27, 0.30), sky, fres);
-        c += vec3(1.0, 0.78, 0.45) * pow(max(dot(R, SUN), 0.0), 90.0) * 1.4;
+        vec3 sky = mix(hazeColor(R), AIR_WATER_SKY, smoothstep(0.08, 0.7, R.y));
+        vec3 c = mix(AIR_WATER_DEEP, sky, fres);
+        c += AIR_GLINT * pow(max(dot(R, SUN), 0.0), 90.0);
         float edge = min(vP.x - ${STREAM.x0.toFixed(1)}, ${STREAM.x1.toFixed(1)} - vP.x);
         float foam = smoothstep(0.62, 0.75, noise(uv * 3.0 + vec2(0.0, -uTime * 0.7)) + smoothstep(1.4, 0.0, edge) * 0.3);
-        c = mix(c, vec3(1.0, 0.90, 0.80), foam * 0.35);
+        c = mix(c, AIR_FOAM, foam * 0.35);
         c = mix(c, hazeColor(V), hazeAmount(ray));
         gl_FragColor = vec4(c, 0.86 * smoothstep(-0.2, 0.9, edge));
       }`,
@@ -210,13 +213,25 @@ export class World {
   /** 점령 구역 원통. ringOf[i] = i번 원통이 속한 거점 번호 */
   private zones!: THREE.InstancedMesh;
   private readonly ringOf: number[] = [];
+  private env!: Environment;
+  private readonly hemi = new THREE.HemisphereLight();
+  private readonly ambient = new THREE.AmbientLight();
+  /** 그늘면의 형태를 살리는 약한 역방향 보조광 (그림자 없음) */
+  private readonly fill = new THREE.DirectionalLight();
+  private readonly cloudMat = new THREE.MeshLambertMaterial({ fog: false, transparent: true });
+  private readonly windows = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private readonly street: THREE.PointLight[];
+  private readonly posts: { x: number; y: number; z: number; point: number }[];
+  private readonly weather: Weather;
 
   constructor(layout: Layout, points: readonly Point[], mobile: boolean) {
     const scene = this.scene;
-    scene.fog = new THREE.FogExp2(0xffffff, FOG_DENSITY);
+    this.weather = new Weather(this.time, mobile);
+    // 색과 밀도는 교체한 fog 청크가 uAir에서 읽는다. 여기서는 안개를 켜기만 한다.
+    scene.fog = new THREE.FogExp2(0xffffff);
 
-    // --- 조명: 낮은 석양 직사광 + 푸른 하늘/따뜻한 지면 반구광 + 약한 환경광 ---
-    this.sun = new THREE.DirectionalLight(0xffab60, 4.7);
+    // --- 조명: 직사광 + 하늘/지면 반구광 + 약한 환경광. 색과 세기는 setEnvironment가 정한다. ---
+    this.sun = new THREE.DirectionalLight();
     this.sun.castShadow = true;
     const size = mobile ? 1024 : 2048;
     this.sun.shadow.mapSize.set(size, size);
@@ -228,15 +243,10 @@ export class World {
     cam.far = 220;
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.05;
-    this.sun.shadow.radius = 2;
-    scene.add(this.sun, this.sun.target);
-    scene.add(new THREE.HemisphereLight(0xa2b2ff, 0xc08a5c, 1.85));
-    scene.add(new THREE.AmbientLight(0xffdcc6, 0.5));
+    scene.add(this.sun, this.sun.target, this.hemi, this.ambient);
 
-    // 그늘면의 형태를 살리는 약한 역방향 보조광 (그림자 없음)
-    const fill = new THREE.DirectionalLight(0xc3b6ff, 0.75);
-    fill.position.set(-0.7, 0.45, 0.6);
-    scene.add(fill);
+    this.fill.position.set(-0.7, 0.45, 0.6);
+    scene.add(this.fill);
 
     this.sky = makeSky(this.time);
     scene.add(this.sky, this.sunGlow);
@@ -244,7 +254,6 @@ export class World {
     // --- 정적 구조물: 구역 단위로 병합해 드로콜을 줄이고 절두체 컬링을 살린다 ---
     const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     addGrain(solidMat, 0.17);
-    const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
     const chunks = new Map<string, GeoBuilder>();
     const lit = new GeoBuilder();
     const bucket = (x: number, z: number): GeoBuilder => {
@@ -263,7 +272,7 @@ export class World {
       m.matrixAutoUpdate = false;
       scene.add(m);
     }
-    scene.add(new THREE.Mesh(lit.build(), glowMat));
+    scene.add(new THREE.Mesh(lit.build(), this.windows));
 
     // --- 바닥 ---
     const gmat = new THREE.MeshLambertMaterial({ map: groundTexture() });
@@ -339,14 +348,61 @@ export class World {
       const d = 170 + cr() * 190;
       return { x: Math.cos(a) * d, y: 62 + cr() * 58, z: Math.sin(a) * d, s: 0.9 + cr() * 1.3, r: cr() * 0.8 - a, kind: 0 };
     });
-    this.clouds = instanced(cloudGeo(4), new THREE.MeshLambertMaterial({ color: 0xffe6da, fog: false, transparent: true, opacity: 0.9 }), cloudProps, () => {});
+    this.clouds = instanced(cloudGeo(4), this.cloudMat, cloudProps, () => {});
     this.clouds.frustumCulled = false;
     scene.add(this.clouds);
+
+    // 밤에만 켜는 점광원. 전장의 등불 전부가 아니라 가까운 몇 개만 옮겨 다니며 비춘다.
+    this.posts = [
+      ...layout.lamps.filter((l) => l.kind === 0).map(({ x, y, z }) => ({ x, y: y - 0.4, z, point: -1 })),
+      ...points.map(({ x, y, z }, point) => ({ x, y: y + 5, z, point })),
+    ];
+    this.street = Array.from({ length: mobile ? 2 : 4 }, () => new THREE.PointLight(LAMP, 0, 24, 1.5));
+    scene.add(...this.street, this.weather.mesh);
 
     this.glow = glows(layout.lamps, [0xffb65c, 0xff3a22], this.time);
     scene.add(this.glow);
 
     this.addFlags(layout, points);
+    this.setEnvironment(ENVIRONMENTS[DEFAULT_ENV]);
+  }
+
+  setEnvironment(e: Environment): void {
+    this.env = e;
+    setAir(e);
+    this.sun.color.setHex(e.sun.color);
+    this.sun.intensity = e.sun.power;
+    this.sun.shadow.intensity = e.shadow.depth;
+    this.sun.shadow.radius = e.shadow.blur;
+    this.hemi.color.setHex(e.sky.top);
+    this.hemi.groundColor.setHex(e.sky.ground);
+    this.hemi.intensity = e.sky.power;
+    this.ambient.color.setHex(e.ambient.color);
+    this.ambient.intensity = e.ambient.power;
+    this.fill.color.setHex(e.fill.color);
+    this.fill.intensity = e.fill.power;
+    this.cloudMat.color.setHex(e.cloud.color);
+    this.cloudMat.opacity = e.cloud.opacity;
+    this.windows.color.setScalar(e.window);
+    this.sunGlow.material.opacity = e.glare;
+    this.sunGlow.visible = e.glare > 0;
+    (this.glow.material as THREE.ShaderMaterial).uniforms.uGain!.value = e.lamp;
+    for (const l of this.street) l.visible = e.street > 0;
+    this.weather.set(e);
+  }
+
+  /** 초점에서 가까운 등불부터 점광원을 하나씩 맡긴다. 순위가 바뀌는 거리에서는 꺼져 있어 튀지 않는다. */
+  private lightStreet(focus: THREE.Vector3, sim: Sim): void {
+    if (!this.env.street) return;
+    const near = this.posts.map((p) => ({ p, d: Math.hypot(p.x - focus.x, p.z - focus.z) })).sort((a, b) => a.d - b.d);
+    const edge = near[this.street.length]!.d;
+    this.street.forEach((l, i) => {
+      const { p, d } = near[i]!;
+      const owner = sim.points[p.point]?.owner;
+      l.position.set(p.x, p.y, p.z);
+      l.color.setHex(owner ? TEAM_COLOR[owner] : LAMP);
+      l.intensity = this.env.street * (owner ? 60 : 85) * (1 - smooth(edge * 0.75, edge, d));
+    });
   }
 
   private outerHeight(x: number, z: number): number {
@@ -439,6 +495,7 @@ export class World {
     this.sky.position.copy(camera.position);
     this.sunGlow.position.copy(camera.position).addScaledVector(SUN, 420);
     this.clouds.rotation.y += dt * 0.0035;
+    this.lightStreet(focus, sim);
     (this.glow.material as THREE.ShaderMaterial).uniforms.uScale!.value = (viewH * camera.projectionMatrix.elements[5]!) / 2;
 
     // 그림자 카메라를 텍셀 단위로 스냅해 움직일 때 가장자리가 떨리지 않게 한다

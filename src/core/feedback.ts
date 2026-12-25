@@ -1,4 +1,4 @@
-import { wrapAngle, yawTo } from './math';
+import { clamp, wrapAngle, yawTo } from './math';
 
 /** 시선 기준 방위각(도). 0 = 정면, +90 = 오른쪽, ±180 = 뒤. */
 export const bearing = (yaw: number, dx: number, dz: number): number => (-wrapAngle(yawTo(dx, dz) - yaw) * 180) / Math.PI;
@@ -54,3 +54,39 @@ export class KillStreak {
     return Math.max(0, STREAK_WINDOW - (time - this.last));
   }
 }
+
+/** 쓰러지지 않고 이만큼 처치할 때마다 '연승'이다. 4초 안의 연속 처치(에이스)와는 따로 센다. */
+export const WIN_STREAK = 5;
+export const winLabel = (run: number): string => (run >= WIN_STREAK ? '연승' : '');
+
+/** 맞히거나 쓰러뜨린 순간 시간이 멎는 길이(ms) */
+export const HITSTOP = { hit: 30, kill: 50 } as const;
+/** 연사로 계속 맞혀도 게임이 느려지지 않게, 명중 히트스톱은 이 간격(ms)을 둔다 */
+const HITSTOP_GAP = 240;
+/** 멎은 동안에도 흐르는 시간의 비율 */
+const CREEP = 0.1;
+
+/** 짧은 시간 정지. 실제 프레임 시간을 받아 게임에 흘려보낼 시간을 돌려준다. */
+export class Hitstop {
+  left = 0;
+  /** 마지막으로 건 길이와, 그 뒤로 흐른 시간(ms) */
+  last = 0;
+  since = Infinity;
+
+  add(kill: boolean): void {
+    if (!kill && this.since < HITSTOP_GAP) return;
+    this.left = this.last = kill ? HITSTOP.kill : HITSTOP.hit;
+    this.since = 0;
+  }
+  step(dt: number): number {
+    const stop = Math.min(this.left, dt * 1000);
+    this.left -= stop;
+    this.since += dt * 1000;
+    return dt - (stop / 1000) * (1 - CREEP);
+  }
+}
+
+/** 이 거리 안의 적을 맞히면 화면이 흔들린다 */
+export const CLOSE_RANGE = 8;
+/** 근접 명중의 흔들림 0..0.55. 코앞일수록 크다. */
+export const closeShake = (dist: number): number => (dist > CLOSE_RANGE ? 0 : 0.25 + 0.3 * clamp(1 - dist / CLOSE_RANGE, 0, 1));

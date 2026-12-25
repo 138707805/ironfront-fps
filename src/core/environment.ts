@@ -1,0 +1,119 @@
+export type EnvId = 'overcast' | 'dusk' | 'night';
+export type Rgb = readonly [number, number, number];
+
+/**
+ * 하늘·안개·물 셰이더가 함께 쓰는 색. 톤매핑을 거치지 않은 화면(sRGB) 값이다.
+ * W는 태양 반대편, E는 태양 쪽.
+ */
+export interface Air {
+  hazeW: Rgb;
+  haze: Rgb;
+  hazeE: Rgb;
+  midW: Rgb;
+  midE: Rgb;
+  highW: Rgb;
+  highE: Rgb;
+  zenith: Rgb;
+  cirrusW: Rgb;
+  cirrusE: Rgb;
+  rockW: Rgb;
+  rockE: Rgb;
+  /** 태양 빛번짐에 곱하는 색 */
+  halo: Rgb;
+  waterSky: Rgb;
+  waterDeep: Rgb;
+  glint: Rgb;
+  foam: Rgb;
+  /** 연기와 먼지에 곱하는 밝기 */
+  dust: Rgb;
+}
+interface Light {
+  color: number;
+  power: number;
+}
+export interface Environment {
+  id: EnvId;
+  label: string;
+  about: string;
+  /** 비의 세기 0..1 */
+  rain: number;
+  /** 떠다니는 안개 덩이의 짙기 0..1 */
+  mist: number;
+  /** 거리 안개 밀도와, 땅에 깔린 안개의 짙기 */
+  fog: number;
+  lowFog: number;
+  /** 태양(달)의 높이. 방위는 모든 프리셋이 같아 화면 구도가 유지된다. */
+  sunY: number;
+  /** 원반이 보이는 정도, 얼룩, 별, 새털구름의 양 */
+  disc: number;
+  crater: number;
+  stars: number;
+  cirrus: number;
+  sun: Light;
+  sky: { top: number; ground: number; power: number };
+  ambient: Light;
+  fill: Light;
+  /** 그림자의 짙기와 번짐 */
+  shadow: { depth: number; blur: number };
+  exposure: number;
+  cloud: { color: number; opacity: number };
+  /** 태양 광휘, 가로등 후광, 켜진 창문의 밝기 */
+  glare: number;
+  lamp: number;
+  window: number;
+  /** 가로등·거점 점광원의 세기. 0이면 광원을 아예 끈다. */
+  street: number;
+  air: Air;
+}
+
+export const DEFAULT_ENV: EnvId = 'dusk';
+export const ENVIRONMENTS: Record<EnvId, Environment> = {
+  overcast: {
+    id: 'overcast', label: '주간 흐림', about: '밝은 잿빛 하늘과 부드러운 그림자, 가는 비',
+    rain: 1, mist: 0, fog: 0.0078, lowFog: 0.003, sunY: 1.1, disc: 0, crater: 0, stars: 0, cirrus: 0.85,
+    sun: { color: 0xf4f7ff, power: 1.9 }, sky: { top: 0xdde8f6, ground: 0x9b9488, power: 2.5 },
+    ambient: { color: 0xe4ebf5, power: 0.75 }, fill: { color: 0xc9d6ea, power: 0.4 },
+    shadow: { depth: 0.55, blur: 5 }, exposure: 0.92, cloud: { color: 0xd3d9e2, opacity: 0.95 },
+    glare: 0.12, lamp: 0.3, window: 0.75, street: 0,
+    air: {
+      hazeW: [0.62, 0.66, 0.71], haze: [0.7, 0.73, 0.76], hazeE: [0.78, 0.8, 0.81],
+      midW: [0.6, 0.64, 0.7], midE: [0.71, 0.74, 0.77], highW: [0.54, 0.59, 0.66], highE: [0.64, 0.68, 0.73], zenith: [0.47, 0.53, 0.62],
+      cirrusW: [0.8, 0.83, 0.87], cirrusE: [0.88, 0.9, 0.92], rockW: [0.4, 0.44, 0.5], rockE: [0.47, 0.51, 0.55],
+      halo: [0.25, 0.42, 0.9], waterSky: [0.53, 0.59, 0.66], waterDeep: [0.16, 0.27, 0.3], glint: [0.22, 0.24, 0.27],
+      foam: [0.88, 0.92, 0.95], dust: [0.93, 0.96, 1],
+    },
+  },
+  dusk: {
+    id: 'dusk', label: '황혼', about: '낮게 걸린 해와 노을, 떠다니는 먼지',
+    rain: 0, mist: 0, fog: 0.0058, lowFog: 0.0042, sunY: 0.27, disc: 1, crater: 0, stars: 0, cirrus: 0.55,
+    sun: { color: 0xffab60, power: 4.7 }, sky: { top: 0xa2b2ff, ground: 0xc08a5c, power: 1.85 },
+    ambient: { color: 0xffdcc6, power: 0.5 }, fill: { color: 0xc3b6ff, power: 0.75 },
+    shadow: { depth: 1, blur: 2 }, exposure: 0.92, cloud: { color: 0xffe6da, opacity: 0.9 },
+    glare: 1, lamp: 0.7, window: 1, street: 0,
+    air: {
+      hazeW: [0.58, 0.56, 0.7], haze: [0.93, 0.66, 0.53], hazeE: [1, 0.79, 0.5],
+      midW: [0.49, 0.47, 0.74], midE: [0.96, 0.53, 0.46], highW: [0.36, 0.34, 0.66], highE: [0.58, 0.38, 0.62], zenith: [0.13, 0.21, 0.5],
+      cirrusW: [0.8, 0.62, 0.72], cirrusE: [1, 0.82, 0.62], rockW: [0.36, 0.3, 0.52], rockE: [0.72, 0.4, 0.4],
+      halo: [1, 1, 1], waterSky: [0.33, 0.42, 0.68], waterDeep: [0.1, 0.27, 0.3], glint: [1.4, 1.092, 0.63],
+      foam: [1, 0.9, 0.8], dust: [1, 1, 1],
+    },
+  },
+  night: {
+    id: 'night', label: '야간', about: '짙은 남색 하늘과 달, 가로등 불빛과 옅은 안개',
+    rain: 0, mist: 1, fog: 0.0072, lowFog: 0.0056, sunY: 0.29, disc: 1, crater: 0.2, stars: 1, cirrus: 0.3,
+    sun: { color: 0x9dbcff, power: 1.7 }, sky: { top: 0x6f8fe0, ground: 0x343a58, power: 1.35 },
+    ambient: { color: 0x6b7fc0, power: 0.7 }, fill: { color: 0x7f8fd8, power: 0.35 },
+    shadow: { depth: 0.9, blur: 2 }, exposure: 1.05, cloud: { color: 0x8c8796, opacity: 0.8 },
+    glare: 0, lamp: 1.1, window: 1, street: 1,
+    air: {
+      hazeW: [0.08, 0.11, 0.21], haze: [0.12, 0.16, 0.29], hazeE: [0.21, 0.27, 0.43],
+      midW: [0.06, 0.09, 0.2], midE: [0.11, 0.15, 0.31], highW: [0.035, 0.055, 0.15], highE: [0.055, 0.085, 0.21], zenith: [0.015, 0.027, 0.09],
+      cirrusW: [0.13, 0.17, 0.3], cirrusE: [0.26, 0.32, 0.48], rockW: [0.04, 0.06, 0.13], rockE: [0.07, 0.1, 0.19],
+      halo: [0.16, 0.42, 1.5], waterSky: [0.05, 0.08, 0.19], waterDeep: [0.02, 0.06, 0.1], glint: [0.5, 0.62, 0.9],
+      foam: [0.32, 0.4, 0.55], dust: [0.34, 0.4, 0.56],
+    },
+  },
+};
+export const ENV_IDS = ['overcast', 'dusk', 'night'] as const satisfies readonly EnvId[];
+/** 저장된 값이나 자동 검증에서 온 이름. 모르는 이름이면 기본(황혼)이다. */
+export const readEnv = (raw: string | null): EnvId => ENV_IDS.find((id) => id === raw) ?? DEFAULT_ENV;

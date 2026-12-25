@@ -1,6 +1,6 @@
 # IRONFRONT
 
-브라우저에서 바로 실행되는 로우폴리 3D 거점전 FPS입니다. (v0.3.0) 분대원 6명과 함께 적 8명을 상대로 A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
+브라우저에서 바로 실행되는 로우폴리 3D 거점전 FPS입니다. (v0.4.0) 분대원 6명과 함께 적 8명을 상대로 A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
 
 **라이브**: https://ironfront-fps.pages.dev
 
@@ -20,6 +20,15 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 - **아이언크라운** (적군): 정예 코브라·살모사와 전갈, 까마귀, 자칼, 하이에나, 독수리, 들개
 
 지명·진영·인물은 모두 지어낸 것입니다. 글은 전부 `src/story.ts` 한 파일에 있어서 여기만 고치면 화면과 무전이 함께 바뀝니다.
+
+## 4주차에 추가된 것
+
+- **분대 명령**: 분대원 6명에게 집결, A·B·C 거점 공격, 방어를 지시합니다. 분대는 실제로 플레이어를 따라다니거나, 그 거점으로 가서 점령하거나, 거점 안에서 버팁니다. 목표에는 하늘색 깃발·링·빛기둥과 미니맵 깃발이 서고, 분대가 무전으로 답합니다. 방어를 고르면 마지막으로 명령한 거점을, 없으면 가장 가까운 아군·중립 거점을 지킵니다.
+- **정찰 드론**: 처치 1칸, 거점 점령·방어 2칸으로 게이지 3칸을 채우면 8초 동안 모든 적의 위치를 벽 너머까지 비춥니다.
+- **부착물**: 소총·기관단총·지정사수총에 조준경, 소음기, 대용량 탄창 중 하나를 답니다. 타이틀이나 배치 선택의 「장비 설정」에서 고르고, 다음 배치부터 적용되며 브라우저에 저장됩니다.
+- **환경 프리셋**: 주간 흐림, 황혼, 야간 중에서 고르면 바로 바뀌고 다음 매치에도 유지됩니다.
+- **타격감**: 무기마다 다른 반동 흐름, 명중 30ms·처치 50ms의 짧은 멈칫거림, 처치 확정음, 8m 안 근접 명중의 화면 흔들림이 있습니다.
+- **킬피드·연승·점수판**: 킬피드에 무기 이름과 연속 처치 수가 나오고 5줄까지만 남습니다. 쓰러지지 않고 5명을 처치하면 「연승」 배지가 붙습니다. 점수판은 Tab을 누르고 있는 동안 보입니다.
 
 ## 3주차에 추가된 것
 
@@ -72,12 +81,18 @@ npm run dev
 | R | 재장전 | 재장전 버튼 |
 | 1 · 2 · 3 · 4, 휠 | 무기 전환 (네 무기 순환) | 전환 버튼 |
 | G | 수류탄 | 수류탄 버튼 |
+| X, 이어서 1 · 2 · 3 · 4 · 5 | 분대 명령: 집결 · A 공격 · B 공격 · C 공격 · 방어 (X, Esc로 닫기) | 깃발 버튼, 이어서 명령 누르기 |
+| V | 정찰 드론 (게이지가 가득 찼을 때) | 드론 버튼 |
+| Tab 누르고 있기 | 점수판 | 줄 셋 버튼 |
+| 타이틀·배치 선택의 「장비 설정」 | 부착물과 전장 환경 고르기 | 같은 버튼 |
 | 쓰러졌을 때 1 · 2 · 3 · 4 또는 클릭 | 본부 · A · B · C 배치 선택 | 지도에서 누르기 |
 | (없음) | 조준 보조 켜기/끄기 | 조준 보조 버튼 |
 | M | 음소거 | 스피커 버튼 |
 | Esc | 일시정지, 작전 기록 닫기 | 일시정지 버튼, 닫기 버튼 |
 | 브리핑 중 Esc · Space | 건너뛰고 타이틀로 | 건너뛰기 버튼 |
 | 브리핑 중 Enter | 바로 전장으로 | PLAY 버튼 |
+
+분대 명령 패널이 열려 있는 동안에도 계속 움직일 수 있고, 숫자키는 무기 전환 대신 명령을 고릅니다. 명령을 내리면 패널은 저절로 닫힙니다. 버튼을 마우스로 누를 수 있게 그동안 시점은 멈춥니다. 점수판은 일시정지 화면의 「점수판」으로도 열 수 있습니다.
 
 마우스 잠금을 브라우저가 거부해도 게임은 그대로 진행됩니다.
 
@@ -89,6 +104,8 @@ npm run dev
 - **엄폐물 내구도**: 상자 80, 모래주머니 120, 드럼통 45. 봇의 총알은 엄폐물에 30%만 피해를 줍니다. 다시 시작하면 모두 복구됩니다.
 - **수류탄**: 같은 팀은 다치지 않습니다(자기 수류탄은 예외). 드럼통 폭발은 팀을 가리지 않습니다.
 - **연속 처치**: 4초 안에 이어서 쓰러뜨리면 더블킬, 트리플킬, 멀티킬, 에이스로 올라갑니다.
+- **연승**: 시간제한 없이, 쓰러지지 않고 5명을 처치할 때마다 무전이 나옵니다. 쓰러지면 0부터 다시 셉니다.
+- **발각**: 총을 쏘면 총성이 닿는 거리의 적이 3초 동안 쏜 자리를 경계하고, 2.5초 동안 미니맵의 내 위치에 붉은 발각 표시가 뜹니다. 총성 거리는 VK-7 45m, LR-10 60m, BR-8 50m, VP-9 35m이고 소음기를 달면 0m입니다.
 - **전투 기록**: 명중률은 적을 맞힌 발사 수 ÷ 전체 발사 수이고, 산탄총은 한 번 쏜 것을 한 발로 셉니다. 거점 점령은 원 안에 있을 때 점령된 거점 수, 거점 방어는 아군 거점 안으로 들어온 적을 쓰러뜨린 수입니다.
 - **무전**: 같은 소식은 5~8초 간격을 두고, 티켓 100·50 알림은 팀마다 라운드에 한 번만 나옵니다. 급한 소식이 먼저 나가고, 5초 넘게 밀린 소식은 버립니다. 쓰러진 분대원은 말하지 않습니다.
 - **보급**: 기지나 아군 거점에 머물면 탄약과 수류탄이 채워지고, 잠시 맞지 않으면 체력이 회복됩니다.
@@ -100,6 +117,27 @@ npm run dev
 | 3 | BR-8 산탄총 | 펌프, 9펠릿 | 7 / 35 | 펠릿당 17 / 24 | 26m에서 4 | 2.7초 | 근거리 |
 | 4 | VP-9 기관단총 | 자동, 분당 900발 | 32 / 160 | 18 / 25 | 34m에서 7 | 1.45초 | 근거리 돌격 (이동 12% 빠름) |
 
+### 부착물
+
+| 부착물 | 효과 |
+| --- | --- |
+| 없음 (기본) | 위 표의 제원 그대로 |
+| 조준경 | 조준 배율 약 1.5배, 조준 사격 탄퍼짐 45% 감소, 반동 회복 1.5배. VK-7과 VP-9도 조준경 화면을 씁니다 |
+| 소음기 | 총성이 적에게 들리지 않아 경계도 발각 표시도 없습니다. 총구 화염과 소리도 작아집니다 |
+| 대용량 탄창 | 탄창과 예비탄 +50% (VK-7 45 / 180), 재장전 15% 느림 |
+
+산탄총에는 달 수 없습니다.
+
+## 환경 프리셋
+
+| 프리셋 | 모습 | 날씨 입자 |
+| --- | --- | --- |
+| 주간 흐림 `overcast` | 밝은 잿빛 하늘, 부드러운 그림자 | 빗줄기 |
+| 황혼 `dusk` (기본) | 지난 버전과 같은 노을 | 떠다니는 먼지 |
+| 야간 `night` | 짙은 남색 하늘, 달과 별, 가까운 가로등·거점 조명 | 옅은 안개 |
+
+셋 다 같은 맵을 쓰고 규칙은 바뀌지 않습니다. 야간의 점광원은 가까운 가로등 4개(터치 기기는 2개)에만 켜고 그림자를 만들지 않습니다. 비와 안개는 한 번의 인스턴스 드로우로 그립니다.
+
 ## 구조
 
 ```
@@ -108,38 +146,50 @@ src/core/   순수 게임 규칙 (DOM·three.js 없음, 테스트 대상)
             covers 엄폐물 · feedback 피격 방향/연속 처치 · assist 조준 보조 · casings 탄피
             conquest 거점/티켓 · layout 맵 · nav 길찾기 · ai 봇 · sim 매치 진행
             briefing 브리핑 시간표 · radio 무전 대기열 · ending 전투 기록/엔딩 리포트
-src/view/   three.js 렌더링: 월드, 하늘, 병사, 1인칭 무기, 효과
-src/ui/     HUD, 브리핑·무전·작전 기록·엔딩 화면
+            squad 분대 명령 · drone 정찰 게이지 · attachments 부착물
+            environment 환경 프리셋 · scoreboard 점수판
+src/view/   three.js 렌더링: 월드, 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식
+src/ui/     HUD, 분대 명령·점수판·장비 설정, 브리핑·무전·작전 기록·엔딩 화면
 src/story.ts  세계관 글과 브리핑 카메라 (순수 데이터)
 src/input.ts  키보드·마우스·터치    src/audio.ts  사운드 합성
 src/game.ts   루프, 카메라, 화면 상태
-tests/      Vitest 147개 (2주차까지 108 + 3주차 39)
+tests/      Vitest 200개 (3주차까지 147 + 4주차 53)
 ```
 
 `core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 `layout.ts` 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
 
 ## 자동 검증용 훅
 
-주요 버튼과 HUD에는 `data-testid`가 있습니다 (`title-play`, `hud-hp`, `hud-ammo`, `hud-weapon`, `hud-cover`, `hud-killstreak`, `hud-aim-assist`, `hit-direction`, `grenade-warning`, `spawn-select`, `spawn-option-hq/a/b/c`, `spawn-timer`, `spawn-confirm`, `title-aim-assist`, `pause-aim-assist`, `touch-aim-assist-toggle`, `point-a/b/c`, `touch-*` 등). 3주차에는 `title-briefing`, `title-codex`, `pause-codex`, `briefing`, `briefing-title`, `briefing-subtitle`, `briefing-skip`, `briefing-play`, `radio-toast`, `radio-callsign`, `radio-text`, `codex`, `codex-tab-ops/factions/weapons`, `codex-close`, `end-ending`, `end-epilogue`, `end-record`, `end-quit`이 늘었습니다.
+주요 버튼과 HUD에는 `data-testid`가 있습니다 (`title-play`, `hud-hp`, `hud-ammo`, `hud-weapon`, `hud-cover`, `hud-killstreak`, `hud-aim-assist`, `hit-direction`, `grenade-warning`, `spawn-select`, `spawn-option-hq/a/b/c`, `spawn-timer`, `spawn-confirm`, `title-aim-assist`, `pause-aim-assist`, `touch-aim-assist-toggle`, `point-a/b/c`, `touch-*` 등). 3주차에는 `title-briefing`, `title-codex`, `pause-codex`, `briefing`, `briefing-title`, `briefing-subtitle`, `briefing-skip`, `briefing-play`, `radio-toast`, `radio-callsign`, `radio-text`, `codex`, `codex-tab-ops/factions/weapons`, `codex-close`, `end-ending`, `end-epilogue`, `end-record`, `end-quit`이 늘었습니다. 4주차에는 `hud-squad`, `squad-panel`, `squad-order-follow/attack-a/attack-b/attack-c/defend`, `touch-squad`, `hud-drone`, `drone-hud`, `touch-drone`, `title-loadout`, `spawn-loadout`, `loadout`, `loadout-tab-rifle/smg/dmr`, `loadout-rifle-none/scope/suppressor/extended`(`smg`·`dmr`도 같은 규칙), `loadout-close`, `env-preset-overcast/dusk/night`, `winstreak`, `scoreboard`, `scoreboard-ally/enemy/points/mine/squad`, `scoreboard-close`, `pause-scoreboard`, `touch-scoreboard`가 늘었습니다.
 
 ```js
 window.__IRONFRONT__.startMatch();
 window.__IRONFRONT__.getState();
 // { phase: 'title' | 'briefing' | 'playing' | 'paused' | 'ended',
 //   player: { x, y, z, yaw, pitch, hp, ammo, reserve, weapon, weaponName, ads, moving,
-//             dead, respawnRemaining, kills, deaths, grenades },
+//             dead, respawnRemaining, kills, deaths, grenades,
+//             attachment: 'scope' | 'suppressor' | 'extended' | null },   // 지금 든 총에 달린 것
 //   tickets: { ally, enemy },
 //   points: [{ id, owner, progress, contested }],
 //   bots: { ally, enemy, alive }, fps,
 //   spawn: { open, options: [{ id: 'hq' | 'a' | 'b' | 'c', owned, selectable, selected }], remaining },
 //   destructibles: { total, alive, destroyed, barrelsAlive },
-//   killstreak: { count, label },
+//   killstreak: { count, label, run, badge },     // run: 쓰러지지 않고 처치한 수, badge: '' | '연승'
 //   aimAssist: { enabled, targetAngle },          // 도, 표적이 없으면 null
 //   incoming: { kind: 'hit' | 'grenade', angleDeg, ttl } | null,
 //   hits: [{ angleDeg, ttl, heavy }],             // 화면에 떠 있는 피격 방향 (최대 3)
 //   botGrenades: { active, warning, threat: { angleDeg, ttl, dist } | null },
 //   render: { drawCalls, triangles },             // 그림자 패스를 포함한 프레임 합계
 //   weapons: ['rifle', 'dmr', 'shotgun', 'smg'],
+//   squad: { order: { type: 'follow' | 'attack' | 'defend', point: 'A' | 'B' | 'C' | null, since } | null,
+//            members: [{ callsign, alive, state: 'free' | 'follow' | 'move' | 'capture' | 'hold' | 'fight' | 'down' }],
+//            panelOpen },
+//   drone: { charge, ready, active, remaining, scans: [{ x, z }] },   // scans는 활성 중에만
+//   attachments: { rifle, smg, dmr },             // 다음 배치에 달릴 선택
+//   stealth: { exposed, lastNoiseAt: { x, z, time } | null, noiseRadius },
+//   feel: { hitstopMs, hitstopLeft, shake, recoil },   // hitstopMs는 마지막 값을 1초 남긴다, recoil은 도
+//   environment: { preset: 'overcast' | 'dusk' | 'night', rain, fog },
+//   scoreboard: { open, ally, enemy, points, tickets, mine, squad },   // ally·enemy: [{ name, kills, deaths, alive, me }]
 //   story: {
 //     version,
 //     briefing: { active, state: 'idle' | 'playing' | 'done' | 'skipped',
@@ -151,7 +201,7 @@ window.__IRONFRONT__.getState();
 
 각도는 시선 기준이고 0이 정면, +90이 오른쪽입니다. `incoming`은 방금 맞은 방향을 먼저 알려 주고, 없으면 날아오는 적 수류탄을 알려 줍니다.
 
-`window.__IRONFRONT__.debug`는 느린 헤드리스 브라우저에서도 장면을 그대로 재현하기 위한 조작입니다. 브리핑과 작전 기록을 뺀 나머지는 매치 중에만 동작하고, 결과는 다음 프레임에 화면과 `getState()`에 나타납니다.
+`window.__IRONFRONT__.debug`는 느린 헤드리스 브라우저에서도 장면을 그대로 재현하기 위한 조작입니다. 브리핑, 작전 기록, `setAttachment`, `setEnvironment`를 뺀 나머지는 매치 중에만 동작하고, 결과는 다음 프레임에 화면과 `getState()`에 나타납니다.
 
 | 함수 | 하는 일 |
 | --- | --- |
@@ -167,7 +217,12 @@ window.__IRONFRONT__.getState();
 | `setPoint(id, owner)` | 거점 `'A'`·`'B'`·`'C'`의 주인을 바꾼다 |
 | `freezeBots(on)` | 봇의 판단과 이동을 멈춘다 |
 | `startBriefing()` / `skipBriefing()` | 타이틀에서 브리핑을 시작한다 / 건너뛰고 타이틀로 돌아간다 |
-| `radio(kind, point?)` | 쿨다운과 대기열을 건너뛰고 무전을 띄운다. kind는 `start` `respawn` `captured` `enemyCaptured` `lost` `contest` `chain` `double` `triple` `ace` `ally100` `ally50` `enemy100` `enemy50` |
+| `squadOrder(type, point?)` | 패널 없이 분대에 명령한다. type은 `follow` `attack` `defend`. 거점을 비우면 규칙이 고른다 |
+| `chargeDrone(n?)` | 드론 게이지를 n칸 채운다 (기본 3) |
+| `launchDrone()` | 게이지가 가득 찼으면 드론을 띄우고 true를 돌려준다 |
+| `setAttachment(weapon, attachment)` | `rifle`·`smg`·`dmr`의 부착물을 바꾼다 (`null`이면 없음). 매치 중이면 지금 든 총에도 바로 달고 탄약을 채운다 |
+| `setEnvironment(preset)` | `overcast`·`dusk`·`night`로 바꾼다. 타이틀에서도 동작한다 |
+| `radio(kind, point?)` | 쿨다운과 대기열을 건너뛰고 무전을 띄운다. kind는 `start` `respawn` `captured` `enemyCaptured` `lost` `contest` `chain` `double` `triple` `ace` `ally100` `ally50` `enemy100` `enemy50` `orderFollow` `orderAttack` `orderDefend` `droneUp` `droneDown` `winstreak` |
 | `openCodex(tab?)` / `closeCodex()` | 작전 기록을 연다(전투 중이면 일시정지) / 닫는다 |
 | `showEnding(win)` | 지금까지의 기록으로 승리/패배 리포트를 띄우고 매치를 끝낸다 |
 
@@ -186,23 +241,37 @@ window.__IRONFRONT__.getState();
 
 3주차에 다시 잰 값은 본부 76 / 230,154로 2주차와 같고, 브리핑이 재생되는 동안의 최댓값은 68 / 224,204입니다.
 
+4주차에는 분대 명령 표식과 드론 정찰을 켠 채 본부에서, 그리고 광장에서 약 9초 동안 교전하며 최댓값을 쟀습니다 (480×270, 목표 드로우콜 90 이하).
+
+| 환경 | 본부 | 광장 교전 중 최댓값 |
+| --- | --- | --- |
+| 주간 흐림 | 76 / 229,227 | 76 / 229,335 |
+| 황혼 | 76 / 230,647 | 79 / 231,027 |
+| 야간 | 77 / 230,564 | 76 / 227,552 |
+
 ## 스크린샷
 
-무전과 엔딩 화면은 위의 `debug` 함수로 재현했습니다.
+장면은 위의 `debug` 함수로 재현했습니다.
 
 | PC 1280×720 | 모바일 390×844 |
 | --- | --- |
-| ![타이틀](docs/screenshots/pc-title.png) | ![모바일 타이틀](docs/screenshots/mobile-title.png) |
+| ![타이틀](docs/screenshots/pc-title.jpg) | ![모바일 타이틀](docs/screenshots/mobile-title.jpg) |
+| ![분대 명령](docs/screenshots/pc-squad.jpg) | ![모바일 분대 명령](docs/screenshots/mobile-squad.jpg) |
+| ![연속 처치와 킬피드](docs/screenshots/pc-ingame.jpg) | ![모바일 인게임](docs/screenshots/mobile-ingame.jpg) |
+| ![점수판](docs/screenshots/pc-scoreboard.jpg) | ![모바일 점수판](docs/screenshots/mobile-scoreboard.jpg) |
+| ![장비 설정](docs/screenshots/pc-loadout.jpg) | ![모바일 장비 설정](docs/screenshots/mobile-loadout.jpg) |
+| ![야간](docs/screenshots/pc-night.jpg) | ![모바일 야간](docs/screenshots/mobile-night.jpg) |
+| ![전술 무전](docs/screenshots/pc-radio.jpg) | ![모바일 전술 무전](docs/screenshots/mobile-radio.jpg) |
+| ![배치 선택](docs/screenshots/pc-spawn-select.jpg) | ![모바일 배치 선택](docs/screenshots/mobile-spawn-select.jpg) |
 | ![작전 브리핑](docs/screenshots/pc-briefing.png) | ![모바일 작전 브리핑](docs/screenshots/mobile-briefing.png) |
-| ![전술 무전](docs/screenshots/pc-radio.png) | ![모바일 전술 무전](docs/screenshots/mobile-radio.png) |
 | ![작전 기록](docs/screenshots/pc-codex.png) | ![모바일 작전 기록](docs/screenshots/mobile-codex.png) |
 | ![엔딩 리포트](docs/screenshots/pc-ending.png) | ![모바일 엔딩 리포트](docs/screenshots/mobile-ending.png) |
-| ![연속 처치와 탄피](docs/screenshots/pc-ingame.png) | ![모바일 인게임](docs/screenshots/mobile-ingame.png) |
-| ![배치 선택](docs/screenshots/pc-spawn-select.png) | ![모바일 배치 선택](docs/screenshots/mobile-spawn-select.png) |
+| ![정찰 드론](docs/screenshots/pc-drone.jpg) | |
+| ![주간 흐림](docs/screenshots/pc-overcast.jpg) | |
+| ![조준경을 단 돌격소총](docs/screenshots/pc-scope.jpg) | |
 | ![드럼통 폭발](docs/screenshots/pc-barrel-chain.png) | |
-| ![기관단총 조준](docs/screenshots/pc-ads.png) | |
-| ![돌격소총 조준 사격](docs/screenshots/pc-firing-ads.png) | |
-| ![지정사수총 조준경](docs/screenshots/pc-scope.png) | |
+| ![기관단총 조준](docs/screenshots/pc-ads.jpg) | |
+| ![돌격소총 조준 사격](docs/screenshots/pc-firing-ads.jpg) | |
 
 ## 알려진 한계
 
@@ -210,5 +279,7 @@ window.__IRONFRONT__.getState();
 - 대정전까지 남은 20분은 이야기 속 시간입니다. 승패는 티켓으로만 정해지고 제한 시간은 없습니다.
 - 봇의 길찾기는 엄폐물이 부서져도 그대로여서, 봇은 빈자리를 돌아갑니다.
 - 봇은 날아오는 수류탄을 피하지 않습니다.
+- 비는 처마나 지붕 밑에도 내립니다.
+- 분대 명령은 분대 전체에 내립니다. 한 명씩 따로 지시할 수는 없습니다.
 - 조준 보조 설정은 저장되지 않아 새로고침하면 기본값(터치 기기에서 켜짐)으로 돌아갑니다.
 - Ctrl(슬라이딩)과 W를 함께 누르면 브라우저가 탭 닫기로 처리할 수 있어 확인창을 띄웁니다. 달리면서 미끄러질 때는 C를 권합니다.
