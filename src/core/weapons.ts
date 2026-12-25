@@ -1,4 +1,5 @@
 import { clamp, lerp, type Rng, type Vec3 } from './math';
+import type { Attachment } from './attachments';
 import type { HitPart } from './hit';
 
 export type WeaponId = 'rifle' | 'dmr' | 'shotgun' | 'smg';
@@ -30,6 +31,10 @@ export interface WeaponDef {
   /** 전환에 걸리는 시간(초)과 이동 속도 배율 */
   swap: number;
   pace: number;
+  /** 총성이 들려 적이 돌아보는 거리(m). 0이면 들키지 않는다. */
+  noise: number;
+  /** 반동이 가라앉는 빠르기 배율 */
+  recover: number;
 }
 
 export const SWITCH_TIME = 0.45;
@@ -39,25 +44,25 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'rifle', name: 'VK-7', label: '돌격소총', auto: true, rpm: 690, mag: 30, reserve: 120,
     damage: 27, headMult: 1.9, pellets: 1, spreadHip: 1.9, spreadAds: 0.18, bloom: 0.32,
     recoilPitch: 0.52, recoilYaw: 0.26, adsFov: 45, adsTime: 0.2, reload: 2.1,
-    falloffStart: 28, falloffEnd: 75, minDamage: 17, swap: SWITCH_TIME, pace: 1,
+    falloffStart: 28, falloffEnd: 75, minDamage: 17, swap: SWITCH_TIME, pace: 1, noise: 45, recover: 1,
   },
   dmr: {
     id: 'dmr', name: 'LR-10', label: '지정사수총', auto: false, rpm: 210, mag: 10, reserve: 50,
     damage: 58, headMult: 2.4, pellets: 1, spreadHip: 4.2, spreadAds: 0.02, bloom: 0.9,
     recoilPitch: 1.9, recoilYaw: 0.5, adsFov: 18, adsTime: 0.3, reload: 2.5,
-    falloffStart: 80, falloffEnd: 160, minDamage: 46, swap: SWITCH_TIME, pace: 1,
+    falloffStart: 80, falloffEnd: 160, minDamage: 46, swap: SWITCH_TIME, pace: 1, noise: 60, recover: 1,
   },
   shotgun: {
     id: 'shotgun', name: 'BR-8', label: '산탄총', auto: false, rpm: 82, mag: 7, reserve: 35,
     damage: 17, headMult: 1.4, pellets: 9, spreadHip: 3.4, spreadAds: 2.2, bloom: 0.6,
     recoilPitch: 3.1, recoilYaw: 0.8, adsFov: 45, adsTime: 0.22, reload: 2.7,
-    falloffStart: 9, falloffEnd: 26, minDamage: 4, swap: SWITCH_TIME, pace: 1,
+    falloffStart: 9, falloffEnd: 26, minDamage: 4, swap: SWITCH_TIME, pace: 1, noise: 50, recover: 1,
   },
   smg: {
     id: 'smg', name: 'VP-9', label: '기관단총', auto: true, rpm: 900, mag: 32, reserve: 160,
     damage: 18, headMult: 1.4, pellets: 1, spreadHip: 3.2, spreadAds: 0.45, bloom: 0.2,
     recoilPitch: 0.36, recoilYaw: 0.2, adsFov: 54, adsTime: 0.13, reload: 1.45,
-    falloffStart: 11, falloffEnd: 34, minDamage: 7, swap: 0.28, pace: 1.12,
+    falloffStart: 11, falloffEnd: 34, minDamage: 7, swap: 0.28, pace: 1.12, noise: 35, recover: 1,
   },
 };
 export const WEAPON_ORDER: readonly WeaponId[] = ['rifle', 'dmr', 'shotgun', 'smg'];
@@ -105,12 +110,23 @@ export function scatter(d: Vec3, spreadDeg: number, rng: Rng): Vec3 {
   return { x: x / l, y: y / l, z: z / l };
 }
 
-/** 발사 1회의 카메라 킥 (라디안). 조준 시 40% 감소. */
-export function recoilKick(w: WeaponDef, ads: number, rng: Rng): { pitch: number; yaw: number } {
+/** 연사 n번째 발이 좌우로 쏠리는 길. 무기마다 정해져 있어 손에 익히면 눌러 잡을 수 있다. */
+const SWAY: Record<WeaponId, readonly number[]> = {
+  rifle: [0, 0.3, 0.7, 1, 0.9, 0.4, -0.3, -0.9, -1.2, -0.9, -0.3, 0.2],
+  smg: [0, -0.5, -1, -0.6, 0.4, 1.1, 1.2, 0.5, -0.4, -1.1],
+  dmr: [0.4, -0.5, 0.7, -0.6],
+  shotgun: [0.8, -0.8],
+};
+/** 연사가 길어질수록 총구가 더 들린다 (6발째부터 상한) */
+const CLIMB = 0.07;
+
+/** 발사 1회의 카메라 킥 (라디안). 조준 시 40% 감소. shot은 이어 쏜 순번(0부터). */
+export function recoilKick(w: WeaponDef, ads: number, rng: Rng, shot = 0): { pitch: number; yaw: number } {
   const k = (lerp(1, 0.6, ads) * Math.PI) / 180;
+  const sway = SWAY[w.id];
   return {
-    pitch: w.recoilPitch * k * (0.85 + rng() * 0.3),
-    yaw: w.recoilYaw * k * (rng() * 2 - 1),
+    pitch: w.recoilPitch * k * (0.85 + rng() * 0.3) * (1 + CLIMB * Math.min(shot, 5)),
+    yaw: w.recoilYaw * k * (sway[shot % sway.length]! + (rng() - 0.5) * 0.8),
   };
 }
 
@@ -118,7 +134,13 @@ export interface Slot {
   def: WeaponDef;
   mag: number;
   reserve: number;
+  /** 달린 부착물 (def에는 이미 반영돼 있다) */
+  fitted?: Attachment | null;
 }
+
+/** 조준경 화면으로 보는 중인지. 지정사수총은 원래 조준경이 달려 있다. */
+export const scoped = (s: { ads: number; loadout: Loadout }): boolean =>
+  s.ads > 0.86 && (s.loadout.def.id === 'dmr' || s.loadout.slot.fitted === 'scope');
 
 /** 무기 슬롯·탄약·연사·재장전·전환 상태 기계 (플레이어와 봇 공용) */
 export class Loadout {

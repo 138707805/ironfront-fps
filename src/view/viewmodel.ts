@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Sim } from '../core/sim';
-import type { WeaponId } from '../core/weapons';
+import type { Environment } from '../core/environment';
+import { scoped, type WeaponId } from '../core/weapons';
 import { clamp, damp, lerp, smooth } from '../core/math';
 import { SUN } from './atmosphere';
 import { GeoBuilder } from './build';
@@ -38,6 +39,7 @@ interface Rest {
   bolt: number;
 }
 
+const WHITE = new THREE.Color(0xffffff);
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 });
 const mesh = (b: GeoBuilder, parent: THREE.Object3D): THREE.Mesh => {
   const m = new THREE.Mesh(b.build(), mat);
@@ -297,10 +299,18 @@ export class ViewModel {
   private toss = 0;
   private lift = 0;
 
+  private readonly sun = new THREE.DirectionalLight();
+  private readonly hemi = new THREE.HemisphereLight();
+  private readonly ambient = new THREE.AmbientLight();
+  /** 총구에 끼우는 소음기와, 가늠쇠 자리에 얹는 조준경 */
+  private readonly can = new THREE.Mesh(new GeoBuilder().tube(0, 0, -0.075, 0.0185, 0.15, DARK, 12).tube(0, 0, -0.152, 0.0125, 0.006, GUN2, 12).build(), mat);
+  private readonly optic = new THREE.Mesh(
+    new GeoBuilder().tube(0, 0, -0.03, 0.019, 0.15, DARK, 12).tube(0, 0, -0.115, 0.0265, 0.045, GUN, 12, 0.019).tube(0, 0, 0.055, 0.024, 0.035, GUN, 12).b(0, 0.022, -0.03, 0.014, 0.012, 0.02, GUN2).b(0.022, 0, -0.03, 0.012, 0.014, 0.02, GUN2).b(0, -0.024, -0.03, 0.02, 0.022, 0.06, DARK).build(),
+    mat,
+  );
+
   constructor() {
-    const sun = new THREE.DirectionalLight(0xffc084, 3.4);
-    sun.position.copy(SUN);
-    this.scene.add(sun, sun.target, new THREE.HemisphereLight(0xb4c4ff, 0xd09a6c, 2.6), new THREE.AmbientLight(0xffe2cf, 0.7));
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.ambient);
     this.scene.add(this.camera);
     this.camera.add(this.pivot);
     for (const r of Object.values(this.rigs)) {
@@ -309,6 +319,19 @@ export class ViewModel {
     }
     this.flash.visible = false;
     this.pivot.add(this.flash, this.light);
+  }
+
+  /** 1인칭 무기는 밝기를 조금 띄운 같은 빛으로 비춘다. 어두운 밤에도 총이 읽혀야 한다. */
+  setEnvironment(e: Environment): void {
+    this.sun.position.copy(SUN);
+    const pale = (c: THREE.Color, hex: number): THREE.Color => c.setHex(hex).lerp(WHITE, 0.18);
+    pale(this.sun.color, e.sun.color);
+    this.sun.intensity = e.sun.power * 0.72;
+    pale(this.hemi.color, e.sky.top);
+    pale(this.hemi.groundColor, e.sky.ground);
+    this.hemi.intensity = e.sky.power * 1.4;
+    pale(this.ambient.color, e.ambient.color);
+    this.ambient.intensity = e.ambient.power * 1.4;
   }
 
   fired(id: WeaponId): void {
@@ -338,8 +361,20 @@ export class ViewModel {
     const rig = this.rigs[id];
     const rest = this.rest[id];
     for (const [k, r] of Object.entries(this.rigs)) r.root.visible = k === id;
-    const scoped = id === 'dmr' && pl.ads > 0.86;
-    this.pivot.visible = pl.alive && !scoped;
+    this.pivot.visible = pl.alive && !scoped(pl);
+    const { fitted } = g.slot;
+    this.can.visible = fitted === 'suppressor';
+    if (this.can.visible) {
+      rig.root.add(this.can);
+      this.can.position.copy(rig.muzzle);
+    }
+    // 지정사수총에는 이미 조준경이 있어 더 얹지 않는다
+    this.optic.visible = fitted === 'scope' && id !== 'dmr';
+    if (this.optic.visible) {
+      rig.root.add(this.optic);
+      this.optic.position.set(rig.sight.x, rig.sight.y + 0.004, 0);
+    }
+    rig.mag.scale.y = fitted === 'extended' ? 1.4 : 1;
 
     const ads = smooth(0, 1, pl.ads);
     const speed = Math.hypot(pl.vx, pl.vz);
@@ -400,8 +435,8 @@ export class ViewModel {
 
     this.flashT -= dt;
     const on = this.flashT > 0;
-    this.flash.visible = on && pl.ads < 0.98;
-    this.light.intensity = on ? 2.4 : 0;
+    this.flash.visible = on && pl.ads < 0.98 && !this.can.visible;
+    this.light.intensity = on ? (this.can.visible ? 0.5 : 2.4) : 0;
     if (on) {
       tmp.copy(rig.muzzle).applyEuler(root.rotation).add(root.position);
       this.flash.position.copy(tmp);

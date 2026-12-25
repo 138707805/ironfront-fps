@@ -31,7 +31,15 @@ export const RULES: Record<RadioKind, { level: 0 | 1 | 2 | 3; gap: number }> = {
   double: { level: 1, gap: 6 },
   contest: { level: 0, gap: 8 },
   respawn: { level: 0, gap: 8 },
+  orderFollow: { level: 2, gap: 4 },
+  orderAttack: { level: 2, gap: 4 },
+  orderDefend: { level: 2, gap: 4 },
+  droneUp: { level: 2, gap: 4 },
+  droneDown: { level: 0, gap: 4 },
+  winstreak: { level: 1, gap: 8 },
 };
+
+const ORDER_KIND = { follow: 'orderFollow', attack: 'orderAttack', defend: 'orderDefend' } as const;
 
 export interface Toast {
   kind: RadioKind;
@@ -111,6 +119,9 @@ export class Radio {
       if (sim.time - b.at <= CHAIN_WINDOW && Math.hypot(e.x - b.x, e.z - b.z) <= BARREL_BLAST.radius) say('chain');
       this.blast = { x: e.x, z: e.z, at: sim.time };
     } else if (e.t === 'spawn' && e.who === sim.player) say('respawn');
+    else if (e.t === 'order') say(ORDER_KIND[e.order.type]);
+    else if (e.t === 'drone') say(e.on ? 'droneUp' : 'droneDown');
+    else if (e.t === 'winstreak') say('winstreak');
   }
 
   /** 이벤트로 오지 않는 상황: 교전 시작과 티켓 고비 */
@@ -146,7 +157,7 @@ export class Radio {
     const [by, line] = lines[pick]!;
     const streak = kind === 'double' || kind === 'triple' || kind === 'ace';
     return {
-      kind, by, team: teamOf(by), at: time, topic: point ?? (streak ? 'streak' : kind),
+      kind, by, team: teamOf(by), at: time, topic: point ?? (streak ? 'streak' : kind.startsWith('order') ? 'order' : kind),
       text: line.replace('{p}', PLACES.find((p) => p.id === point)?.short ?? ''),
     };
   }

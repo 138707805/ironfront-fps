@@ -4,6 +4,7 @@ import { clamp, damp, lerp, wrapAngle, yawTo, type Vec3 } from './math';
 import { PHYS, stepBody } from './physics';
 import { blocked, type Solid } from './solids';
 import type { Sim, Soldier } from './sim';
+import { areaOf, astray, type Area } from './squad';
 
 const SIGHT = 62;
 const EYE = 0.2;
@@ -84,6 +85,8 @@ export interface Brain {
   windT: number;
   nade: Grenade | null;
   staggerAt: number;
+  /** 총성을 듣고 그쪽을 경계하는 남은 시간 */
+  alertT: number;
 }
 
 export function makeBrain(skill: number): Brain {
@@ -91,7 +94,7 @@ export function makeBrain(skill: number): Brain {
     objective: null, path: [], repathT: 0, thinkT: 0, target: null, visible: false, seenT: 0, lostT: 0,
     last: { x: 0, y: 0, z: 0 }, tactic: 'push', tacticT: 0, strafe: 1, burst: 0, pauseT: 0, react: 0.5,
     errYaw: 0, errPitch: 0, stuckT: 0, px: 0, pz: 0, jump: false, skill,
-    nadeT: 3 + skill * 8, windT: 0, nade: null, staggerAt: -9,
+    nadeT: 3 + skill * 8, windT: 0, nade: null, staggerAt: -9, alertT: 0,
   };
 }
 
@@ -132,15 +135,15 @@ function look(sim: Sim, s: Soldier, b: Brain): void {
   }
 }
 
-/** 위협에게서 시야가 막히는 가까운 지점 */
-function coverSpot(sim: Sim, s: Soldier, threat: Vec3): number {
+/** 위협에게서 시야가 막히는 가까운 지점. hold가 있으면 그 자리를 벗어나지 않는다. */
+function coverSpot(sim: Sim, s: Soldier, threat: Vec3, hold: Area | null): number {
   const eye = { x: threat.x, y: threat.y + 1.6, z: threat.z };
   let best = -1;
   let bs = Infinity;
   for (let i = 0; i < 12; i++) {
     const n = sim.nav.randomNear(s, 10, sim.rng);
     const p = sim.nav.nodes[n]!;
-    if (!blocked(eye, { x: p.x, y: p.y + 0.85, z: p.z }, sim.solids)) continue;
+    if ((hold && astray(hold, p)) || !blocked(eye, { x: p.x, y: p.y + 0.85, z: p.z }, sim.solids)) continue;
     const c = Math.hypot(p.x - s.x, p.z - s.z) + Math.abs(p.y - s.y) * 3;
     if (c < bs) {
       bs = c;
@@ -150,10 +153,19 @@ function coverSpot(sim: Sim, s: Soldier, threat: Vec3): number {
   return best;
 }
 
-function plan(sim: Sim, s: Soldier, b: Brain): void {
+function plan(sim: Sim, s: Soldier, b: Brain, area: Area | null): void {
   let goal = -1;
-  if (b.tactic === 'cover' && b.target) goal = coverSpot(sim, s, b.last);
-  if (goal < 0) {
+  const away = !!area && astray(area, s);
+  if (b.tactic === 'cover' && b.target) goal = coverSpot(sim, s, b.last, away ? null : area);
+  if (area && goal < 0) {
+    b.objective = sim.points.find((p) => p.id === sim.order!.point) ?? null;
+    if (!b.objective && !away) {
+      // 집결해 있는 동안에는 제자리에서 기다린다
+      b.repathT = 0.6;
+      return;
+    }
+    goal = sim.nav.randomNear(area, area.r * 0.6, sim.rng);
+  } else if (goal < 0) {
     let top = -Infinity;
     for (const p of sim.points) {
       const n = sim.soldiers.filter((m) => m !== s && m.alive && m.team === s.team && m.brain?.objective === p).length;
@@ -166,6 +178,11 @@ function plan(sim: Sim, s: Soldier, b: Brain): void {
     goal = sim.nav.randomNear(b.objective!, b.objective!.r * 0.85, sim.rng);
   }
   b.path = sim.nav.path(sim.nav.nearest(s), goal);
+  // 플레이어는 계속 움직이므로 자주 다시 찾는다
+  if (area && !b.objective) {
+    b.repathT = 1 + sim.rng() * 0.5;
+    return;
+  }
   const inside = b.objective && inZone(b.objective, s);
   b.repathT = inside ? 2.5 + sim.rng() * 3 : 6 + sim.rng() * 4;
 }
@@ -204,6 +221,7 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
   b.repathT -= dt;
   b.tacticT -= dt;
   b.pauseT -= dt;
+  b.alertT -= dt;
   if (b.thinkT <= 0) {
     b.thinkT = 0.16 + sim.rng() * 0.12;
     look(sim, s, b);
@@ -230,10 +248,12 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
     b.strafe = sim.rng() < 0.5 ? -1 : 1;
   }
 
-  const holding = b.objective && inZone(b.objective, s) && b.objective.owner !== s.team;
+  const area = areaOf(sim, s);
+  const away = !!area && astray(area, s);
+  const holding = area ? !away : b.objective && inZone(b.objective, s) && b.objective.owner !== s.team;
   if ((b.repathT <= 0 || (!b.path.length && !holding && !t)) && sim.pathBudget > 0) {
     sim.pathBudget--;
-    plan(sim, s, b);
+    plan(sim, s, b, area);
   }
 
   // 경로 추종
@@ -245,7 +265,8 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
   useGrenade(sim, s, b, dist, dt);
   const rigid = sim.staggered(s);
   const next = b.path[0];
-  const strafing = fighting && b.tactic === 'strafe';
+  // 명령받은 자리에서 벗어났으면 옆걸음 대신 쏘면서 그리로 간다
+  const strafing = fighting && b.tactic === 'strafe' && !away;
   if (next && !strafing) {
     const l = Math.hypot(next.x - s.x, next.z - s.z) || 1;
     wx = (next.x - s.x) / l;
@@ -303,6 +324,8 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
     const ty = b.last.y + (t.height > 1.5 ? 1.15 : 0.7);
     yaw = yawTo(b.last.x - s.x, b.last.z - s.z) + b.errYaw;
     pitch = Math.atan2(ty - (s.y + s.height - EYE), Math.max(0.5, dist)) + b.errPitch;
+  } else if (b.alertT > 0 && sim.noise) {
+    yaw = yawTo(sim.noise.x - s.x, sim.noise.z - s.z);
   } else if (wl > 0.2) {
     yaw = yawTo(wx, wz);
   } else {

@@ -4,7 +4,7 @@ import { ARC_TIME, bearing, HEAVY_DAMAGE, HitArcs, MAX_ARCS, STREAK_WINDOW, stre
 import { BASES, HALF_X, HALF_Z, PLAZA_R, POINT_DEFS, ROADS, STREAM, YARD, type Layout } from '../core/layout';
 import { clamp, type Vec3 } from '../core/math';
 import { MAX_GRENADES, PLAYER_RESPAWN, SPAWN_IDS, type Cause, type Sim, type Soldier, type SpawnId } from '../core/sim';
-import { spreadOf, WEAPONS } from '../core/weapons';
+import { scoped, spreadOf, WEAPONS } from '../core/weapons';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const TEAM_CSS = { ally: 'var(--ally)', enemy: 'var(--enemy)', neutral: 'var(--neutral)' } as const;
@@ -19,6 +19,9 @@ const ICON: Record<Cause, string> = {
   smg: 'M7 4h16l1-2h2v2h4v3h-5l-1 1h-2v6h-3V8h-3l-1 4h-3l1-4H8v3H6V4Z',
   barrel: 'M12 2h14v2l-1 1 1 1v3l-1 1 1 1v2H12v-2l1-1-1-1V6l1-1-1-1ZM19 4c-2 2-3 3-3 5a3 3 0 0 0 6 0c0-1-1-2-1-2l-1 1c0-2 0-3-1-4Z',
   grenade: 'M15 2h6v2h3l1 4h-2l-1-2h-2v1a4.500 4.500 0 1 1-4 0V6h-1Z',
+};
+const CAUSE_NAME: Record<Cause, string> = {
+  rifle: WEAPONS.rifle.name, dmr: WEAPONS.dmr.name, shotgun: WEAPONS.shotgun.name, smg: WEAPONS.smg.name, grenade: '수류탄', barrel: '드럼통',
 };
 const svg = (id: Cause): string => `<svg viewBox="0 0 38 15"><path fill-rule="evenodd" d="${ICON[id]}"/></svg>`;
 const SPAWN_NAME: Record<SpawnId, string> = { hq: '본부', a: 'A 거점', b: 'B 거점', c: 'C 거점' };
@@ -47,6 +50,7 @@ export class Hud {
   private readonly cross = $('crosshair');
   readonly arcs = new HitArcs();
   private readonly fans: SVGGElement[];
+  private lensFov = 0;
   private readonly deploy = $('respawn').querySelector('canvas')!.getContext('2d')!;
   private readonly spots: Record<SpawnId, HTMLButtonElement>;
   private readonly callouts: { el: HTMLElement; who: Soldier; until: number }[] = [];
@@ -80,7 +84,6 @@ export class Hud {
       this.confirmed = true;
       onConfirm();
     });
-    drawScope();
     this.markers = POINT_DEFS.map((p) => {
       const m = document.createElement('div');
       m.className = 'marker';
@@ -102,9 +105,10 @@ export class Hud {
 
   kill(by: Soldier, victim: Soldier, head: boolean, cause: Cause): void {
     const li = document.createElement('li');
-    if (!by.brain || !victim.brain) li.className = 'me';
+    li.className = !by.brain || !victim.brain ? 'me' : '';
+    li.dataset.by = by.team;
     const name = (s: Soldier): string => `<span class="${s.team}">${s.name}</span>`;
-    li.innerHTML = `${by === victim ? '' : name(by)}<em>${svg(cause)}${head ? '<span class="hs">헤드샷</span>' : ''}</em>${name(victim)}`;
+    li.innerHTML = `${by === victim ? '' : name(by)}<em>${svg(cause)}<span class="gun">${CAUSE_NAME[cause]}</span>${head ? '<span class="hs">헤드샷</span>' : ''}</em>${name(victim)}`;
     const feed = $('killfeed');
     feed.prepend(li);
     while (feed.children.length > 5) feed.lastElementChild!.remove();
@@ -228,11 +232,13 @@ export class Hud {
     this.cross.style.opacity = String(p.alive ? clamp(1 - p.ads * 1.6, 0, 1) : 0);
     this.cross.classList.toggle('foe', look.foe >= 0);
     $('assist').classList.toggle('show', look.assist && p.alive);
-    const scoped = p.alive && g.def.id === 'dmr' && p.ads > 0.86;
-    $('scope').classList.toggle('show', scoped);
-    if (scoped) {
+    const lens = p.alive && scoped(p);
+    $('scope').classList.toggle('show', lens);
+    if (lens) {
       // 눈금이 실제 각도와 맞도록 현재 시야각에 맞춰 크기를 정한다
-      const h = (H * Math.tan((WEAPONS.dmr.adsFov * Math.PI) / 360)) / Math.tan((cam.fov * Math.PI) / 360);
+      // 눈금은 배율이 다른 조준경으로 바꿔 들 때만 다시 그린다
+      if (this.lensFov !== g.def.adsFov) drawScope((this.lensFov = g.def.adsFov));
+      const h = (H * Math.tan((g.def.adsFov * Math.PI) / 360)) / Math.tan((cam.fov * Math.PI) / 360);
       $('scope').style.setProperty('--h', `${h.toFixed(1)}px`);
       $('scope').classList.toggle('foe', look.foe >= 0);
       text($('scope').querySelector('b')!, look.range < 200 ? `${Math.round(look.range)}m` : '---');
@@ -459,6 +465,7 @@ export class Hud {
       c.restore();
     }
     c.globalAlpha = 1;
+    this.pings(c, sim, toMap, S);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.font = '800 21px "Arial", sans-serif';
@@ -497,17 +504,70 @@ export class Hud {
     c.stroke();
     c.fill();
   }
+
+  /** 미니맵 위의 전술 표시: 총성으로 들킨 자리, 분대 명령 지점, 드론이 찾은 적 */
+  private pings(c: CanvasRenderingContext2D, sim: Sim, toMap: (x: number, z: number) => [number, number], S: number): void {
+    // 지도 밖이면 가장자리에 붙여 방향이라도 알려 준다
+    const pin = (x: number, z: number): [number, number] => {
+      const [u, w] = toMap(x, z);
+      return [clamp(u, 12, S - 12), clamp(w, 12, S - 12)];
+    };
+    const wave = (x: number, y: number, r: number, k: number, color: string): void => {
+      c.globalAlpha = 1 - k;
+      c.strokeStyle = color;
+      c.lineWidth = 3;
+      c.beginPath();
+      c.arc(x, y, 5 + r * k, 0, 7);
+      c.stroke();
+    };
+    const { order, noise, time } = sim;
+    if (sim.exposed) {
+      const [x, y] = pin(noise!.x, noise!.z);
+      for (const o of [0, 0.5]) wave(x, y, 46, (time * 1.4 + o) % 1, '#ffb23c');
+    }
+    if (order) {
+      const at = sim.points.find((q) => q.id === order.point) ?? sim.player;
+      const [x, y] = toMap(at.x, at.z).map((n) => clamp(n, 18, S - 18)) as [number, number];
+      wave(x, y, 30, (time * 0.8) % 1, '#7cc8ff');
+      c.globalAlpha = 1;
+      c.fillStyle = '#7cc8ff';
+      c.strokeStyle = 'rgba(10,12,20,.9)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(x + 9, y - 10);
+      c.lineTo(x + 9, y - 33);
+      c.lineTo(x + 25, y - 27);
+      c.lineTo(x + 11, y - 21);
+      c.lineTo(x + 11, y - 10);
+      c.closePath();
+      c.stroke();
+      c.fill();
+    }
+    for (const e of sim.drone.scans(sim.soldiers)) {
+      const [x, y] = pin(e.x, e.z);
+      wave(x, y, 22, (time * 1.5 + e.id * 0.17) % 1, '#ff5b45');
+      c.globalAlpha = 1;
+      c.fillStyle = '#ff2f1c';
+      c.strokeStyle = '#fff';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(x, y, 6, 0, 7);
+      c.fill();
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
 }
 
 /** 조준경 눈금. viewBox 100 = ADS 시야각의 절반이라 눈금이 실제 거리와 맞는다. */
-function drawScope(): void {
-  const half = Math.tan((WEAPONS.dmr.adsFov * Math.PI) / 360);
+function drawScope(fov: number): void {
+  const half = Math.tan((fov * Math.PI) / 360);
   let lines = 'M-74 0H-5M5 0H74M0 -74V-5M0 5V74';
   const thick = 'M-78 0H-34M34 0H78M0 -78V-52M0 60V78';
   let marks = '';
   for (let i = 1; i <= 6; i++) for (const s of [-1, 1]) lines += `M${s * i * 5} ${i % 2 ? -1.3 : -2.2}V${i % 2 ? 1.3 : 2.2}`;
   // 거리 눈금: 머리를 중앙에 맞췄을 때 발끝이 닿는 선이 그 병사까지의 거리
-  for (const d of [25, 40, 60, 90]) {
+  for (const d of fov > 30 ? [15, 25, 40] : [25, 40, 60, 90]) {
     const y = ((1.75 / d / half) * 100).toFixed(1);
     lines += `M-5 ${y}H5`;
     marks += `<text x="7.500" y="${y}">${d}</text>`;

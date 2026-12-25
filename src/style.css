@@ -73,7 +73,7 @@ svg {
 #view.ready {
   opacity: 1;
 }
-[data-phase="playing"]:not(.touch, .dead) #view {
+[data-phase="playing"]:not(.touch, .dead, .ordering) #view {
   cursor: none;
 }
 #hud,
@@ -620,6 +620,18 @@ body:not(.touch) .js-assist {
   color: #fff3d6;
   font-size: 1.15em;
 }
+#killfeed li[data-by="ally"]:not(.me) {
+  box-shadow: inset 3px 0 var(--ally);
+}
+#killfeed li[data-by="enemy"]:not(.me) {
+  box-shadow: inset 3px 0 var(--enemy);
+}
+#killfeed .gun {
+  color: var(--dim);
+}
+#killfeed li.combo .gun {
+  color: var(--cream);
+}
 @keyframes feed {
   from {
     opacity: 0;
@@ -687,7 +699,7 @@ body:not(.touch) .js-assist {
 #radio {
   position: absolute;
   left: calc(16px + var(--sl));
-  bottom: calc(92px + var(--sb));
+  bottom: calc(136px + var(--sb));
   max-width: 330px;
   padding: 5px 12px 6px 6px;
   font-size: 15px;
@@ -727,6 +739,151 @@ body:not(.touch) .js-assist {
   height: 7px;
   color: var(--c);
 }
+/* ---------- 분대 명령 · 드론 · 연승 ---------- */
+#tactics {
+  position: absolute;
+  left: calc(16px + var(--sl));
+  bottom: calc(90px + var(--sb));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#tactics button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 12px 4px 6px;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--panel);
+  clip-path: var(--cut);
+}
+#tactics button:hover {
+  background: rgba(40, 44, 62, 0.85);
+}
+#tactics kbd,
+#squad-panel kbd {
+  min-width: 22px;
+  padding: 1px 6px;
+  text-shadow: none;
+}
+#tactics svg {
+  width: 18px;
+  height: 18px;
+  color: var(--ally);
+}
+#hud-squad[aria-expanded="true"] {
+  background: rgba(40, 70, 104, 0.9);
+}
+.pips {
+  display: flex;
+  gap: 3px;
+}
+.pips i {
+  width: 15px;
+  height: 8px;
+  background: rgba(246, 236, 216, 0.22);
+}
+.js-drone[data-charge="1"] .pips i:nth-child(1),
+.js-drone[data-charge="2"] .pips i:nth-child(-n + 2),
+.js-drone[data-charge="3"] .pips i {
+  background: var(--ally);
+}
+.js-drone[data-state="ready"] .pips i {
+  background: var(--amber);
+}
+.js-drone[data-state="ready"] {
+  animation: ready 1.2s ease-in-out infinite;
+}
+.js-drone[data-state="active"] {
+  color: #ff8a78;
+}
+@keyframes ready {
+  50% {
+    filter: brightness(1.18) saturate(1.2);
+  }
+}
+#winstreak {
+  visibility: hidden;
+  padding: 3px 12px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #1b1206;
+  text-shadow: none;
+  background: linear-gradient(180deg, #ffd27c, #ff9a3a);
+  clip-path: var(--cut);
+}
+#winstreak.show {
+  visibility: visible;
+}
+#winstreak.pop {
+  animation: pop 0.5s ease-out;
+}
+@keyframes pop {
+  0% {
+    transform: scale(1.9);
+    filter: brightness(1.8);
+  }
+}
+#drone-hud {
+  position: absolute;
+  left: 50%;
+  top: calc(120px + var(--st));
+  translate: -50% 0;
+  display: none;
+  gap: 4px;
+  width: 176px;
+  padding: 4px 12px 7px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  color: #ff9c8c;
+  background: var(--panel);
+}
+#drone-hud.show {
+  display: grid;
+}
+#drone-hud .bar {
+  height: 4px;
+}
+#squad-panel:not([hidden]) {
+  position: absolute;
+  left: 50%;
+  bottom: calc(104px + var(--sb));
+  translate: -50% 0;
+  display: grid;
+  grid-template-columns: repeat(5, 96px);
+  gap: 8px;
+  padding: 10px 14px 14px;
+  background: rgba(12, 14, 22, 0.86);
+  clip-path: var(--cut);
+}
+#squad-panel h3 {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+}
+#squad-panel button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 4px 2px;
+  font-size: 15px;
+  font-weight: 800;
+  background: rgba(79, 176, 255, 0.2);
+}
+#squad-panel button:hover {
+  background: rgba(79, 176, 255, 0.42);
+}
+#squad-panel [aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--ally);
+}
+
 #crosshair,
 #hitmarker,
 #assist,
@@ -1331,7 +1488,7 @@ body:not(.touch) .js-assist {
   width: 300px;
 }
 /* 쓰러진 동안에는 전투 표시를 걷어 배치 화면에 집중시킨다 */
-.dead :is(#crosshair, #hitmarker, #capture, #banner, .hp, .ammo, #streak, #hitdir, #score) {
+.dead :is(#tactics, #drone-hud, #crosshair, #hitmarker, #capture, #banner, .hp, .ammo, #streak, #hitdir, #score) {
   visibility: hidden;
 }
 
@@ -1532,7 +1689,7 @@ body:not(.touch) .js-assist {
 }
 
 /* ---------- 작전 기록 ---------- */
-#codex {
+.sheet {
   width: min(880px, calc(100vw - 24px));
   max-width: none;
   height: min(580px, calc(100dvh - 24px));
@@ -1544,21 +1701,21 @@ body:not(.touch) .js-assist {
   background: #161924;
   clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
 }
-#codex[open] {
+.sheet[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
 }
-#codex::backdrop {
+.sheet::backdrop {
   background: rgba(8, 9, 14, 0.72);
 }
-#codex header {
+.sheet header {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: 8px;
   padding: 16px 22px 0;
 }
-#codex h2 {
+.sheet h2 {
   font-size: 26px;
   font-weight: 900;
   line-height: 1.2;
@@ -1682,6 +1839,224 @@ body:not(.touch) .js-assist {
   margin-top: 3px;
 }
 
+/* ---------- 장비 설정 ---------- */
+.tabs small {
+  font-size: 13px;
+  color: var(--dim);
+}
+#loadout h3 {
+  margin: 18px 0 8px;
+  font-size: 17px;
+}
+.options:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.envs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.option {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 11px 14px 12px;
+  text-align: left;
+  background: rgba(246, 236, 216, 0.07);
+}
+.option:hover {
+  background: rgba(246, 236, 216, 0.15);
+}
+.option b {
+  font-size: 16px;
+}
+.option span {
+  font-size: 14px;
+}
+.option small {
+  font: 600 13px/1.5 var(--num);
+  color: var(--dim);
+}
+.option[aria-pressed="true"] {
+  background: rgba(255, 178, 74, 0.16);
+  box-shadow: inset 0 0 0 2px var(--amber);
+}
+.option[aria-pressed="true"] b {
+  color: var(--amber);
+}
+.option:focus-visible {
+  outline-offset: -3px;
+}
+#loadout .note {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--dim);
+}
+.swatch {
+  height: 34px;
+  margin-bottom: 5px;
+}
+.swatch.overcast {
+  background: linear-gradient(#8796ab, #b9c3cd 70%, #8b8f8c 71%);
+}
+.swatch.dusk {
+  background: linear-gradient(#34508f, #ec9f7a 60%, #ffcf8d 70%, #7a5a3c 71%);
+}
+.swatch.night {
+  background: radial-gradient(circle at 78% 34%, #f2f4ff 0 5px, transparent 6px), linear-gradient(#070b1f, #26355f 70%, #11162a 71%);
+}
+
+/* ---------- 점수판 ---------- */
+#scoreboard:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-content: safe center;
+  justify-items: stretch;
+  gap: 10px;
+  padding: calc(10px + var(--st)) calc(10px + var(--sr)) calc(10px + var(--sb)) calc(10px + var(--sl));
+  overflow-y: auto;
+  touch-action: pan-y;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
+  background: rgba(10, 11, 18, 0.72);
+}
+#scoreboard .card {
+  display: grid;
+  gap: 10px;
+  width: min(760px, calc(100vw - 20px));
+}
+#scoreboard .card > * {
+  background: rgba(16, 19, 28, 0.9);
+}
+#scoreboard header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 12px;
+}
+#scoreboard header > b {
+  font-size: 30px;
+  line-height: 1;
+}
+#scoreboard :is(b, th:first-child).ally,
+#scoreboard .ally th:first-child {
+  color: var(--ally);
+}
+#scoreboard :is(b, th:first-child).enemy,
+#scoreboard .enemy th:first-child {
+  color: var(--enemy);
+}
+#scoreboard header span {
+  display: grid;
+  justify-items: center;
+  min-width: 54px;
+  padding: 2px 8px 3px;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.2;
+  box-shadow: inset 0 -3px var(--neutral);
+}
+#scoreboard header span[data-owner="ally"] {
+  color: var(--ally);
+  box-shadow: inset 0 -3px var(--ally);
+}
+#scoreboard header span[data-owner="enemy"] {
+  color: var(--enemy);
+  box-shadow: inset 0 -3px var(--enemy);
+}
+#scoreboard small {
+  font-size: 12px;
+  font-weight: 700;
+}
+#scoreboard .sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  background: none;
+}
+#scoreboard table {
+  width: 100%;
+  border-spacing: 0;
+  align-self: start;
+  font-size: 15px;
+  font-weight: 700;
+  background: rgba(16, 19, 28, 0.9);
+}
+#scoreboard :is(th, td) {
+  padding: 4px 12px;
+  text-align: right;
+}
+#scoreboard :is(th, td):first-child {
+  text-align: left;
+}
+#scoreboard th {
+  font-size: 13px;
+  color: var(--dim);
+  border-bottom: 1px solid rgba(246, 236, 216, 0.18);
+}
+#scoreboard th:first-child {
+  font-size: 16px;
+}
+#scoreboard .me td {
+  background: rgba(255, 178, 74, 0.2);
+}
+#scoreboard .down td {
+  color: rgba(246, 236, 216, 0.55);
+}
+#scoreboard .down td:first-child::after {
+  content: " 쓰러짐";
+  font-size: 12px;
+}
+#scoreboard section {
+  padding: 8px 14px 10px;
+}
+#scoreboard h3 {
+  font-size: 14px;
+  color: var(--dim);
+}
+#scoreboard dl,
+#scoreboard ul {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+#scoreboard ul {
+  grid-template-columns: repeat(6, 1fr);
+}
+#scoreboard dt {
+  font-size: 12.5px;
+  color: var(--dim);
+}
+#scoreboard dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+#scoreboard li {
+  display: grid;
+  padding: 4px 8px;
+  font-weight: 700;
+  background: rgba(79, 176, 255, 0.16);
+}
+#scoreboard li[data-state="down"] {
+  color: #ff9c8c;
+  background: rgba(255, 91, 69, 0.14);
+}
+#scoreboard .close {
+  justify-self: center;
+  color: var(--cream);
+  background: rgba(246, 236, 216, 0.18);
+}
+[data-phase="playing"]:not(.touch) #scoreboard .close {
+  display: none;
+}
+
 /* ---------- 터치 ---------- */
 .touch[data-phase="playing"]:not(.dead) #touch {
   display: block;
@@ -1753,7 +2128,7 @@ body:not(.touch) .js-assist {
   --y: 96px;
 }
 #t-slide {
-  --x: 176px;
+  --x: 178px;
   --y: 76px;
 }
 #t-reload {
@@ -1769,8 +2144,80 @@ body:not(.touch) .js-assist {
   --y: 228px;
 }
 #t-swap {
-  --x: 180px;
+  --x: 178px;
   --y: 142px;
+}
+#touch :is(#t-squad, #t-drone) {
+  right: auto;
+  left: calc(var(--x) + var(--sl));
+}
+#t-squad {
+  --x: 18px;
+  --y: 222px;
+}
+#t-drone {
+  --x: 84px;
+  --y: 222px;
+}
+#touch #t-drone[data-state="charging"] svg {
+  opacity: 0.5;
+}
+#touch #t-drone[data-state="ready"] {
+  color: var(--ink);
+  background: var(--amber);
+}
+#touch #t-squad[aria-expanded="true"] {
+  background: rgba(40, 110, 170, 0.9);
+}
+/* 충전 단계는 단추 테두리를 따라 도는 호로 보인다 */
+#t-drone::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ally) calc(var(--fill, 0) * 1turn), transparent 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+}
+#t-drone[data-charge="1"] {
+  --fill: 0.333;
+}
+#t-drone[data-charge="2"] {
+  --fill: 0.667;
+}
+body:not(.touch) #btn-score,
+.touch #tactics button,
+.touch #squad-panel kbd {
+  display: none;
+}
+.touch #tactics {
+  position: static;
+}
+/* 미니맵 아래로 한 줄씩: 엄폐물, 드론, 연승 */
+.touch :is(#drone-hud, #winstreak) {
+  position: absolute;
+  left: calc(10px + var(--sl));
+  translate: none;
+}
+.touch #drone-hud {
+  top: calc(226px + var(--st));
+  width: 118px;
+  padding: 3px 6px 6px;
+  font-size: 12.5px;
+}
+/* 튀어나오는 동안에도 화면 밖으로 나가지 않게 왼쪽을 붙든다 */
+.touch #winstreak {
+  top: calc(270px + var(--st));
+  transform-origin: 0 50%;
+}
+.touch #squad-panel {
+  bottom: calc(294px + var(--sb));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  width: min(420px, calc(100vw - 20px));
+  padding: 6px;
+}
+.touch #squad-panel h3 {
+  display: none;
 }
 .touch .hp b,
 .touch .count b {
@@ -1811,13 +2258,17 @@ body:not(.touch) .js-assist {
 /* 스틱 위, 오른쪽 단추 묶음의 왼쪽 */
 .touch #radio {
   left: calc(10px + var(--sl));
-  bottom: calc(222px + var(--sb));
+  bottom: calc(288px + var(--sb));
   max-width: min(300px, calc(100vw - 170px));
   padding: 4px 9px 5px 5px;
   font-size: 13px;
 }
 .touch #radio .badge {
   padding: 0 6px;
+}
+/* 명령 패널 위로 비켜 준다 */
+.touch.ordering #radio {
+  bottom: calc(364px + var(--sb));
 }
 .touch.dead #radio {
   bottom: calc(12px + var(--sb));
@@ -1931,9 +2382,12 @@ body:not(.touch) #btn-pause {
     padding: 2px 8px;
     gap: 6px;
   }
+  /* 좁은 화면에서는 무기 그림 대신 이름만 남긴다 */
   #killfeed svg {
-    width: 26px;
-    height: 10px;
+    display: none;
+  }
+  #killfeed em {
+    font-size: 12px;
   }
   #capture {
     top: calc(60px + var(--st));
@@ -1943,18 +2397,21 @@ body:not(.touch) #btn-pause {
   .title-foot {
     flex-wrap: wrap;
   }
-  /* 수류탄 경고 고리와 겹치지 않게 연속 처치를 위로, 그동안 점령 알림은 아래로 */
+  /* 양옆의 드론·연승·처치 기록이 끝나는 높이 아래로. 수류탄 경고가 뜨면 고리를 피해 위로 */
   #streak {
+    top: calc(264px + var(--st));
+  }
+  body:has(#nadewarn.show) #streak {
     top: 23%;
   }
   #streak b {
     font-size: 30px;
   }
   body:has(#streak.show) #banner {
-    top: 63%;
+    top: calc(338px + var(--st));
   }
   #banner {
-    top: 26%;
+    top: calc(304px + var(--st));
     max-width: 100vw;
     padding: 8px 26px;
     font-size: 19px;
@@ -1986,10 +2443,10 @@ body:not(.touch) #btn-pause {
   #end-stats dd {
     font-size: 23px;
   }
-  #codex {
+  .sheet {
     height: calc(100dvh - 24px);
   }
-  #codex header,
+  .sheet header,
   .pages {
     padding-inline: 16px;
   }
@@ -1998,8 +2455,67 @@ body:not(.touch) #btn-pause {
     padding: 6px 4px;
   }
   .weapons .cards,
+  .options:not([hidden]),
   .factions[role="tabpanel"]:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .tabs small {
+    display: none;
+  }
+  .envs {
+    gap: 8px;
+  }
+  .envs .option {
+    padding: 8px;
+  }
+  .envs span {
+    font-size: 12.5px;
+  }
+  #squad-panel:not([hidden]) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: calc(100vw - 20px);
+  }
+  /* 왼쪽 무전과 오른쪽 처치 문구가 서로 덮지 않게 나눈다 */
+  .touch #radio {
+    max-width: 190px;
+  }
+  .touch #score {
+    left: 73%;
+  }
+  .touch .hp .bar {
+    width: 40px;
+  }
+  #scoreboard table {
+    font-size: 14px;
+  }
+  #scoreboard :is(th, td) {
+    padding: 3px 6px;
+  }
+  #scoreboard dl {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  #scoreboard ul {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+/* 아주 좁은 화면: 스틱이 슬라이딩·무기 전환 단추를 덮지 않게 줄인다 */
+/* 짧은 세로 화면: 연속 처치를 글자만 남겨 점령 알림이 조준선을 가리지 않게 */
+@media (max-width: 760px) and (min-height: 481px) and (max-height: 800px) {
+  #streak :is(.combo, .bar) {
+    display: none;
+  }
+  body:has(#streak.show) #banner {
+    top: calc(304px + var(--st));
+  }
+}
+@media (max-width: 380px) {
+  #stick {
+    left: calc(10px + var(--sl));
+    width: 108px;
+    height: 108px;
+  }
+  .touch .count span {
+    display: none;
   }
 }
 /* 가로로 눕힌 휴대폰 */
@@ -2012,6 +2528,72 @@ body:not(.touch) #btn-pause {
   }
   .touch.dead #radio {
     left: calc(10px + var(--sl));
+  }
+  .touch.ordering #radio {
+    bottom: calc(12px + var(--sb));
+  }
+  /* 오른쪽 위 단추 네 개와 겹치지 않게 */
+  .touch .tickets .bar {
+    width: 58px;
+  }
+  /* 스틱과 미니맵 사이가 좁아 분대·드론 단추는 스틱 오른쪽에 세운다 */
+  #t-squad {
+    --x: 150px;
+    --y: 62px;
+  }
+  #t-drone {
+    --x: 150px;
+    --y: 128px;
+  }
+  .touch #drone-hud {
+    top: calc(162px + var(--st));
+    width: 104px;
+    padding: 2px 4px 5px;
+    font-size: 11.5px;
+    gap: 2px;
+  }
+  .touch #winstreak {
+    left: calc(126px + var(--sl));
+    top: calc(158px + var(--st));
+    padding: 2px 9px;
+    font-size: 14px;
+  }
+  .touch #squad-panel {
+    top: calc(62px + var(--st));
+    bottom: auto;
+    width: 310px;
+    padding: 2px;
+    gap: 8px;
+  }
+  .touch #squad-panel button {
+    min-height: 46px;
+    font-size: 14px;
+  }
+  .touch #score {
+    left: 50%;
+  }
+  .touch.ordering :is(#capture, #banner, #streak),
+  .touch.ordering #winstreak {
+    visibility: hidden;
+  }
+  #scoreboard:not([hidden]),
+  #scoreboard .card {
+    gap: 6px;
+  }
+  #scoreboard :is(th, td) {
+    padding: 0 10px;
+  }
+  #scoreboard table {
+    font-size: 13px;
+  }
+  #scoreboard header {
+    padding: 3px;
+  }
+  #scoreboard section {
+    padding: 3px 12px 5px;
+  }
+  .modal .row {
+    gap: 8px;
   }
   .brief-line {
     padding-block: 8px calc(8px + var(--sb));
@@ -2119,7 +2701,7 @@ body:not(.touch) #btn-pause {
     top: 21%;
   }
   body:has(#streak.show, #nadewarn.show) #banner {
-    top: 78%;
+    top: 76%;
   }
   #respawn {
     gap: 5px;
@@ -2160,8 +2742,41 @@ body:not(.touch) #btn-pause {
     grid-template: auto / 220px;
   }
 }
+/* 더 작은 가로 화면: 위쪽 한 줄을 점수 막대가 다 쓰므로 미니맵 오른쪽으로 옮긴다 */
+@media (max-width: 760px) and (max-height: 480px) {
+  .touch #squad-panel {
+    left: calc(50% - 48px);
+  }
+  .touch :is(#drone-hud, #winstreak) {
+    left: calc(122px + var(--sl));
+  }
+  .touch #drone-hud {
+    top: calc(62px + var(--st));
+  }
+  .touch.ordering #drone-hud {
+    visibility: hidden;
+  }
+  .touch #cover {
+    top: calc(167px + var(--st));
+  }
+  #streak {
+    left: 30%;
+    top: 96px;
+  }
+  #streak .combo {
+    display: none;
+  }
+  #banner {
+    top: 26%;
+  }
+  body:has(#streak.show, #nadewarn.show) #banner {
+    top: 68%;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .title-main,
+  .js-drone,
+  #winstreak.pop,
   .point.active svg {
     animation: none;
   }
