@@ -1,3 +1,4 @@
+import type { CoverKind } from './core/layout';
 import type { WeaponId } from './core/weapons';
 
 type Curve = [time: number, value: number][];
@@ -147,6 +148,12 @@ export class Sound {
       this.tone(o, t, 0.24, 'triangle', [[0, 165 * v], [0.22, 34]], 1.25);
       if (dull > 0.5) this.hiss(o, t, 0.03, 'highpass', [[0, 4600], [0.03, 4600]], 0.9);
       if (own) this.hiss(o, t + 0.09, 0.05, 'bandpass', [[0, 1900], [0.05, 1300]], 0.32, 5);
+    } else if (id === 'smg') {
+      // 짧고 높은 연사음: 겹쳐도 뭉개지지 않게 꼬리를 자른다
+      this.hiss(o, t, 0.075, 'lowpass', [[0, 8200 * dull * v], [0.07, 1100]], 0.8);
+      this.tone(o, t, 0.065, 'triangle', [[0, 250 * v], [0.06, 78]], 0.8);
+      if (dull > 0.5) this.hiss(o, t, 0.016, 'highpass', [[0, 4300], [0.016, 4300]], 0.5);
+      if (own) this.hiss(o, t + 0.028, 0.02, 'bandpass', [[0, 3300], [0.02, 2300]], 0.2, 5);
     } else {
       this.hiss(o, t, 0.34, 'lowpass', [[0, 4600 * dull * v], [0.3, 200]], 1.3);
       this.tone(o, t, 0.28, 'sine', [[0, 130 * v], [0.26, 30]], 1.4);
@@ -157,13 +164,15 @@ export class Sound {
     }
   }
 
-  casing(): void {
+  casing(id: WeaponId): void {
     const t = this.now(0);
     if (t < 0) return;
     const o = this.out(0.07, 0.35, 0.1);
+    // 탄피가 클수록 낮고, 산탄은 플라스틱이라 둔탁하다
+    const f = { rifle: 4200, dmr: 3300, smg: 5400, shotgun: 1100 }[id];
     let at = t + 0.3 + Math.random() * 0.12;
     for (let i = 0; i < 3; i++) {
-      this.tone(o, at, 0.05, 'sine', [[0, 4200 + Math.random() * 1700], [0.05, 3700]], 0.7 / (i + 1));
+      this.tone(o, at, 0.05, 'sine', [[0, f * (1 + Math.random() * 0.4)], [0.05, f * 0.88]], 0.7 / (i + 1));
       at += 0.075 - i * 0.02;
     }
   }
@@ -222,22 +231,87 @@ export class Sound {
     this.tone(o, t + 0.05, 0.13, 'triangle', [[0, 784], [0.13, 784]], 0.55);
     this.tone(o, t + 0.13, head ? 0.32 : 0.22, 'triangle', [[0, head ? 1568 : 1175], [0.2, head ? 1568 : 1175]], 0.55);
   }
-  hurt(): void {
+  /** 연속 처치: 단계가 오를수록 높고 길어지는 상승음 */
+  streak(n: number): void {
+    const root = 392 * Math.pow(2, Math.min(n, 5) / 6);
+    this.chord([1, 1.26, 1.5, 2, 2.52].slice(0, Math.min(n, 5) + 1).map((k) => root * k), 0.055, 0.34, 'triangle', 0.34);
     const t = this.now();
-    if (t < 0) return;
-    const o = this.out(0.5, 0, 0);
-    this.tone(o, t, 0.16, 'sine', [[0, 150], [0.15, 52]], 1);
-    this.hiss(o, t, 0.09, 'lowpass', [[0, 1300], [0.09, 280]], 0.75);
+    if (t >= 0) this.tone(this.out(0.5, 0, 0.3), t, 0.34, 'sine', [[0, 120], [0.3, 42]], 1);
   }
-  explosion(dist: number, pan: number): void {
+  hurt(heavy: boolean): void {
     const t = this.now();
     if (t < 0) return;
-    const o = this.out(1.15 / (1 + dist * 0.045), pan, 0.7);
+    const o = this.out(heavy ? 0.72 : 0.5, 0, 0);
+    this.tone(o, t, heavy ? 0.26 : 0.16, 'sine', [[0, heavy ? 190 : 150], [0.15, heavy ? 40 : 52]], 1);
+    this.hiss(o, t, 0.09, 'lowpass', [[0, 1300], [0.09, 280]], 0.75);
+    // 급소: 귀가 먹먹해지는 이명
+    if (heavy) this.tone(o, t + 0.02, 0.5, 'sine', [[0, 3100], [0.5, 2900]], 0.1);
+  }
+  explosion(dist: number, pan: number, big = false): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out((big ? 1.35 : 1.15) / (1 + dist * 0.045), pan, 0.7);
     const dull = Math.max(0.22, 1 - dist / 80);
     this.hiss(o, t, 1.3, 'lowpass', [[0, 5200 * dull], [0.25, 700], [1.2, 70]], 1.5);
     this.tone(o, t, 0.9, 'sine', [[0, 105], [0.35, 38], [0.9, 24]], 1.7);
     this.hiss(o, t, 0.05, 'highpass', [[0, 2600], [0.05, 2600]], 0.8 * dull);
     for (let i = 0; i < 7; i++) this.hiss(o, t + 0.25 + Math.random() * 0.8, 0.03, 'bandpass', [[0, 1200 + Math.random() * 2600], [0.03, 900]], 0.16, 3);
+    if (!big) return;
+    // 드럼통: 찢어지는 철판과 솟구치는 불길
+    for (const [f, d] of [[420, 0.5], [673, 0.36], [1130, 0.24]] as const) this.tone(o, t + 0.01, d, 'square', [[0, f * 1.2], [d, f * 0.7]], 0.16 * dull);
+    this.hiss(o, t + 0.08, 1.7, 'bandpass', [[0, 240], [0.4, 720], [1.6, 170]], 1.1, 0.6, 0.16);
+  }
+  /** 엄폐물 피탄·파괴 */
+  cover(kind: CoverKind, broke: boolean, dist: number, pan: number): void {
+    const t = this.now(broke ? 1 : 0);
+    if (t < 0 || dist > 60) return;
+    const o = this.out((broke ? 0.8 : 0.3) / (1 + dist * 0.07), pan, broke ? 0.35 : 0.1);
+    if (kind === 'crate') {
+      this.hiss(o, t, broke ? 0.2 : 0.05, 'bandpass', [[0, 1500], [broke ? 0.18 : 0.05, 420]], 1, 1.4);
+      this.tone(o, t, 0.09, 'triangle', [[0, 260], [0.09, 110]], 0.8);
+      if (broke) for (let i = 0; i < 6; i++) this.hiss(o, t + 0.05 + i * 0.05 + Math.random() * 0.03, 0.04, 'bandpass', [[0, 700 + Math.random() * 1300], [0.04, 500]], 0.6, 4);
+    } else if (kind === 'sandbag') {
+      this.hiss(o, t, broke ? 0.75 : 0.09, 'lowpass', [[0, broke ? 2400 : 1200], [broke ? 0.7 : 0.09, 260]], 1, 0.5, broke ? 0.03 : 0.002);
+      this.tone(o, t, 0.12, 'sine', [[0, 120], [0.12, 50]], 0.9);
+    } else {
+      for (const [f, v] of [[540, 0.6], [1310, 0.35], [2240, 0.2]] as const) this.tone(o, t, 0.26, 'triangle', [[0, f * 1.04], [0.26, f]], v);
+      this.hiss(o, t, 0.03, 'highpass', [[0, 3000], [0.03, 3000]], 0.5);
+    }
+  }
+  /** "수류탄!" 외침: 톱니파 성대음을 모음 공명 두 개로 걸러 세 음절을 흉내낸다 */
+  shout(dist: number, pan: number, foe: boolean): void {
+    const t = this.now();
+    if (t < 0 || dist > 45 || !this.ctx) return;
+    const c = this.ctx;
+    const o = this.out(1.5 / (1 + dist * 0.06), pan, 0.3);
+    const pitch = (foe ? 150 : 185) * (0.92 + Math.random() * 0.16);
+    // [시작, 길이, 음높이 배율, 제1·제2 공명, 첫소리 잡음]
+    for (const [at, dur, k, f1, f2, noise] of [[0, 0.13, 1, 330, 900, 5200], [0.15, 0.13, 1.12, 330, 1650, 0], [0.31, 0.26, 1.32, 780, 1250, 3600]] as const) {
+      const s = c.createOscillator();
+      s.type = 'sawtooth';
+      this.env(s.frequency, t + at, [[0, pitch * k], [dur, pitch * k * 0.86]]);
+      const g = c.createGain();
+      this.env(g.gain, t + at, [[0, 1e-4], [0.025, 1], [dur * 0.7, 0.8], [dur, 1e-4]]);
+      s.connect(g);
+      for (const f of [f1, f2]) {
+        const b = c.createBiquadFilter();
+        b.type = 'bandpass';
+        b.frequency.value = f;
+        b.Q.value = 5;
+        g.connect(b).connect(o);
+      }
+      s.start(t + at);
+      s.stop(t + at + dur + 0.05);
+      this.track(s);
+      if (noise) this.hiss(o, t + at - (at ? 0.03 : 0), 0.05, 'bandpass', [[0, noise], [0.05, noise * 0.8]], 0.35, 1.2);
+    }
+  }
+  /** 수류탄 접근 경고음. 신관이 짧을수록 높다. */
+  warn(ttl: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const f = 1500 + Math.max(0, 2 - ttl) * 420;
+    this.tone(this.out(0.17, 0, 0), t, 0.055, 'square', [[0, f], [0.055, f]], 0.5);
   }
   bounce(): void {
     const t = this.now(0);

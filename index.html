@@ -12,7 +12,8 @@
   <body data-phase="title">
     <canvas id="view" data-testid="game-canvas" aria-label="게임 화면"></canvas>
     <div id="vignette" aria-hidden="true"></div>
-    <div id="scope" aria-hidden="true"><i></i></div>
+    <div id="blast" aria-hidden="true"></div>
+    <div id="scope" aria-hidden="true"><i></i><svg></svg><b></b></div>
 
     <main id="title" class="screen" data-testid="title">
       <div class="title-main">
@@ -29,11 +30,12 @@
         <p class="brief">분대원 6명과 함께 A·B·C 거점을 점령해 적 티켓 200장을 먼저 0으로 만드세요.</p>
       </div>
       <section class="controls" data-testid="title-controls" aria-label="조작 안내">
-        <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>슬라이딩</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 · 휠</kbd><span>무기 전환</span></li><li><kbd>G</kbd><span>수류탄</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-        <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 스틱을 끝까지 밀면 달립니다.</p>
+        <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>슬라이딩</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>G</kbd><span>수류탄</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+        <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 스틱을 끝까지 밀면 달리고, 조준 보조가 적 쪽으로 살짝 끌어 줍니다.</p>
       </section>
       <footer class="title-foot">
         <button class="icon-btn js-mute" data-testid="title-mute" type="button" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path class="on" d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/><path class="off" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button class="toggle js-assist" data-testid="title-aim-assist" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg><span>조준 보조</span><i></i></button>
         <span data-testid="title-version" id="version"></span>
       </footer>
     </main>
@@ -61,17 +63,25 @@
         </div>
       </header>
       <canvas id="minimap" data-testid="minimap" width="300" height="300" aria-label="미니맵"></canvas>
+      <div id="cover" data-testid="hud-cover"><span>엄폐물 <b>100%</b></span><div class="bar"><i></i></div><small></small></div>
       <div class="sys">
         <button class="icon-btn js-mute" data-testid="hud-mute" type="button" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path class="on" d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/><path class="off" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button class="icon-btn js-assist" data-testid="touch-aim-assist-toggle" type="button" aria-label="조준 보조" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg></button>
         <button class="icon-btn" id="btn-pause" data-testid="touch-pause" type="button" aria-label="일시정지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6ZM14 4h4v16h-4Z"/></svg></button>
       </div>
       <ol id="killfeed" data-testid="killfeed" aria-label="처치 기록"></ol>
       <div id="markers" aria-hidden="true"></div>
+      <div id="callouts" aria-hidden="true"></div>
       <div id="banner" data-testid="banner" role="status"></div>
       <div id="capture" data-testid="capture-status"><span></span><div class="bar"><i></i></div></div>
       <div id="crosshair" data-testid="crosshair" aria-hidden="true"><i></i><i></i><i></i><i></i><u></u></div>
       <div id="hitmarker" data-testid="hitmarker" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <div id="hurtdir" aria-hidden="true"></div>
+      <i id="assist" data-testid="hud-aim-assist" aria-hidden="true"></i>
+      <svg id="hitdir" data-testid="hit-direction" viewBox="-200 -200 400 400" data-count="0" aria-hidden="true">
+        <defs><radialGradient id="hd" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="176"><stop offset=".56" stop-color="#ff3a26" stop-opacity="0"/><stop offset=".84" stop-color="#ff3a26" stop-opacity=".62"/><stop offset="1" stop-color="#ff3a26" stop-opacity="0"/></radialGradient></defs>
+      </svg>
+      <div id="nadewarn" data-testid="grenade-warning" role="alert"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z"/></svg><b></b><small></small></div>
+      <div id="streak" data-testid="hud-killstreak" role="status"><div class="combo" aria-hidden="true"></div><b></b><div class="bar"><i></i></div></div>
       <div id="score" data-testid="kill-confirm" aria-hidden="true"></div>
       <div class="hp" data-testid="hud-hp-panel">
         <b data-testid="hud-hp" id="hp">100</b>
@@ -82,7 +92,18 @@
         <div class="count"><span id="wname" data-testid="hud-weapon"></span><b data-testid="hud-ammo" id="ammo">30/120</b></div>
         <div class="nades" data-testid="hud-grenades" id="nades" aria-label="수류탄"></div>
       </div>
-      <div id="respawn" data-testid="respawn"><p></p><b></b><span>아군 거점이나 기지에서 부활합니다</span></div>
+      <div id="respawn" data-testid="respawn">
+        <p id="deathmsg"></p>
+        <section id="deploy" data-testid="spawn-select" role="dialog" aria-label="배치 선택">
+          <h2>배치 선택 <small>부활할 지점을 고르세요</small></h2>
+          <div class="deploy-map"><canvas width="800" height="560" aria-hidden="true"></canvas></div>
+          <div class="deploy-side">
+            <div class="timer" data-testid="spawn-timer" role="timer"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27"/><circle class="arc" cx="32" cy="32" r="27" pathLength="100"/></svg><b></b></div>
+            <button id="deploy-ok" class="btn main" data-testid="spawn-confirm" type="button"></button>
+          </div>
+          <p id="deploy-why" role="status"></p>
+        </section>
+      </div>
     </div>
 
     <div id="touch" data-testid="touch-controls">
@@ -103,8 +124,9 @@
         <button id="resume" class="btn main" data-testid="pause-resume" type="button">계속하기</button>
         <button id="quit" class="btn" data-testid="pause-quit" type="button">타이틀로 나가기</button>
       </div>
-      <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>슬라이딩</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 · 휠</kbd><span>무기 전환</span></li><li><kbd>G</kbd><span>수류탄</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-      <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 스틱을 끝까지 밀면 달립니다.</p>
+      <button class="toggle js-assist" data-testid="pause-aim-assist" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg><span>조준 보조</span><i></i></button>
+      <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>슬라이딩</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>G</kbd><span>수류탄</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 스틱을 끝까지 밀면 달리고, 조준 보조가 적 쪽으로 살짝 끌어 줍니다.</p>
     </div>
 
     <div id="end" class="screen modal" data-testid="end" role="dialog" aria-label="매치 결과">

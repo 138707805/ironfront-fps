@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import { HALF_X, HALF_Z, STREAM, type Layout, type Prop } from '../core/layout';
 import type { Point } from '../core/conquest';
+import type { Sim } from '../core/sim';
 import { damp, mulberry32, noise2 } from '../core/math';
-import { HAZE_GLSL, FOG_DENSITY, makeSky, SUN } from './atmosphere';
-import { addGrain, GeoBuilder } from './build';
-import { flagTexture, groundTexture, softDot } from './textures';
+import { HAZE_GLSL, FOG_DENSITY, makeSky, makeSunGlow, SUN } from './atmosphere';
+import { addGrain, GeoBuilder, hiddenFaces, shadowRange } from './build';
+import { CoverView } from './covers';
+import { flagAtlas, groundTexture, softDot } from './textures';
 
 export const TEAM_COLOR = { ally: 0x3c9dff, enemy: 0xff4c38, neutral: 0xd2d3d6 } as const;
 const CHUNK = 40;
+/** 남북 구획 경계를 옮겨 세 줄로 떨어지게 한다 */
+const CHUNK_Z = 60;
 
 const dummy = new THREE.Object3D();
 const tmpColor = new THREE.Color();
@@ -36,23 +40,29 @@ function instanced(
   return m;
 }
 
-function treeGeo(kind: number): THREE.BufferGeometry {
+const place = (x: number, y: number, z: number, sy = 1, ry = 0): THREE.Matrix4 =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, sy, 1));
+
+/** 모든 나무가 함께 쓰는 줄기 (침엽수는 잎이 아래까지 덮는다) */
+const trunkGeo = (): THREE.BufferGeometry =>
+  new GeoBuilder()
+    .geo(new THREE.CylinderGeometry(0.12, 0.23, 1.95, 6, 1, true), place(0, 0.95, 0), 0x65462f)
+    .b(0.35, 1.8, 0, 0.8, 0.12, 0.12, 0x6b4a31, 0, 0, 0.7)
+    .build();
+
+/** 잎 뭉치. far: 맵 밖 배경용 (면 수를 줄이고 줄기까지 한 덩어리) */
+function leafGeo(pine: boolean, far: boolean): THREE.BufferGeometry {
   const b = new GeoBuilder();
-  const M = (x: number, y: number, z: number, s: THREE.Vector3Tuple = [1, 1, 1], ry = 0): THREE.Matrix4 =>
-    new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(...s));
-  if (kind === 0) {
-    b.cyl({ x: 0, y: 0.7, z: 0, r0: 0.13, r1: 0.22, h: 1.4, c: 0x5b3f2b, seg: 6 });
-    const tiers = [[1.75, 1.7, 0x2f5a3a], [2.75, 1.35, 0x38683f], [3.65, 1.0, 0x437645], [4.45, 0.62, 0x528449]] as const;
-    tiers.forEach(([y, r, c], i) => b.geo(new THREE.ConeGeometry(r, 1.5, 7), M(0, y, 0, [1, 1, 1], i * 0.7), c));
-  } else if (kind === 1) {
-    b.cyl({ x: 0, y: 0.95, z: 0, r0: 0.13, r1: 0.24, h: 1.9, c: 0x6b4a31, seg: 6 });
-    b.b(0.35, 1.8, 0, 0.8, 0.12, 0.12, 0x6b4a31, 0, 0, 0.7);
-    const blobs = [[0, 2.9, 0, 1.25, 0x6f8b3a], [0.75, 2.45, 0.3, 0.85, 0x7d9640], [-0.7, 2.5, -0.35, 0.9, 0x5f7c35], [0.1, 3.7, 0.1, 0.8, 0x8da447]] as const;
-    for (const [x, y, z, r, c] of blobs) b.geo(new THREE.IcosahedronGeometry(r, 0), M(x, y, z, [1, 0.82, 1], x * 3), c);
+  if (far) b.geo(new THREE.CylinderGeometry(0.12, 0.23, 1.95, 4, 1, true), place(0, 0.95, 0), 0x65462f);
+  if (pine) {
+    const tiers = far
+      ? ([[1.9, 1.7, 1.9, 0x2f5a3a], [3.2, 1.25, 1.8, 0x3b6b41], [4.4, 0.75, 1.7, 0x4b7d47]] as const)
+      : ([[1.75, 1.7, 1.5, 0x2f5a3a], [2.75, 1.35, 1.5, 0x38683f], [3.65, 1.0, 1.5, 0x437645], [4.45, 0.62, 1.5, 0x528449]] as const);
+    tiers.forEach(([y, r, h, c], i) => b.geo(new THREE.ConeGeometry(r, h, far ? 6 : 7, 1, far), place(0, y, 0, 1, i * 0.7), c));
   } else {
-    b.cyl({ x: 0, y: 0.95, z: 0, r0: 0.11, r1: 0.2, h: 1.9, c: 0x6b4a31, seg: 6 });
-    const blobs = [[0, 2.8, 0, 1.15, 0xd07a2c], [0.6, 2.4, -0.4, 0.8, 0xe0943a], [-0.6, 2.35, 0.3, 0.8, 0xb95f28], [0, 3.55, 0, 0.72, 0xeaa94c]] as const;
-    for (const [x, y, z, r, c] of blobs) b.geo(new THREE.IcosahedronGeometry(r, 0), M(x, y, z, [1, 0.85, 1], z * 4), c);
+    // 밝기만 담고 색은 인스턴스마다 물들인다 (초록·단풍 공용)
+    const blobs = [[0, 2.9, 0, 1.25, 0xc4c4c4], [0.75, 2.45, 0.3, 0.85, 0xdadada], [-0.7, 2.5, -0.35, 0.9, 0xacacac], [0.1, 3.7, 0.1, 0.8, 0xf4f4f4]] as const;
+    for (const [x, y, z, r, c] of far ? [blobs[0], blobs[1], blobs[3]] : blobs) b.geo(new THREE.IcosahedronGeometry(r, 0), place(x, y, z, 0.83, x * 3), c);
   }
   return b.build();
 }
@@ -116,7 +126,7 @@ function cloudGeo(seed: number): THREE.BufferGeometry {
       new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 3, r() * 3, 0)),
       new THREE.Vector3(1.25, 0.62, 1),
     );
-    b.geo(new THREE.IcosahedronGeometry(s, 1), m, 0xffffff);
+    b.geo(new THREE.IcosahedronGeometry(s, s > 5.5 ? 1 : 0), m, 0xffffff);
   }
   return b.build();
 }
@@ -151,13 +161,13 @@ function glows(props: Prop[], colors: number[], time: { value: number }): THREE.
 function waterMaterial(time: { value: number }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
-    uniforms: { uTime: time, uDensity: { value: FOG_DENSITY } },
+    uniforms: { uTime: time },
     vertexShader: /* glsl */ `
       varying vec3 vP;
       void main() { vP = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
     fragmentShader: /* glsl */ `
       ${HAZE_GLSL}
-      varying vec3 vP; uniform float uTime, uDensity;
+      varying vec3 vP; uniform float uTime;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -179,20 +189,10 @@ function waterMaterial(time: { value: number }): THREE.ShaderMaterial {
         float edge = min(vP.x - ${STREAM.x0.toFixed(1)}, ${STREAM.x1.toFixed(1)} - vP.x);
         float foam = smoothstep(0.62, 0.75, noise(uv * 3.0 + vec2(0.0, -uTime * 0.7)) + smoothstep(1.4, 0.0, edge) * 0.3);
         c = mix(c, vec3(1.0, 0.90, 0.80), foam * 0.35);
-        float f = dist * uDensity;
-        c = mix(c, hazeColor(V), 1.0 - exp(-f * f));
+        c = mix(c, hazeColor(V), hazeAmount(ray));
         gl_FragColor = vec4(c, 0.86 * smoothstep(-0.2, 0.9, edge));
       }`,
   });
-}
-
-interface FlagView {
-  cloth: THREE.Mesh;
-  mat: THREE.MeshLambertMaterial;
-  rings: THREE.Mesh[];
-  ringMat: THREE.ShaderMaterial;
-  color: THREE.Color;
-  y0: number;
 }
 
 export class World {
@@ -202,14 +202,21 @@ export class World {
   private readonly sky: THREE.Mesh;
   private readonly clouds: THREE.InstancedMesh;
   private readonly glow: THREE.Points;
-  private readonly flags: FlagView[] = [];
+  /** 거점 깃발 3장 뒤에 기지 깃발이 이어지는 한 배치 */
+  private flags!: THREE.InstancedMesh;
+  private readonly flagAt: { x: number; y: number; z: number; y0: number; color: THREE.Color }[] = [];
+  private readonly covers: CoverView;
+  private readonly sunGlow = makeSunGlow();
+  /** 점령 구역 원통. ringOf[i] = i번 원통이 속한 거점 번호 */
+  private zones!: THREE.InstancedMesh;
+  private readonly ringOf: number[] = [];
 
   constructor(layout: Layout, points: readonly Point[], mobile: boolean) {
     const scene = this.scene;
     scene.fog = new THREE.FogExp2(0xffffff, FOG_DENSITY);
 
     // --- 조명: 낮은 석양 직사광 + 푸른 하늘/따뜻한 지면 반구광 + 약한 환경광 ---
-    this.sun = new THREE.DirectionalLight(0xffb46e, 4.3);
+    this.sun = new THREE.DirectionalLight(0xffab60, 4.7);
     this.sun.castShadow = true;
     const size = mobile ? 1024 : 2048;
     this.sun.shadow.mapSize.set(size, size);
@@ -223,7 +230,7 @@ export class World {
     this.sun.shadow.normalBias = 0.05;
     this.sun.shadow.radius = 2;
     scene.add(this.sun, this.sun.target);
-    scene.add(new THREE.HemisphereLight(0xa8baff, 0xc08a5c, 1.95));
+    scene.add(new THREE.HemisphereLight(0xa2b2ff, 0xc08a5c, 1.85));
     scene.add(new THREE.AmbientLight(0xffdcc6, 0.5));
 
     // 그늘면의 형태를 살리는 약한 역방향 보조광 (그림자 없음)
@@ -232,7 +239,7 @@ export class World {
     scene.add(fill);
 
     this.sky = makeSky(this.time);
-    scene.add(this.sky);
+    scene.add(this.sky, this.sunGlow);
 
     // --- 정적 구조물: 구역 단위로 병합해 드로콜을 줄이고 절두체 컬링을 살린다 ---
     const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -241,15 +248,17 @@ export class World {
     const chunks = new Map<string, GeoBuilder>();
     const lit = new GeoBuilder();
     const bucket = (x: number, z: number): GeoBuilder => {
-      const k = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
+      const k = `${Math.floor(x / CHUNK)},${Math.floor((z + CHUNK_Z) / CHUNK)}`;
       let g = chunks.get(k);
       if (!g) chunks.set(k, (g = new GeoBuilder(true)));
       return g;
     };
-    for (const b of layout.boxes) (b.glow ? lit : bucket(b.x, b.z)).box(b, b.glow ? 1.5 : 1);
+    const hidden = hiddenFaces(layout.boxes);
+    layout.boxes.forEach((b, i) => (b.glow ? lit : bucket(b.x, b.z)).box(b, b.glow ? 1.5 : 1, hidden[i]));
     for (const c of layout.cyls) (c.glow ? lit : bucket(c.x, c.z)).cyl(c, c.glow ? 1.4 : 1);
     for (const b of chunks.values()) {
       const m = new THREE.Mesh(b.build(), solidMat);
+      shadowRange(m, 0, m.geometry.userData.casters as number);
       m.castShadow = m.receiveShadow = true;
       m.matrixAutoUpdate = false;
       scene.add(m);
@@ -279,36 +288,29 @@ export class World {
       m.receiveShadow = true;
       scene.add(m);
     };
-    for (const kind of [0, 1, 2]) {
-      const g = treeGeo(kind);
-      const all = layout.trees.filter((t) => t.kind === kind);
-      const inside = (t: Prop): boolean => Math.abs(t.x) < HALF_X && Math.abs(t.z) < HALF_Z;
-      for (const set of [all.filter(inside), all.filter((t) => !inside(t))]) {
-        if (!set.length) continue;
-        add(instanced(g, propMat, set, (p, o) => {
-          const out = !inside(p);
-          o.position.y = out ? this.outerHeight(p.x, p.z) - 0.4 : 0;
-          o.scale.set(p.s, p.s * (0.9 + ((p.r * 7) % 1) * 0.3), p.s);
-        }, (p, c) => c.setHSL(0.08 + ((p.r * 3) % 1) * 0.06, 0.35, 0.86 + ((p.r * 11) % 1) * 0.12)), inside(set[0]!));
-      }
+    // 맵 안 나무: 줄기 / 침엽 / 활엽. 맵 밖 숲: 단순화한 침엽 / 활엽 (그림자 없음)
+    const inside = (t: Prop): boolean => Math.abs(t.x) < HALF_X && Math.abs(t.z) < HALF_Z;
+    const near = layout.trees.filter(inside);
+    const outer = layout.trees.filter((t) => !inside(t));
+    const stand = (p: Prop, o: THREE.Object3D): void => {
+      o.position.y = inside(p) ? 0 : this.outerHeight(p.x, p.z) - 0.4;
+      o.scale.set(p.s, p.s * (0.9 + ((p.r * 7) % 1) * 0.3), p.s);
+    };
+    const tint = (p: Prop, c: THREE.Color): void => {
+      const [u, v] = [(p.r * 3) % 1, (p.r * 11) % 1];
+      if (p.kind === 0) c.setHSL(0.08 + u * 0.06, 0.35, 0.86 + v * 0.12);
+      else if (p.kind === 1) c.setHSL(0.225 + u * 0.05, 0.62, 0.36 + v * 0.07);
+      else c.setHSL(0.055 + u * 0.035, 0.92, 0.5 + v * 0.05);
+    };
+    add(instanced(trunkGeo(), propMat, near, stand));
+    for (const [set, far] of [[near, false], [outer, true]] as const) {
+      for (const pine of [true, false]) add(instanced(leafGeo(pine, far), propMat, set.filter((t) => (t.kind === 0) === pine), stand, tint), !far);
     }
     const rock = new GeoBuilder().geo(new THREE.IcosahedronGeometry(0.85, 0), new THREE.Matrix4().makeScale(1, 0.75, 0.9), 0x93897c).build();
     add(instanced(rock, propMat, layout.rocks, (p, o) => o.rotation.set(p.r, p.r * 2, p.r * 0.5), (p, c) => c.setScalar(0.85 + ((p.r * 5) % 1) * 0.3)));
 
-    const barrel = new GeoBuilder()
-      .cyl({ x: 0, y: 0.45, z: 0, r0: 0.3, r1: 0.3, h: 0.9, c: 0xffffff, seg: 12 })
-      .cyl({ x: 0, y: 0.31, z: 0, r0: 0.325, r1: 0.325, h: 0.05, c: 0xb0b0b0, seg: 12 })
-      .cyl({ x: 0, y: 0.6, z: 0, r0: 0.325, r1: 0.325, h: 0.05, c: 0xb0b0b0, seg: 12 })
-      .cyl({ x: 0, y: 0.9, z: 0, r0: 0.315, r1: 0.315, h: 0.04, c: 0x8c8c8c, seg: 12 })
-      .cyl({ x: 0.12, y: 0.93, z: 0, r0: 0.05, r1: 0.05, h: 0.04, c: 0x555555, seg: 6 })
-      .build();
-    add(instanced(barrel, propMat, layout.barrels, () => {}, (p, c) => c.setHex([0xc23b2a, 0x2f6fb0, 0xd9a22c][p.kind]!)));
-
-    const bag = new GeoBuilder()
-      .geo(new THREE.CapsuleGeometry(0.15, 0.32, 1, 6), new THREE.Matrix4().makeRotationZ(Math.PI / 2).premultiply(new THREE.Matrix4().makeScale(1, 0.88, 1.2)), 0xb79a6b)
-      .b(0.27, 0, 0, 0.1, 0.1, 0.18, 0x8f7850)
-      .build();
-    add(instanced(bag, propMat, layout.bags, () => {}, (p, c) => c.setScalar(0.86 + ((p.r * 9 + p.s * 31) % 1) * 0.2)));
+    this.covers = new CoverView(layout.covers);
+    scene.add(this.covers.group);
 
     const tuft = new THREE.BufferGeometry();
     const tv: number[] = [];
@@ -355,79 +357,87 @@ export class World {
 
   private addFlags(layout: Layout, points: readonly Point[]): void {
     const cloth = new THREE.PlaneGeometry(3.4, 2.1, 12, 5).translate(1.7, 0, 0);
-    const wave = (map: THREE.Texture, color: number): THREE.MeshLambertMaterial => {
-      const m = new THREE.MeshLambertMaterial({ map, color, side: THREE.DoubleSide, emissive: color, emissiveIntensity: 0.22 });
-      m.onBeforeCompile = (s) => {
-        s.uniforms.uTime = this.time;
-        s.vertexShader = s.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform float uTime;')
-          .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
-            float wx = position.x / 3.4;
-            float ph = uTime * 6.0 - position.x * 2.4;
-            transformed.z += sin(ph) * 0.34 * wx + sin(ph * 1.7 + position.y) * 0.1 * wx;
-            transformed.y -= wx * wx * 0.28 - sin(ph * 0.8) * 0.05 * wx;`);
-      };
-      return m;
+    const total = points.length + layout.flags.length;
+    const mat = new THREE.MeshLambertMaterial({ map: flagAtlas([...points.map((p) => p.id), '']), side: THREE.DoubleSide });
+    mat.onBeforeCompile = (s) => {
+      s.uniforms.uTime = this.time;
+      s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uTime; attribute float aCell;')
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aCell) / ${(points.length + 1).toFixed(1)};`)
+        .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+          float wx = position.x / 3.4;
+          float ph = uTime * 6.0 + aCell - position.x * 2.4;
+          transformed.z += sin(ph) * 0.34 * wx + sin(ph * 1.7 + position.y) * 0.1 * wx;
+          transformed.y -= wx * wx * 0.28 - sin(ph * 0.8) * 0.05 * wx;`);
+      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * 0.22;');
     };
+    this.flags = new THREE.InstancedMesh(cloth, mat, total);
+    this.flags.castShadow = true;
+    this.flags.frustumCulled = false;
+    cloth.setAttribute('aCell', new THREE.InstancedBufferAttribute(Float32Array.from({ length: total }, (_, i) => Math.min(i, points.length)), 1));
+    this.scene.add(this.flags);
     const pole = new GeoBuilder()
       .cyl({ x: 0, y: 4.6, z: 0, r0: 0.07, r1: 0.1, h: 9.2, c: 0xe3ded2, seg: 8 })
       .cyl({ x: 0, y: 0.2, z: 0, r0: 0.3, r1: 0.42, h: 0.4, c: 0x5b5c60, seg: 8 })
       .geo(new THREE.IcosahedronGeometry(0.17, 1), new THREE.Matrix4().makeTranslation(0, 9.3, 0), 0xf1c04a)
       .build();
     const poleMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const ring = new THREE.CylinderGeometry(1, 1, 1, 72, 1, true).translate(0, 0.5, 0);
+    const poles = new THREE.InstancedMesh(pole, poleMat, points.length);
+    poles.castShadow = true;
+    poles.frustumCulled = false;
+    this.scene.add(poles);
+    const at = (x: number, y: number, z: number, sx = 1, sy = 1): THREE.Matrix4 => new THREE.Matrix4().makeScale(sx, sy, sx).setPosition(x, y, z);
 
-    for (const p of points) {
-      const pm = new THREE.Mesh(pole, poleMat);
-      pm.position.set(p.x, p.y, p.z);
-      pm.castShadow = true;
-      const mat = wave(flagTexture(p.id), TEAM_COLOR.neutral);
-      const c = new THREE.Mesh(cloth, mat);
-      c.position.set(p.x + 0.08, p.y + 8, p.z);
-      c.rotation.y = -0.5;
-      c.castShadow = true;
-      const ringMat = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-        uniforms: { uTime: this.time, uColor: { value: new THREE.Color(0xffffff) }, uActive: { value: 0 }, uProgress: { value: 0 } },
-        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: /* glsl */ `
-          varying vec2 vUv; uniform float uTime, uActive, uProgress; uniform vec3 uColor;
-          void main() {
-            float up = pow(1.0 - vUv.y, 2.2);
-            float base = smoothstep(0.10, 0.0, vUv.y);
-            float dash = step(0.35, fract(vUv.x * 36.0 + uTime * uActive * 1.2));
-            float fill = step(vUv.x, uProgress);
-            float wave = smoothstep(0.12, 0.0, abs(fract(vUv.y - uTime * 0.7) - 0.5)) * uActive;
-            float a = up * (0.16 + 0.12 * uActive) + base * dash * (0.35 + fill * 0.65) + wave * up * 0.35;
-            gl_FragColor = vec4(uColor * a, 1.0);
-          }`,
-      });
-      const rings: THREE.Mesh[] = [];
-      for (const y of p.y > 2 ? [0.06, p.y + 0.03] : [0.06]) {
-        const rm = new THREE.Mesh(ring, ringMat);
-        rm.scale.set(p.r, 1.7, p.r);
-        rm.position.set(p.x, y, p.z);
-        rings.push(rm);
-        this.scene.add(rm);
-      }
-      this.scene.add(pm, c);
-      this.flags.push({ cloth: c, mat, rings, ringMat, color: new THREE.Color(TEAM_COLOR.neutral), y0: p.y });
-    }
-    for (const team of ['ally', 'enemy'] as const) {
-      const mat = wave(flagTexture(''), TEAM_COLOR[team]);
-      for (const f of layout.flags.filter((q) => q.team === team)) {
-        const m = new THREE.Mesh(cloth, mat);
-        m.scale.setScalar(0.72);
-        m.position.set(f.x, f.y - 0.8, f.z);
-        m.castShadow = true;
-        this.scene.add(m);
-      }
-    }
+    points.forEach((p, i) => {
+      poles.setMatrixAt(i, at(p.x, p.y, p.z));
+      this.flagAt.push({ x: p.x + 0.08, y: p.y + 8, z: p.z, y0: p.y, color: new THREE.Color(TEAM_COLOR.neutral) });
+      // 철교는 다리 위와 아래 양쪽에 구역을 표시한다
+      for (let k = p.y > 2 ? 2 : 1; k > 0; k--) this.ringOf.push(i);
+    });
+
+    const ring = new THREE.CylinderGeometry(1, 1, 1, 72, 1, true).translate(0, 0.5, 0);
+    this.zones = new THREE.InstancedMesh(ring, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: this.time },
+      // aState: 진행 중 여부, 게이지
+      vertexShader: /* glsl */ `
+        attribute vec2 aState; varying vec2 vUv, vState; varying vec3 vColor;
+        void main() {
+          vUv = uv; vState = aState; vColor = instanceColor;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv, vState; varying vec3 vColor; uniform float uTime;
+        void main() {
+          float up = pow(1.0 - vUv.y, 2.2);
+          float base = smoothstep(0.10, 0.0, vUv.y);
+          float dash = step(0.35, fract(vUv.x * 36.0 + uTime * vState.x * 1.2));
+          float fill = step(vUv.x, vState.y);
+          float wave = smoothstep(0.12, 0.0, abs(fract(vUv.y - uTime * 0.7) - 0.5)) * vState.x;
+          float a = up * (0.16 + 0.12 * vState.x) + base * dash * (0.35 + fill * 0.65) + wave * up * 0.35;
+          gl_FragColor = vec4(vColor * a, 1.0);
+        }`,
+    }), this.ringOf.length);
+    ring.setAttribute('aState', new THREE.InstancedBufferAttribute(new Float32Array(this.ringOf.length * 2), 2));
+    this.zones.frustumCulled = false;
+    this.ringOf.forEach((i, k) => {
+      const p = points[i]!;
+      this.zones.setMatrixAt(k, at(p.x, this.ringOf[k - 1] === i ? p.y + 0.03 : 0.06, p.z, p.r, 1.7));
+      this.zones.setColorAt(k, tmpColor.set(0xffffff));
+    });
+    this.scene.add(this.zones);
+
+    layout.flags.forEach((q, i) => {
+      this.flags.setMatrixAt(points.length + i, at(q.x, q.y - 0.8, q.z, 0.72, 0.72));
+      this.flags.setColorAt(points.length + i, tmpColor.setHex(TEAM_COLOR[q.team]));
+    });
   }
 
-  update(dt: number, points: readonly Point[], camera: THREE.PerspectiveCamera, focus: THREE.Vector3, viewH: number): void {
+  update(dt: number, sim: Sim, camera: THREE.PerspectiveCamera, focus: THREE.Vector3, viewH: number): void {
     this.time.value += dt;
+    this.covers.update(sim);
     this.sky.position.copy(camera.position);
+    this.sunGlow.position.copy(camera.position).addScaledVector(SUN, 420);
     this.clouds.rotation.y += dt * 0.0035;
     (this.glow.material as THREE.ShaderMaterial).uniforms.uScale!.value = (viewH * camera.projectionMatrix.elements[5]!) / 2;
 
@@ -443,25 +453,30 @@ export class World {
     t.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up2, b).addScaledVector(SUN, c);
     this.sun.position.copy(t).addScaledVector(SUN, 110);
 
-    points.forEach((p, i) => {
-      const f = this.flags[i]!;
+    const state = this.zones.geometry.getAttribute('aState') as THREE.InstancedBufferAttribute;
+    sim.points.forEach((p, i) => {
+      const f = this.flagAt[i]!;
       const lead = p.value > 0 ? 'ally' : p.value < 0 ? 'enemy' : 'neutral';
       const k = damp(5, dt);
       tmpColor.setHex(p.owner === 'neutral' && Math.abs(p.value) < 0.05 ? TEAM_COLOR.neutral : TEAM_COLOR[lead]);
       if (p.owner === 'neutral') tmpColor.lerp(NEUTRAL, 0.55);
       f.color.lerp(tmpColor, k);
-      f.mat.color.copy(f.color);
-      f.mat.emissive.copy(f.color);
       // 게이지만큼 깃발이 오르내린다
       const y = f.y0 + 3.4 + Math.max(0.12, Math.abs(p.value)) * 4.6;
-      f.cloth.position.y += (y - f.cloth.position.y) * k;
-      const u = f.ringMat.uniforms;
-      (u.uColor!.value as THREE.Color).copy(f.color);
-      u.uActive!.value += ((p.capturing || p.contested ? 1 : 0) - u.uActive!.value) * k;
-      u.uProgress!.value = Math.abs(p.value);
+      f.y += (y - f.y) * k;
+      this.flags.setMatrixAt(i, FLAG_TURN.setPosition(f.x, f.y, f.z));
+      this.flags.setColorAt(i, f.color);
+      this.ringOf.forEach((q, n) => {
+        if (q !== i) return;
+        this.zones.setColorAt(n, f.color);
+        state.setXY(n, state.getX(n) + ((p.capturing || p.contested ? 1 : 0) - state.getX(n)) * k, Math.abs(p.value));
+      });
     });
+    this.flags.instanceMatrix.needsUpdate = this.flags.instanceColor!.needsUpdate = true;
+    this.zones.instanceColor!.needsUpdate = state.needsUpdate = true;
   }
 }
+const FLAG_TURN = new THREE.Matrix4().makeRotationY(-0.5);
 const UP = new THREE.Vector3(0, 1, 0);
 const right = new THREE.Vector3();
 const up2 = new THREE.Vector3();

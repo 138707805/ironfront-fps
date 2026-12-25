@@ -41,6 +41,8 @@ export interface MoveInput {
   ads: boolean;
   jump: boolean;
   slide: boolean;
+  /** 무기에 따른 이동 속도 배율 */
+  pace?: number;
 }
 
 export interface MoveResult {
@@ -103,7 +105,7 @@ export function stepBody(b: Body, i: MoveInput, dt: number, solids: readonly Sol
     }
     if (b.slideT === 0) b.slideCd = PHYS.slideCooldown;
   } else {
-    const max = targetSpeed(i);
+    const max = targetSpeed(i) * (i.pace ?? 1);
     const ax = i.dirX * max - b.vx;
     const az = i.dirZ * max - b.vz;
     const need = Math.hypot(ax, az);
