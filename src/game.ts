@@ -27,7 +27,8 @@ import { BRIEFING, RADIO, type CodexTab, type RadioKind } from './story';
 import { Hud } from './ui/hud';
 import { Panels } from './ui/panels';
 import { StoryUi } from './ui/story';
-import { installFog, SUN } from './view/atmosphere';
+import { installFog, makeSky, SUN } from './view/atmosphere';
+import { LOOKS, Post } from './view/post';
 import { Fx } from './view/fx';
 import { gearColors, SoldierView } from './view/soldiers';
 import { Tactics } from './view/tactics';
@@ -66,6 +67,7 @@ const save = (key: string, value: string): void => {
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
+const sunUv = new THREE.Vector2();
 const right = new THREE.Vector3();
 const q1 = new THREE.Quaternion();
 const eul = new THREE.Euler();
@@ -134,6 +136,10 @@ export class Game {
   private warnT = 0;
   /** 그림자 패스까지 포함한 프레임의 렌더 통계 */
   private stats = { drawCalls: 0, triangles: 0 };
+  private readonly post: Post;
+  /** 총에 비치는 하늘. 프리셋이 바뀔 때만 다시 굽는다. */
+  private readonly pmrem: THREE.PMREMGenerator;
+  private readonly skyOnly = new THREE.Scene();
 
   constructor(canvas: HTMLCanvasElement) {
     installFog();
@@ -149,6 +155,8 @@ export class Game {
     // 그림자·월드·1인칭 무기 세 패스를 한 프레임으로 합산한다
     r.info.autoReset = false;
 
+    this.post = new Post(!mobile);
+    this.pmrem = new THREE.PMREMGenerator(r);
     this.layout = buildLayout();
     this.nav = makeNav(this.layout);
     this.sim = this.demo();
@@ -157,6 +165,7 @@ export class Game {
     this.nades.frustumCulled = false;
     this.nades.castShadow = true;
     this.tactics = new Tactics(this.world.time);
+    this.skyOnly.add(makeSky(this.world.time));
     this.world.scene.add(this.fx.group, this.troops.group, this.nades, this.tactics.mesh);
     this.hud = new Hud(this.layout, (id) => this.chooseSpawn(id), () => {
       this.sound.ui();
@@ -332,6 +341,9 @@ export class Game {
     this.world.setEnvironment(e);
     this.vm.setEnvironment(e);
     this.renderer.toneMappingExposure = e.exposure;
+    this.post.setLook(LOOKS[id]);
+    this.vm.scene.environment?.dispose();
+    this.vm.scene.environment = this.pmrem.fromScene(this.skyOnly).texture;
     this.panels.showChoice(this.fitting, id);
   }
 
@@ -534,6 +546,8 @@ export class Game {
         this.sound.warn(nade.ttl);
       }
     }
+    v1.copy(this.camera.position).addScaledVector(SUN, 1000).project(this.camera);
+    this.post.render(r, this.world.time.value, v1.z < 1 ? sunUv.set(v1.x * 0.5 + 0.5, v1.y * 0.5 + 0.5) : null);
     // 그림자는 두 프레임에 한 번 그리므로, 그린 프레임의 값(최대치)을 남긴다
     if (this.frameNo % 2 === 1) this.stats = { drawCalls: r.info.render.calls, triangles: r.info.render.triangles };
   };

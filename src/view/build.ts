@@ -19,17 +19,25 @@ const eul = new THREE.Euler();
 const quat = new THREE.Quaternion();
 const one = new THREE.Vector3(1, 1, 1);
 const pos = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
 
-/** 정점 색 박스·메시를 하나의 지오메트리로 합친다. 바닥 근처와 아랫면을 어둡게 해 AO를 흉내낸다. */
+/**
+ * 정점 색 박스·메시를 하나의 지오메트리로 합친다. 바닥 근처와 아랫면을 어둡게 해 AO를 흉내낸다.
+ * bevel을 주면 박스 법선을 모서리 쪽으로 기울여, 면을 늘리지 않고도 모서리가 둥글게 깎인 듯 빛을 받는다.
+ */
 export class GeoBuilder {
   private p: number[] = [];
   private n: number[] = [];
   private c: number[] = [];
+  /** 정점마다 벽돌 벽인지 (1) 아닌지 (0) */
+  private k: number[] = [];
   private idx: number[] = [];
   /** 그림자를 드리우지 않는 잔부품의 인덱스 */
   private fine: number[] = [];
 
-  constructor(private readonly ao = false) {}
+  private kind = 0;
+
+  constructor(private readonly ao = false, private readonly bevel = 0) {}
 
   private vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, k: number): void {
     if (this.ao) {
@@ -39,11 +47,13 @@ export class GeoBuilder {
     this.p.push(x, y, z);
     this.n.push(nx, ny, nz);
     this.c.push(col.r * k, col.g * k, col.b * k);
+    this.k.push(this.kind);
   }
 
   /** hidden: 다른 박스에 완전히 가려 그릴 필요가 없는 면 (FACES 순서 비트) */
   box(b: VBox, gain = 1, hidden = 0): this {
     col.setHex(b.c);
+    this.kind = b.brick ? 1 : 0;
     eul.set(b.rx ?? 0, b.ry ?? 0, b.rz ?? 0);
     mat.compose(pos.set(b.x, b.y, b.z), quat.setFromEuler(eul), one);
     // 박스마다 미세한 명도 차이 → 같은 색이라도 면이 구분된다
@@ -58,7 +68,9 @@ export class GeoBuilder {
       const base = this.p.length / 3;
       for (const q of corners) {
         v.set((q[0]! * b.w) / 2, (q[1]! * b.h) / 2, (q[2]! * b.d) / 2).applyMatrix4(mat);
-        this.vert(v.x, v.y, v.z, nrm.x, nrm.y, nrm.z, tint * (q[1]! < 0 ? 0.88 : 1.02));
+        const y = q[1]!;
+        if (this.bevel) nrm.set(fn[0]! + q[0]! * this.bevel, fn[1]! + y * this.bevel, fn[2]! + q[2]! * this.bevel).normalize().applyQuaternion(quat);
+        this.vert(v.x, v.y, v.z, nrm.x, nrm.y, nrm.z, tint * (y < 0 ? 0.88 : 1.02));
       }
       idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     });
@@ -70,12 +82,14 @@ export class GeoBuilder {
     return this.box({ x, y, z, w, h, d, c, rx, ry, rz });
   }
 
-  geo(g: THREE.BufferGeometry, m: THREE.Matrix4, c: number, gain = 1): this {
+  /** smooth: 원래 법선을 살려 둥글게 보이게 한다 (기본은 면마다 각진 법선) */
+  geo(g: THREE.BufferGeometry, m: THREE.Matrix4, c: number, gain = 1, smooth = false): this {
     const src = g.index ? g.toNonIndexed() : g;
-    src.computeVertexNormals();
+    if (!smooth) src.computeVertexNormals();
     const gp = src.getAttribute('position');
     const gn = src.getAttribute('normal');
     col.setHex(c);
+    this.kind = 0;
     nmat.getNormalMatrix(m);
     const base = this.p.length / 3;
     for (let i = 0; i < gp.count; i++) {
@@ -87,14 +101,32 @@ export class GeoBuilder {
     return this;
   }
 
-  cyl(q: VCyl, gain = 1): this {
+  cyl(q: VCyl, gain = 1, smooth = false): this {
     eul.set(q.rx ?? 0, 0, q.rz ?? 0);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(q.x, q.y, q.z), new THREE.Quaternion().setFromEuler(eul), one);
-    return this.geo(new THREE.CylinderGeometry(q.r0, q.r1, q.h, q.seg), m, q.c, gain);
+    return this.geo(new THREE.CylinderGeometry(q.r0, q.r1, q.h, q.seg), m, q.c, gain, smooth);
+  }
+  /** 두 관절을 잇는 둥근 팔다리: 굵기가 변하는 원통 + 끝의 구 (caps: 1 시작, 2 끝, 3 양쪽) */
+  limb(ax: number, ay: number, az: number, bx: number, by: number, bz: number, r0: number, r1: number, c: number, seg = 8, caps = 3): this {
+    const up = v.set(bx - ax, by - ay, bz - az);
+    const len = up.length();
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2),
+      new THREE.Quaternion().setFromUnitVectors(UP, up.normalize()),
+      one,
+    );
+    this.geo(new THREE.CylinderGeometry(r1, r0, len, seg, 1, true), m, c, 1, true);
+    if (caps & 1) this.ball(ax, ay, az, r0, c, seg);
+    if (caps & 2) this.ball(bx, by, bz, r1, c, seg);
+    return this;
+  }
+  /** 구 (sx·sy·sz로 눌러 타원체로) */
+  ball(x: number, y: number, z: number, r: number, c: number, seg = 8, sx = 1, sy = 1, sz = 1): this {
+    return this.geo(new THREE.SphereGeometry(r, seg, Math.max(4, seg >> 1)), new THREE.Matrix4().makeScale(sx, sy, sz).setPosition(x, y, z), c, 1, true);
   }
   /** z축 방향 원통 (총열·조준경용) */
   tube(x: number, y: number, z: number, r: number, len: number, c: number, seg = 10, r1 = r): this {
-    return this.cyl({ x, y, z, r0: r1, r1: r, h: len, c, seg, rx: -Math.PI / 2 });
+    return this.cyl({ x, y, z, r0: r1, r1: r, h: len, c, seg, rx: -Math.PI / 2 }, 1, true);
   }
 
   build(): THREE.BufferGeometry {
@@ -102,6 +134,7 @@ export class GeoBuilder {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    if (this.k.includes(1)) g.setAttribute('aKind', new THREE.Float32BufferAttribute(this.k, 1));
     g.setIndex([...this.idx, ...this.fine]);
     g.userData.casters = this.idx.length;
     g.computeBoundingSphere();
@@ -145,26 +178,99 @@ export function hiddenFaces(boxes: readonly VBox[]): number[] {
   });
 }
 
-/** 월드 좌표 기반 픽셀 결 노이즈. 단색 면에 질감을 주고, 멀어지면 사라져 반짝임을 막는다. */
-export function addGrain(m: THREE.Material, amount: number, scale = 7): void {
+/** 젖은 정도 0..1. 표면 재질이 모두 함께 본다. */
+export const WET = { value: 0 };
+
+/** 값 노이즈 (sNoise). 표면·잎·위장 무늬가 함께 쓴다. */
+export const NOISE_GLSL = /* glsl */ `
+float sHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float sNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(sHash(i), sHash(i + vec2(1, 0)), f.x), mix(sHash(i + vec2(0, 1)), sHash(i + vec2(1, 1)), f.x), f.y);
+}`;
+const SURFACE_GLSL = `varying vec3 vGp; varying vec3 vGn; varying float vKind;\nuniform float uWet;${NOISE_GLSL}`;
+
+/**
+ * 월드 좌표 기반 표면 질감: 큰 얼룩, 때와 빗물 자국, 잔요철, 젖은 바닥의 물웅덩이.
+ * 단색 면에 쓰임새의 흔적을 입힌다. 잔결은 멀어지면 사라져 반짝이지 않는다.
+ * ground는 MeshStandardMaterial이어야 한다 (거칠기와 하늘 반사를 건드린다).
+ */
+export function addSurface(m: THREE.Material, ground = false, fine = true): void {
   m.onBeforeCompile = (s) => {
+    s.uniforms.uWet = WET;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGp; varying vec3 vGn;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGp = (modelMatrix * vec4(transformed, 1.0)).xyz; vGn = mat3(modelMatrix) * normal;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGp; varying vec3 vGn; attribute float aKind; varying float vKind;')
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        vKind = aKind;
+        vec4 sWp = vec4(transformed, 1.0);
+        vec3 sWn = objectNormal;
+        #ifdef USE_INSTANCING
+          sWp = instanceMatrix * sWp;
+          sWn = mat3(instanceMatrix) * sWn;
+        #endif
+        vGp = (modelMatrix * sWp).xyz; vGn = mat3(modelMatrix) * sWn;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', /* glsl */ `#include <common>
-        varying vec3 vGp; varying vec3 vGn;
-        float gHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`)
+      .replace('#include <common>', `#include <common>\n${SURFACE_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        vec3 sA = abs(vGn);
+        bool sUp = sA.y > max(sA.x, sA.z);
+        vec2 sUv = sUp ? vGp.xz : (sA.x > sA.z ? vGp.zy : vGp.xy);
+        // 화소 하나가 덮는 거리(m). 잔결은 그보다 굵을 때만 그린다.
+        float sPx = max(fwidth(sUv.x), fwidth(sUv.y));
+        float sNear = 1.0 - smoothstep(0.012, 0.07, sPx);
+        float sBig = sNoise(sUv * 0.37 + 11.0);
+        float sMid = sNoise(sUv * 2.1 + sBig * 2.0);
+        float sFine = ${fine ? 'sNoise(sUv * 17.0) * 0.6 + sNoise(sUv * 43.0) * 0.4' : 'sNoise(sUv * 17.0)'};
+        float sHeight = sMid * 0.6 + sFine * 0.4 * sNear;
+        float sTone = (sBig - 0.5) * 0.26 + (sMid - 0.5) * 0.2 + (sFine - 0.5) * 0.15 * sNear;
+        float sPuddle = 0.0;
+        if (sUp) {
+          // 물이 고이는 낮은 자리. 풀밭에는 고이지 않는다.
+          float sHard = 1.0 - smoothstep(0.0, 0.05, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
+          sPuddle = smoothstep(0.54, 0.68, sNoise(sUv * 0.19 + 40.0) * 0.75 + sMid * 0.25) * uWet * sHard;
+          sTone -= uWet * (0.1 + sHard * 0.12) + sPuddle * 0.18;
+        } else {
+          // 벽: 흘러내린 자국과 바닥에서 튄 흙
+          float sStreak = smoothstep(0.5, 0.95, sNoise(vec2(sUv.x * 2.7, sUv.y * 0.16 + sBig * 3.0)));
+          float sDirt = smoothstep(1.3, 0.0, vGp.y) * (0.55 + sMid * 0.45);
+          sTone -= sStreak * (0.13 + uWet * 0.1) + uWet * 0.08;
+          if (vKind > 0.5) {
+            // 엇갈려 쌓은 벽돌: 줄눈은 가까이서만, 벽돌마다 다른 색은 멀리서도 보인다
+            vec2 sB = sUv / vec2(0.46, 0.21);
+            sB.x += step(1.0, mod(sB.y, 2.0)) * 0.5;
+            vec2 sIn = fract(sB);
+            float sJoint = 1.0 - smoothstep(0.03, 0.1, min(min(sIn.x, 1.0 - sIn.x) * 2.2, min(sIn.y, 1.0 - sIn.y)));
+            sJoint *= 1.0 - smoothstep(0.012, 0.05, sPx);
+            sTone += (sHash(floor(sB)) - 0.5) * 0.2 * (1.0 - smoothstep(0.05, 0.2, sPx)) - sJoint * 0.24;
+            sHeight -= sJoint * 0.9;
+          }
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.6, 0.52, 0.44), sDirt * 0.55);
+        }
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.84) * (1.0 + sTone);`)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         {
-          vec3 a = abs(vGn);
-          vec2 uv = a.y > max(a.x, a.z) ? vGp.xz : (a.x > a.z ? vGp.zy : vGp.xy);
-          vec2 fw = fwidth(uv) * ${scale.toFixed(1)};
-          float fade = 1.0 - smoothstep(0.25, 0.9, max(fw.x, fw.y));
-          float g1 = gHash(floor(uv * ${scale.toFixed(1)}));
-          float g2 = gHash(floor(uv * ${(scale / 5).toFixed(2)}) + 3.7);
-          diffuseColor.rgb *= 1.0 + ((g1 - 0.5) * fade + (g2 - 0.5) * 0.45) * ${amount.toFixed(3)};
+          // 높이 차이를 법선으로 옮긴다 (물웅덩이는 평평하다)
+          vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);
+          vec3 r1 = cross(sY, normal), r2 = cross(normal, sX);
+          float det = dot(sX, r1);
+          vec3 grad = sign(det) * (dFdx(sHeight) * r1 + dFdy(sHeight) * r2);
+          normal = normalize(abs(det) * normal - grad * ${ground ? '0.03' : '0.035'} * (1.0 - sPuddle));
         }`);
+    if (!ground) return;
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor - sFine * 0.2 * sNear, 0.07, max(sPuddle, uWet * 0.22));`)
+      .replace('#include <fog_fragment>', /* glsl */ `
+        #ifdef USE_FOG
+        {
+          // 물웅덩이에 비친 하늘
+          vec3 sV = normalize(vFogRay);
+          vec3 sR = reflect(sV, normalize(vec3((sFine - 0.5) * 0.06, 1.0, (sMid - 0.5) * 0.06)));
+          float sF = 0.03 + 0.97 * pow(1.0 - max(-sV.y, 0.0), 5.0);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor(sR) * 0.85, sF * sPuddle * 0.85);
+        }
+        #endif
+        #include <fog_fragment>`);
   };
-  m.customProgramCacheKey = () => `grain${amount}-${scale}`;
+  m.customProgramCacheKey = () => `surface${ground}${fine}`;
 }

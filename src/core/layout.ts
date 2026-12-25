@@ -20,6 +20,8 @@ export interface VBox {
   ry?: number;
   rz?: number;
   glow?: boolean;
+  /** 벽돌·블록을 쌓아 올린 벽 (표면 무늬용) */
+  brick?: boolean;
 }
 export interface VCyl {
   x: number;
@@ -124,7 +126,7 @@ class Builder {
   }
   block(x: number, y: number, z: number, w: number, h: number, d: number, c: number, mat: Material = 'concrete'): void {
     this.solid(x, y, z, w, h, d, mat);
-    this.vis(x, y, z, w, h, d, c);
+    this.vis(x, y, z, w, h, d, c, mat === 'concrete' ? { brick: true } : {});
   }
   cyl(x: number, y: number, z: number, r0: number, r1: number, h: number, c: number, seg = 8, extra: Partial<VCyl> = {}): void {
     this.out.cyls.push({ x, y: y + h / 2, z, r0, r1, h, c, seg, ...extra });

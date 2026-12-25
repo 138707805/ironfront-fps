@@ -3,9 +3,9 @@ import { HALF_X, HALF_Z, STREAM, type Layout, type Prop } from '../core/layout';
 import type { Point } from '../core/conquest';
 import type { Sim } from '../core/sim';
 import { DEFAULT_ENV, ENVIRONMENTS, type Environment } from '../core/environment';
-import { damp, mulberry32, noise2, smooth } from '../core/math';
+import { damp, noise2, smooth } from '../core/math';
 import { AIR, HAZE_GLSL, makeSky, makeSunGlow, setAir, SUN } from './atmosphere';
-import { addGrain, GeoBuilder, hiddenFaces, shadowRange } from './build';
+import { addSurface, GeoBuilder, hiddenFaces, NOISE_GLSL, shadowRange, WET } from './build';
 import { CoverView } from './covers';
 import { flagAtlas, groundTexture, softDot } from './textures';
 import { Weather } from './weather';
@@ -61,13 +61,38 @@ function leafGeo(pine: boolean, far: boolean): THREE.BufferGeometry {
     const tiers = far
       ? ([[1.9, 1.7, 1.9, 0x2f5a3a], [3.2, 1.25, 1.8, 0x3b6b41], [4.4, 0.75, 1.7, 0x4b7d47]] as const)
       : ([[1.75, 1.7, 1.5, 0x2f5a3a], [2.75, 1.35, 1.5, 0x38683f], [3.65, 1.0, 1.5, 0x437645], [4.45, 0.62, 1.5, 0x528449]] as const);
-    tiers.forEach(([y, r, h, c], i) => b.geo(new THREE.ConeGeometry(r, h, far ? 6 : 7, 1, far), place(0, y, 0, 1, i * 0.7), c));
+    tiers.forEach(([y, r, h, c], i) => b.geo(lumpy(new THREE.ConeGeometry(r, h, far ? 6 : 9, far ? 1 : 2, far), 0.14), place(0, y, 0, 1, i * 0.7), c, 1, true));
   } else {
     // 밝기만 담고 색은 인스턴스마다 물들인다 (초록·단풍 공용)
     const blobs = [[0, 2.9, 0, 1.25, 0xc4c4c4], [0.75, 2.45, 0.3, 0.85, 0xdadada], [-0.7, 2.5, -0.35, 0.9, 0xacacac], [0.1, 3.7, 0.1, 0.8, 0xf4f4f4]] as const;
-    for (const [x, y, z, r, c] of far ? [blobs[0], blobs[1], blobs[3]] : blobs) b.geo(new THREE.IcosahedronGeometry(r, 0), place(x, y, z, 0.83, x * 3), c);
+    for (const [x, y, z, r, c] of far ? [blobs[0], blobs[1], blobs[3]] : blobs) b.geo(lumpy(new THREE.IcosahedronGeometry(r, far ? 0 : 1), 0.2), place(x, y, z, 0.83, x * 3), c, 1, !far);
   }
   return b.build();
+}
+
+/** 꼭짓점을 들쭉날쭉 밀어 잎 뭉치의 윤곽을 흩뜨린다. 법선은 둥근 그대로 두어 부드럽게 빛을 받는다. */
+function lumpy(g: THREE.BufferGeometry, amount: number): THREE.BufferGeometry {
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const k = 1 + (noise2(x * 2.7 + y * 1.9, z * 2.7 - y * 1.3) - 0.5) * 2 * amount;
+    p.setXYZ(i, x * k, y, z * k);
+  }
+  return g;
+}
+
+/** 잎사귀 결: 뭉치마다 밝고 어두운 얼룩이 생겨 한 덩어리로 보이지 않는다 */
+function addLeaves(m: THREE.Material): void {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLeaf;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLeaf = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vLeaf;${NOISE_GLSL}`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        float leaf = sNoise(vLeaf.xz * 4.3 + vLeaf.y * 2.9) * 0.55 + sNoise(vLeaf.xy * 11.0 + vLeaf.z * 7.0) * 0.45;
+        diffuseColor.rgb *= 0.5 + leaf * 0.85;`);
+  };
 }
 
 function hills(): THREE.BufferGeometry {
@@ -115,23 +140,6 @@ function hills(): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
   g.computeVertexNormals();
   return g;
-}
-
-function cloudGeo(seed: number): THREE.BufferGeometry {
-  const r = mulberry32(seed);
-  const b = new GeoBuilder();
-  const n = 6 + Math.floor(r() * 4);
-  for (let i = 0; i < n; i++) {
-    const u = i / (n - 1) - 0.5;
-    const s = (1 - Math.abs(u) * 1.3) * 5 + 2.4;
-    const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(u * 28, r() * 1.8, (r() - 0.5) * 7),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 3, r() * 3, 0)),
-      new THREE.Vector3(1.25, 0.62, 1),
-    );
-    b.geo(new THREE.IcosahedronGeometry(s, s > 5.5 ? 1 : 0), m, 0xffffff);
-  }
-  return b.build();
 }
 
 /** 후광 점: 가로등·경고등·태양빛 */
@@ -203,7 +211,6 @@ export class World {
   readonly time = { value: 0 };
   readonly sun: THREE.DirectionalLight;
   private readonly sky: THREE.Mesh;
-  private readonly clouds: THREE.InstancedMesh;
   private readonly glow: THREE.Points;
   /** 거점 깃발 3장 뒤에 기지 깃발이 이어지는 한 배치 */
   private flags!: THREE.InstancedMesh;
@@ -218,7 +225,6 @@ export class World {
   private readonly ambient = new THREE.AmbientLight();
   /** 그늘면의 형태를 살리는 약한 역방향 보조광 (그림자 없음) */
   private readonly fill = new THREE.DirectionalLight();
-  private readonly cloudMat = new THREE.MeshLambertMaterial({ fog: false, transparent: true });
   private readonly windows = new THREE.MeshBasicMaterial({ vertexColors: true });
   private readonly street: THREE.PointLight[];
   private readonly posts: { x: number; y: number; z: number; point: number }[];
@@ -253,7 +259,7 @@ export class World {
 
     // --- 정적 구조물: 구역 단위로 병합해 드로콜을 줄이고 절두체 컬링을 살린다 ---
     const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    addGrain(solidMat, 0.17);
+    addSurface(solidMat, false, !mobile);
     const chunks = new Map<string, GeoBuilder>();
     const lit = new GeoBuilder();
     const bucket = (x: number, z: number): GeoBuilder => {
@@ -275,8 +281,8 @@ export class World {
     scene.add(new THREE.Mesh(lit.build(), this.windows));
 
     // --- 바닥 ---
-    const gmat = new THREE.MeshLambertMaterial({ map: groundTexture() });
-    addGrain(gmat, 0.2, 9);
+    const gmat = new THREE.MeshStandardMaterial({ map: groundTexture(), roughness: 0.94, metalness: 0 });
+    addSurface(gmat, true, !mobile);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(HALF_X * 2, HALF_Z * 2).rotateX(-Math.PI / 2), gmat);
     ground.receiveShadow = true;
     scene.add(ground);
@@ -307,13 +313,15 @@ export class World {
     };
     const tint = (p: Prop, c: THREE.Color): void => {
       const [u, v] = [(p.r * 3) % 1, (p.r * 11) % 1];
-      if (p.kind === 0) c.setHSL(0.08 + u * 0.06, 0.35, 0.86 + v * 0.12);
-      else if (p.kind === 1) c.setHSL(0.225 + u * 0.05, 0.62, 0.36 + v * 0.07);
-      else c.setHSL(0.055 + u * 0.035, 0.92, 0.5 + v * 0.05);
+      if (p.kind === 0) c.setHSL(0.08 + u * 0.06, 0.3, 0.8 + v * 0.12);
+      else if (p.kind === 1) c.setHSL(0.225 + u * 0.05, 0.46, 0.33 + v * 0.07);
+      else c.setHSL(0.06 + u * 0.035, 0.68, 0.42 + v * 0.05);
     };
+    const leafMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    addLeaves(leafMat);
     add(instanced(trunkGeo(), propMat, near, stand));
     for (const [set, far] of [[near, false], [outer, true]] as const) {
-      for (const pine of [true, false]) add(instanced(leafGeo(pine, far), propMat, set.filter((t) => (t.kind === 0) === pine), stand, tint), !far);
+      for (const pine of [true, false]) add(instanced(leafGeo(pine, far), leafMat, set.filter((t) => (t.kind === 0) === pine), stand, tint), !far);
     }
     const rock = new GeoBuilder().geo(new THREE.IcosahedronGeometry(0.85, 0), new THREE.Matrix4().makeScale(1, 0.75, 0.9), 0x93897c).build();
     add(instanced(rock, propMat, layout.rocks, (p, o) => o.rotation.set(p.r, p.r * 2, p.r * 0.5), (p, c) => c.setScalar(0.85 + ((p.r * 5) % 1) * 0.3)));
@@ -340,17 +348,6 @@ export class World {
     const tufts = mobile ? layout.tufts.filter((_, i) => i % 2) : layout.tufts;
     add(instanced(tuft, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), tufts, () => {}, (p, c) =>
       c.setHex(p.kind ? 0xffd9a0 : 0xffffff)), false);
-
-    // --- 구름 ---
-    const cr = mulberry32(99);
-    const cloudProps: Prop[] = Array.from({ length: 26 }, (_, i) => {
-      const a = (i / 26) * Math.PI * 2 + cr() * 0.2;
-      const d = 170 + cr() * 190;
-      return { x: Math.cos(a) * d, y: 62 + cr() * 58, z: Math.sin(a) * d, s: 0.9 + cr() * 1.3, r: cr() * 0.8 - a, kind: 0 };
-    });
-    this.clouds = instanced(cloudGeo(4), this.cloudMat, cloudProps, () => {});
-    this.clouds.frustumCulled = false;
-    scene.add(this.clouds);
 
     // 밤에만 켜는 점광원. 전장의 등불 전부가 아니라 가까운 몇 개만 옮겨 다니며 비춘다.
     this.posts = [
@@ -381,13 +378,12 @@ export class World {
     this.ambient.intensity = e.ambient.power;
     this.fill.color.setHex(e.fill.color);
     this.fill.intensity = e.fill.power;
-    this.cloudMat.color.setHex(e.cloud.color);
-    this.cloudMat.opacity = e.cloud.opacity;
     this.windows.color.setScalar(e.window);
     this.sunGlow.material.opacity = e.glare;
     this.sunGlow.visible = e.glare > 0;
     (this.glow.material as THREE.ShaderMaterial).uniforms.uGain!.value = e.lamp;
     for (const l of this.street) l.visible = e.street > 0;
+    WET.value = Math.max(e.rain, e.mist * 0.45);
     this.weather.set(e);
   }
 
@@ -494,7 +490,6 @@ export class World {
     this.covers.update(sim);
     this.sky.position.copy(camera.position);
     this.sunGlow.position.copy(camera.position).addScaledVector(SUN, 420);
-    this.clouds.rotation.y += dt * 0.0035;
     this.lightStreet(focus, sim);
     (this.glow.material as THREE.ShaderMaterial).uniforms.uScale!.value = (viewH * camera.projectionMatrix.elements[5]!) / 2;
 

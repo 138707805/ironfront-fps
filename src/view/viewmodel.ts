@@ -13,10 +13,10 @@ const GUN2 = 0x3b4048;
 const DARK = 0x17181c;
 const TAN = 0xa98658;
 const TAN2 = 0x8c6d45;
-const GLOVE = 0x2a2623;
-const GLOVE2 = 0x3c3732;
-const SLEEVE = 0x5b7c9c;
-const SLEEVE2 = 0x48688a;
+const GLOVE = 0x2e2820;
+const GLOVE2 = 0x3d362c;
+const SLEEVE = 0x566a7e;
+const SLEEVE2 = 0x44566a;
 const ORANGE = 0xff8a2a;
 
 interface Rig {
@@ -40,7 +40,19 @@ interface Rest {
 }
 
 const WHITE = new THREE.Color(0xffffff);
-const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 });
+/** 모서리가 깎인 듯 빛을 받는 부품 빌더 */
+const gb = (): GeoBuilder => new GeoBuilder(false, 0.4);
+const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
+// 차가운 회색은 강철로 본다: 매끈하고 하늘을 비춘다. 따뜻한 색(나무·장갑)과 짙은 색(소매·폴리머)은 무광으로 남는다.
+mat.onBeforeCompile = (s) => {
+  s.fragmentShader = s.fragmentShader
+    .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
+      float gHi = max(vColor.r, max(vColor.g, vColor.b));
+      float gSteel = step(vColor.r * 0.98, vColor.b) * step(gHi - min(vColor.r, min(vColor.g, vColor.b)), gHi * 0.4);
+      roughnessFactor = mix(0.82, 0.4, gSteel);`)
+    .replace('#include <metalnessmap_fragment>', /* glsl */ `#include <metalnessmap_fragment>
+      metalnessFactor = gSteel * mix(0.35, 0.9, smoothstep(0.05, 0.25, gHi));`);
+};
 const mesh = (b: GeoBuilder, parent: THREE.Object3D): THREE.Mesh => {
   const m = new THREE.Mesh(b.build(), mat);
   parent.add(m);
@@ -54,23 +66,24 @@ function weld(root: THREE.Group, hand: THREE.Mesh): void {
   body.geometry = mergeGeometries([body.geometry, hand.geometry.applyMatrix4(hand.matrix)]);
 }
 
-/** 손: 손등 + 손가락 4 + 엄지 + 팔뚝. 원점은 손바닥. */
+/** 손: 손등 + 물건을 감아쥔 손가락 4 + 엄지 + 손등 보호대. 원점은 손바닥. */
 function hand(right: boolean): GeoBuilder {
   const s = right ? 1 : -1;
-  const b = new GeoBuilder();
-  b.b(s * 0.03, 0, 0.005, 0.028, 0.07, 0.085, GLOVE);
+  const b = gb();
+  b.ball(s * 0.028, 0, 0.008, 0.042, GLOVE, 8, 0.5, 0.95, 1.1);
   for (let i = 0; i < 4; i++) {
-    b.b(s * 0.012, 0.024 - i * 0.019, -0.045, 0.05, 0.017, 0.02, i % 2 ? GLOVE : GLOVE2);
-    b.b(s * -0.016, 0.024 - i * 0.019, -0.03, 0.017, 0.017, 0.045, i % 2 ? GLOVE : GLOVE2);
+    const y = 0.027 - i * 0.019;
+    const c = i % 2 ? GLOVE : GLOVE2;
+    b.limb(s * 0.034, y, -0.028, s * -0.008, y, -0.047, 0.0105, 0.0098, c, 6).limb(s * -0.008, y, -0.047, s * -0.021, y, -0.014, 0.0098, 0.009, c, 6);
   }
-  b.b(s * 0.004, 0.045, 0.012, 0.05, 0.02, 0.022, GLOVE2, 0, 0, s * -0.3);
-  b.b(s * 0.047, 0.005, 0.01, 0.008, 0.035, 0.05, 0x5c564e);
+  b.limb(s * 0.03, 0.034, 0.03, s * -0.012, 0.05, 0.004, 0.0125, 0.011, GLOVE2, 6);
+  b.b(s * 0.047, 0.005, 0.008, 0.01, 0.04, 0.05, 0x4a463f);
   return b;
 }
 
 function rifle(): Rig {
   const root = new THREE.Group();
-  const b = new GeoBuilder();
+  const b = gb();
   // 몸통, 총몸 상·하부
   b.b(0, 0, 0, 0.052, 0.06, 0.27, GUN).b(0, -0.043, 0.02, 0.046, 0.035, 0.2, GUN2);
   b.b(0, 0.034, -0.06, 0.03, 0.012, 0.42, DARK);
@@ -103,9 +116,9 @@ function rifle(): Rig {
   dot.position.set(0, 0.0895, -0.009);
   root.add(glass, dot);
 
-  const mag = mesh(new GeoBuilder().b(0, -0.03, 0, 0.03, 0.08, 0.055, DARK, 0.1).b(0, -0.092, -0.011, 0.03, 0.06, 0.055, DARK, 0.26).b(0, -0.144, -0.029, 0.03, 0.055, 0.055, DARK, 0.42).b(0, -0.17, -0.04, 0.036, 0.012, 0.062, ORANGE, 0.42), root);
+  const mag = mesh(gb().b(0, -0.03, 0, 0.03, 0.08, 0.055, DARK, 0.1).b(0, -0.092, -0.011, 0.03, 0.06, 0.055, DARK, 0.26).b(0, -0.144, -0.029, 0.03, 0.055, 0.055, DARK, 0.42).b(0, -0.17, -0.04, 0.036, 0.012, 0.062, ORANGE, 0.42), root);
   mag.position.set(0, -0.05, -0.055);
-  const bolt = mesh(new GeoBuilder().b(0.034, 0.014, 0, 0.018, 0.008, 0.012, 0x8d9199).b(0.027, 0.012, 0.014, 0.004, 0.018, 0.05, 0x8d9199), root);
+  const bolt = mesh(gb().b(0.034, 0.014, 0, 0.018, 0.008, 0.012, 0x8d9199).b(0.027, 0.012, 0.014, 0.004, 0.018, 0.05, 0x8d9199), root);
   bolt.position.set(0, 0, -0.01);
   const left = arm(false, 1.15, -0.55);
   left.position.set(-0.004, -0.045, -0.25);
@@ -120,13 +133,18 @@ function rifle(): Rig {
 function arm(right: boolean, pitch: number, yaw: number): THREE.Mesh {
   const b = hand(right);
   const at = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).setPosition(right ? 0.03 : -0.03, -0.012, 0.03);
-  const part = (y: number, z: number, w: number, h: number, d: number, c: number): void => {
-    b.geo(new THREE.BoxGeometry(w, h, d).translate(0, y, z), at, c);
+  const p = new THREE.Vector3();
+  const q = new THREE.Vector3();
+  // 팔 축(z)을 따라 z0에서 z1까지 이어지는 둥근 마디
+  const part = (z0: number, z1: number, r0: number, r1: number, c: number): void => {
+    p.set(0, 0, z0).applyMatrix4(at);
+    q.set(0, 0, z1).applyMatrix4(at);
+    b.limb(p.x, p.y, p.z, q.x, q.y, q.z, r0, r1, c, 10);
   };
-  part(0, 0.045, 0.062, 0.062, 0.06, GLOVE2);
-  part(0, 0.1, 0.075, 0.075, 0.07, SLEEVE2);
-  part(0, 0.25, 0.086, 0.088, 0.26, SLEEVE);
-  part(0.02, 0.18, 0.089, 0.03, 0.08, 0x36a4ff);
+  part(0.015, 0.08, 0.031, 0.036, GLOVE2);
+  part(0.085, 0.4, 0.043, 0.056, SLEEVE);
+  part(0.075, 0.1, 0.046, 0.047, SLEEVE2);
+  part(0.17, 0.205, 0.0485, 0.05, 0x2f9dff);
   return new THREE.Mesh(b.build(), mat);
 }
 
@@ -150,7 +168,7 @@ function dmr(): Rig {
   const root = new THREE.Group();
   const G = 0x59664a;
   const G2 = 0x465139;
-  const b = new GeoBuilder();
+  const b = gb();
   b.b(0, 0, 0, 0.05, 0.056, 0.32, GUN).b(0, -0.04, 0.0, 0.046, 0.034, 0.36, G);
   b.b(0, 0.032, -0.08, 0.028, 0.01, 0.5, DARK);
   for (let i = 0; i < 22; i++) b.b(0, 0.04, -0.32 + i * 0.022, 0.03, 0.008, 0.011, GUN2);
@@ -177,9 +195,9 @@ function dmr(): Rig {
   const eye = new THREE.Mesh(new THREE.CircleGeometry(0.019, 16), new THREE.MeshBasicMaterial({ color: 0x24344f, toneMapped: false }));
   eye.position.set(0, 0.092, 0.1355);
   root.add(lens, eye);
-  const mag = mesh(new GeoBuilder().b(0, -0.035, 0, 0.032, 0.085, 0.075, DARK).b(0, -0.08, 0, 0.037, 0.012, 0.082, GUN2), root);
+  const mag = mesh(gb().b(0, -0.035, 0, 0.032, 0.085, 0.075, DARK).b(0, -0.08, 0, 0.037, 0.012, 0.082, GUN2), root);
   mag.position.set(0, -0.045, -0.06);
-  const bolt = mesh(new GeoBuilder().b(0.04, 0.008, 0, 0.034, 0.009, 0.009, 0xa3a7ae).b(0.058, 0.006, 0, 0.014, 0.016, 0.016, 0xa3a7ae), root);
+  const bolt = mesh(gb().b(0.04, 0.008, 0, 0.034, 0.009, 0.009, 0xa3a7ae).b(0.058, 0.006, 0, 0.014, 0.016, 0.016, 0xa3a7ae), root);
   bolt.position.set(0, 0, 0.05);
   const left = arm(false, 1.05, -0.5);
   left.position.set(-0.004, -0.05, -0.27);
@@ -194,7 +212,7 @@ function shotgun(): Rig {
   const root = new THREE.Group();
   const W = 0xa0592c;
   const W2 = 0x7f4522;
-  const b = new GeoBuilder();
+  const b = gb();
   b.b(0, 0, 0.01, 0.05, 0.068, 0.24, GUN).b(0, 0.036, 0.01, 0.034, 0.008, 0.23, GUN2);
   b.tube(0, 0.018, -0.36, 0.0145, 0.52, DARK, 10).tube(0, -0.018, -0.31, 0.0135, 0.4, GUN2, 10);
   b.b(0, 0.0, -0.5, 0.03, 0.058, 0.02, GUN).tube(0, 0.018, -0.615, 0.018, 0.03, GUN2, 10);
@@ -208,10 +226,10 @@ function shotgun(): Rig {
   b.b(0.0262, 0.008, -0.01, 0.002, 0.03, 0.085, DARK);
   mesh(b, root);
   // 재장전 때 손에 드는 산탄
-  const mag = mesh(new GeoBuilder().b(0, 0, 0, 0.02, 0.02, 0.045, 0xc23a26).b(0, 0, 0.028, 0.021, 0.021, 0.014, 0xe0b04a), root);
+  const mag = mesh(gb().b(0, 0, 0, 0.02, 0.02, 0.045, 0xc23a26).b(0, 0, 0.028, 0.021, 0.021, 0.014, 0xe0b04a), root);
   mag.position.set(0, -0.045, -0.03);
   const bolt = new THREE.Group();
-  const fore = new GeoBuilder().b(0, -0.018, 0, 0.05, 0.048, 0.15, W);
+  const fore = gb().b(0, -0.018, 0, 0.05, 0.048, 0.15, W);
   for (let i = 0; i < 6; i++) fore.b(0, -0.018, -0.06 + i * 0.024, 0.054, 0.052, 0.009, W2);
   mesh(fore, bolt);
   bolt.position.set(0, 0, -0.33);
@@ -230,7 +248,7 @@ function smg(): Rig {
   const root = new THREE.Group();
   const P = 0x3d5a66;
   const P2 = 0x2e4650;
-  const b = new GeoBuilder();
+  const b = gb();
   // 총몸, 덮개, 통풍구
   b.b(0, 0.006, -0.01, 0.05, 0.062, 0.3, P).b(0, -0.034, 0.02, 0.044, 0.024, 0.22, P2).b(0, 0.04, -0.01, 0.034, 0.01, 0.29, GUN2);
   for (let i = 0; i < 9; i++) b.b(0, 0.0465, -0.13 + i * 0.026, 0.028, 0.005, 0.011, DARK);
@@ -261,11 +279,11 @@ function smg(): Rig {
   b.b(0, -0.01, 0.298, 0.028, 0.104, 0.014, DARK).b(0, -0.007, 0.245, 0.009, 0.034, 0.009, GUN2);
   mesh(b, root);
   // 긴 막대 탄창 + 잔탄 창
-  const m = new GeoBuilder().b(0, -0.05, 0, 0.026, 0.13, 0.04, DARK, 0.08).b(0, -0.122, -0.006, 0.031, 0.012, 0.047, ORANGE, 0.08);
+  const m = gb().b(0, -0.05, 0, 0.026, 0.13, 0.04, DARK, 0.08).b(0, -0.122, -0.006, 0.031, 0.012, 0.047, ORANGE, 0.08);
   for (let i = 0; i < 4; i++) for (const s of [-1, 1]) m.b(s * 0.0132, -0.03 - i * 0.02, -0.001, 0.002, 0.008, 0.014, 0xe0b04a, 0.08);
   const mag = mesh(m, root);
   mag.position.set(0, -0.06, -0.075);
-  const bolt = mesh(new GeoBuilder().b(-0.032, 0.022, 0, 0.02, 0.009, 0.012, 0xa3a7ae).b(-0.043, 0.022, 0, 0.009, 0.015, 0.018, 0xa3a7ae), root);
+  const bolt = mesh(gb().b(-0.032, 0.022, 0, 0.02, 0.009, 0.012, 0xa3a7ae).b(-0.043, 0.022, 0, 0.009, 0.015, 0.018, 0xa3a7ae), root);
   bolt.position.set(0, 0, -0.1);
   const left = arm(false, 1.1, -0.55);
   left.position.set(-0.004, -0.062, -0.205);
@@ -303,13 +321,15 @@ export class ViewModel {
   private readonly hemi = new THREE.HemisphereLight();
   private readonly ambient = new THREE.AmbientLight();
   /** 총구에 끼우는 소음기와, 가늠쇠 자리에 얹는 조준경 */
-  private readonly can = new THREE.Mesh(new GeoBuilder().tube(0, 0, -0.075, 0.0185, 0.15, DARK, 12).tube(0, 0, -0.152, 0.0125, 0.006, GUN2, 12).build(), mat);
+  private readonly can = new THREE.Mesh(gb().tube(0, 0, -0.075, 0.0185, 0.15, DARK, 12).tube(0, 0, -0.152, 0.0125, 0.006, GUN2, 12).build(), mat);
   private readonly optic = new THREE.Mesh(
-    new GeoBuilder().tube(0, 0, -0.03, 0.019, 0.15, DARK, 12).tube(0, 0, -0.115, 0.0265, 0.045, GUN, 12, 0.019).tube(0, 0, 0.055, 0.024, 0.035, GUN, 12).b(0, 0.022, -0.03, 0.014, 0.012, 0.02, GUN2).b(0.022, 0, -0.03, 0.012, 0.014, 0.02, GUN2).b(0, -0.024, -0.03, 0.02, 0.022, 0.06, DARK).build(),
+    gb().tube(0, 0, -0.03, 0.019, 0.15, DARK, 12).tube(0, 0, -0.115, 0.0265, 0.045, GUN, 12, 0.019).tube(0, 0, 0.055, 0.024, 0.035, GUN, 12).b(0, 0.022, -0.03, 0.014, 0.012, 0.02, GUN2).b(0.022, 0, -0.03, 0.012, 0.014, 0.02, GUN2).b(0, -0.024, -0.03, 0.02, 0.022, 0.06, DARK).build(),
     mat,
   );
 
   constructor() {
+    // 하늘색은 화면 기준 값이라 그대로 빛으로 쓰면 너무 밝다
+    this.scene.environmentIntensity = 0.45;
     this.scene.add(this.sun, this.sun.target, this.hemi, this.ambient);
     this.scene.add(this.camera);
     this.camera.add(this.pivot);
@@ -329,7 +349,7 @@ export class ViewModel {
     this.sun.intensity = e.sun.power * 0.72;
     pale(this.hemi.color, e.sky.top);
     pale(this.hemi.groundColor, e.sky.ground);
-    this.hemi.intensity = e.sky.power * 1.4;
+    this.hemi.intensity = e.sky.power * 1.1;
     pale(this.ambient.color, e.ambient.color);
     this.ambient.intensity = e.ambient.power * 1.4;
   }
