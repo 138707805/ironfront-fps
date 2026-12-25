@@ -13,11 +13,12 @@ import { Nav } from './nav';
 import { makeBody, PHYS, stepBody, type Body } from './physics';
 import { blocked, rayWorld, type Material, type Solid } from './solids';
 import { damageAt, Loadout, scatter, spreadOf, type WeaponId } from './weapons';
+import { SQUADS } from '../story';
 
 export const PLAYER_RESPAWN = 3;
 export const BOT_RESPAWN = 5;
-export const ALLY_BOTS = 6;
-export const ENEMY_BOTS = 8;
+export const ALLY_BOTS = SQUADS.ally.length;
+export const ENEMY_BOTS = SQUADS.enemy.length;
 export const MAX_GRENADES = 2;
 const MAX_HP = 100;
 const REGEN_DELAY = 4.5;
@@ -33,10 +34,6 @@ const STAGGER = 0.24;
 const STAGGER_GAP = 0.9;
 /** 이 거리 안에 떨어질 적 수류탄을 경고한다 */
 const WARN_RANGE = 11;
-
-const ALLY_NAMES = ['매', '여우', '곰', '늑대', '수달', '까치', '두루미'];
-const ENEMY_NAMES = ['코브라', '전갈', '까마귀', '자칼', '살모사', '하이에나', '독수리', '들개', '바라쿠다'];
-const BOT_GUNS: readonly WeaponId[] = ['rifle', 'rifle', 'shotgun', 'smg', 'dmr', 'rifle', 'smg', 'shotgun'];
 
 export type SpawnId = 'hq' | 'a' | 'b' | 'c';
 export const SPAWN_IDS: readonly SpawnId[] = ['hq', 'a', 'b', 'c'];
@@ -102,7 +99,7 @@ export type GameEvent =
   | { t: 'hit'; by: Soldier; victim: Soldier; damage: number; head: boolean; lethal: boolean; from: Vec3 }
   | { t: 'kill'; by: Soldier; victim: Soldier; head: boolean; cause: Cause }
   | { t: 'streak'; count: number }
-  | { t: 'cover'; cover: Cover; at: Vec3; broke: boolean }
+  | { t: 'cover'; cover: Cover; by: Soldier; at: Vec3; broke: boolean }
   | { t: 'shout' | 'lob'; who: Soldier }
   | { t: 'point'; point: Point; ev: CaptureEvent }
   | { t: 'explosion'; x: number; y: number; z: number; big: boolean }
@@ -161,15 +158,14 @@ export class Sim {
     this.rng = mulberry32(seed);
     this.points = POINT_DEFS.map((p) => makePoint(p.id, p.x, p.y, p.z, p.r));
     this.player = this.add('나', 'ally', null, new Loadout());
-    for (let i = 0; i < ALLY_BOTS; i++) this.addBot(ALLY_NAMES[i]!, 'ally', i);
-    for (let i = 0; i < ENEMY_BOTS; i++) this.addBot(ENEMY_NAMES[i]!, 'enemy', i);
+    for (const t of ['ally', 'enemy'] as const) for (const m of SQUADS[t]) this.addBot(m.callsign, t, m.gun);
     for (const s of this.soldiers) this.spawn(s, true);
     if (demo) this.player.alive = false;
     this.events = [];
   }
 
-  private addBot(name: string, team: Team, i: number): void {
-    const l = new Loadout([BOT_GUNS[i % BOT_GUNS.length]!]);
+  private addBot(name: string, team: Team, gun: WeaponId): void {
+    const l = new Loadout([gun]);
     l.slot.reserve = Infinity;
     this.add(name, team, makeBrain(0.35 + this.rng() * 0.5), l);
   }
@@ -436,7 +432,7 @@ export class Sim {
     // 다른 폭발에 휘말린 드럼통은 한 박자 늦게 터진다
     const cook = chain && c.def.kind === 'barrel';
     if (c.hp <= 0 && !cook) return this.breakCover(c, by);
-    this.events.push({ t: 'cover', cover: c, at, broke: false });
+    this.events.push({ t: 'cover', cover: c, by, at, broke: false });
     if (c.hp > 0) return;
     c.fuse = CHAIN_DELAY;
     c.by = by;
@@ -450,7 +446,7 @@ export class Sim {
     c.hp = c.fuse = 0;
     c.hitAt = this.time;
     this.solids.splice(this.solids.indexOf(solid), 1);
-    this.events.push({ t: 'cover', cover: c, at: centerOf(solid), broke: true });
+    this.events.push({ t: 'cover', cover: c, by, at: centerOf(solid), broke: true });
     for (const o of this.covers) if (!o.broken && restsOn(o.def.solid, solid)) this.breakCover(o, by);
     if (kind === 'barrel') this.explode(centerOf(solid), by, 'barrel', BARREL_BLAST);
   }

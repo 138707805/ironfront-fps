@@ -1,27 +1,33 @@
 import * as THREE from 'three';
+import { version } from '../package.json';
+import { Briefing, BRIEFING_SEC } from './core/briefing';
 import { buildLayout, type Layout } from './core/layout';
 import { clamp, damp, dirFromAngles, lerp, smooth, yawTo, type Team } from './core/math';
 import { assistGain, assistPull, findAssist, type AssistAim } from './core/assist';
-import type { Owner } from './core/conquest';
+import type { Owner, PointId } from './core/conquest';
+import { BattleRecord, makeReport, type Report } from './core/ending';
 import { GRENADE } from './core/explosion';
 import { gapTo } from './core/covers';
 import { ARC_TIME, bearing, HEAVY_DAMAGE, streakLabel } from './core/feedback';
 import type { Nav } from './core/nav';
 import { raySoldier } from './core/hit';
 import { makeBody } from './core/physics';
+import { Radio } from './core/radio';
 import { BOT_VS_PLAYER, idleInput, makeNav, Sim, type GameEvent, type Soldier, type SpawnId } from './core/sim';
 import { blocked, rayWorld } from './core/solids';
 import { recoilKick } from './core/weapons';
 import { Sound } from './audio';
 import { Input } from './input';
+import { BRIEFING, RADIO, type CodexTab, type RadioKind } from './story';
 import { Hud } from './ui/hud';
+import { StoryUi } from './ui/story';
 import { installFog, SUN } from './view/atmosphere';
 import { Fx } from './view/fx';
 import { gearColors, SoldierView } from './view/soldiers';
 import { ViewModel } from './view/viewmodel';
 import { World } from './view/world';
 
-export type Phase = 'title' | 'playing' | 'paused' | 'ended';
+export type Phase = 'title' | 'briefing' | 'playing' | 'paused' | 'ended';
 const BASE_FOV = 75;
 const MAX_DPR = 1.5;
 /** 해상도를 되돌려 올리는 횟수 제한: 올림↔내림이 반복되며 출렁이는 것을 막는다 */
@@ -56,6 +62,14 @@ export class Game {
   private readonly hud: Hud;
   private readonly input: Input;
   private readonly sound = new Sound();
+  private readonly story = new StoryUi();
+  private readonly briefing = new Briefing();
+  private radio = new Radio();
+  private record = new BattleRecord();
+  private report: Report | null = null;
+  /** 브리핑이 끝나면 되돌아갈 타이틀 배경 전투 */
+  private backdrop: Sim | null = null;
+  private readonly still = matchMedia('(prefers-reduced-motion: reduce)');
   private readonly nades: THREE.InstancedMesh;
 
   private last = 0;
@@ -151,6 +165,23 @@ export class Game {
     on('again', () => this.startMatch());
     on('resume', () => this.resume());
     on('quit', () => this.toTitle());
+    on('end-quit', () => this.toTitle());
+    on('briefing-open', () => this.startBriefing());
+    on('briefing-skip', () => this.endBriefing());
+    on('briefing-play', () => this.startMatch());
+    document.querySelectorAll('.js-codex').forEach((b) => b.addEventListener('click', () => {
+      this.sound.start();
+      this.sound.ui();
+      this.story.openCodex();
+    }));
+    addEventListener('keydown', (e) => {
+      // 단추에 초점이 있으면 Enter·Space는 그 단추의 것이다
+      if (this.phase !== 'briefing' || e.repeat || (e.code !== 'Escape' && (e.target as Element).closest?.('button'))) return;
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') this.startMatch();
+      else if (e.code === 'Escape' || e.code === 'Space') this.endBriefing();
+      else return;
+      e.preventDefault();
+    });
     on('btn-pause', () => this.pause());
     document.querySelectorAll('.js-mute').forEach((b) => b.addEventListener('click', () => {
       this.sound.start();
@@ -192,6 +223,7 @@ export class Game {
   private setPhase(p: Phase): void {
     this.phase = p;
     document.body.dataset.phase = p;
+    this.story.closeCodex();
     this.input.clear();
     if (p !== 'playing') {
       if (document.pointerLockElement) document.exitPointerLock();
@@ -204,7 +236,11 @@ export class Game {
   }
 
   startMatch(): void {
+    this.briefing.skip();
     this.sim = new Sim(this.layout, this.nav, Date.now());
+    this.record = new BattleRecord();
+    this.radio = new Radio();
+    this.radio.say('start', 0);
     this.hud.reset();
     this.trauma = this.punch = this.recover = this.roll = this.tilt = 0;
     this.aim = null;
@@ -227,6 +263,27 @@ export class Game {
     this.setPhase('title');
   }
 
+  /** 타이틀에서만 시작한다. 배경에는 아직 출격하지 않은 두 진영이 기지에 서 있다. */
+  startBriefing(): boolean {
+    if (this.phase !== 'title') return false;
+    this.backdrop = this.sim;
+    this.sim = new Sim(this.layout, this.nav, Date.now(), true);
+    this.sim.frozen = true;
+    this.briefing.start();
+    this.story.resetBriefing();
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.setPhase('briefing');
+    return true;
+  }
+  /** 다 보았거나 건너뛰었을 때 타이틀로 돌아간다 */
+  private endBriefing(): boolean {
+    if (this.phase !== 'briefing') return false;
+    this.briefing.skip();
+    this.sim = this.backdrop!;
+    this.setPhase('title');
+    return true;
+  }
+
   private placePlayer(): void {
     const p = this.sim.player;
     this.input.state.yaw = p.yaw;
@@ -243,10 +300,11 @@ export class Game {
     this.view();
   }
 
-  /** 타이틀에서는 글자가 가리지 않는 쪽으로 화면 중심을 옮긴다. */
+  /** 타이틀과 브리핑에서는 글자가 가리지 않는 쪽으로 화면 중심을 옮긴다. */
   private view(): void {
     const { innerWidth: w, innerHeight: h } = window;
     if (this.phase === 'title') this.camera.setViewOffset(w, h, w > h ? -w * 0.13 : 0, w > h ? 0 : h * 0.17, w, h);
+    else if (this.phase === 'briefing') this.camera.setViewOffset(w, h, 0, h * 0.07, w, h);
     else this.camera.clearViewOffset();
     this.vm.camera.fov = fitFov(56, w / h);
     this.vm.camera.updateProjectionMatrix();
@@ -282,6 +340,10 @@ export class Game {
     const paused = this.phase === 'paused';
     const dt = paused ? 0 : Math.min(raw, 0.25);
     this.frameNo++;
+    if (this.phase === 'briefing') {
+      this.briefing.step(dt);
+      if (this.briefing.state === 'done') this.endBriefing();
+    }
 
     const sim = this.sim;
     this.renderer.info.reset();
@@ -289,16 +351,33 @@ export class Game {
     if (dt) {
       this.aimAssist(dt);
       sim.step(dt, this.phase === 'playing' ? this.input.state : idleInput());
-      for (const e of sim.events) this.onEvent(e);
+      for (const e of sim.events) {
+        if (!sim.demo) {
+          this.record.add(e, sim);
+          this.radio.hear(e, sim);
+        }
+        this.onEvent(e);
+      }
       sim.events.length = 0;
+      if (this.phase === 'playing') this.transmit();
     }
     if (this.phase === 'playing' || paused) this.playerCamera(dt);
+    else if (this.phase === 'briefing') this.flyover();
     else this.cinematic(dt);
     this.camera.updateMatrixWorld();
+    if (this.phase === 'briefing') {
+      const { cut, key } = this.story.briefing(this.briefing, this.camera);
+      if (cut) this.sound.radio();
+      else if (key) this.sound.key();
+    }
 
     const h = this.renderer.domElement.height;
     const focus = v2.set(0, 0, 0);
     if (this.phase === 'playing' || paused) focus.set(sim.player.x, sim.player.y, sim.player.z).addScaledVector(this.camera.getWorldDirection(v1).setY(0), 24);
+    else if (this.phase === 'briefing') {
+      const { lx, lz } = this.briefing.view();
+      focus.set(lx, 0, lz);
+    }
     this.world.update(dt, sim, this.camera, focus, h);
     if (dt) this.ambient(dt);
     this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
@@ -342,6 +421,28 @@ export class Game {
     i.pitch = clamp(i.pitch + pull.pitch, -1.5, 1.5);
   }
 
+  /** 상황 무전: 화면 한쪽에 한 번에 하나씩만 뜬다 */
+  private transmit(): void {
+    this.radio.watch(this.sim);
+    const t = this.radio.update(this.sim.time);
+    if (t) this.sound.radio(t.team === 'enemy');
+    this.story.toast(this.radio.current);
+  }
+
+  private flyover(): void {
+    const { x, y, z, lx, ly, lz } = this.briefing.view(this.still.matches);
+    this.camera.position.set(x, y, z);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(lx, ly, lz);
+    this.setFov(58);
+  }
+  private setFov(deg: number): void {
+    const fov = fitFov(deg, this.camera.aspect);
+    if (Math.abs(this.camera.fov - fov) < 0.01) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
   private cinematic(dt: number): void {
     // 태양을 비스듬히 마주보는 각도에서 시작해 천천히 선회
     this.orbit += dt * 0.035;
@@ -350,11 +451,7 @@ export class Game {
     this.camera.position.set(Math.cos(a) * R, 18 + Math.sin(this.orbit * 1.3) * 1.5, Math.sin(a) * R * 0.8);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(0, 10.5, 0);
-    const fov = fitFov(58, this.camera.aspect);
-    if (Math.abs(this.camera.fov - fov) > 0.01) {
-      this.camera.fov = fov;
-      this.camera.updateProjectionMatrix();
-    }
+    this.setFov(58);
   }
 
   private playerCamera(dt: number): void {
@@ -658,18 +755,9 @@ export class Game {
   }
 
   private finish(win: boolean): void {
-    const s = this.sim;
     this.setPhase('ended');
-    const el = $('end');
-    el.dataset.win = String(win);
-    $('end-title').textContent = win ? '승리' : '패배';
-    $('end-sub').textContent = win ? '적의 티켓이 바닥났습니다. 전선을 지켜냈습니다.' : '아군 티켓이 바닥났습니다. 다시 전선을 밀어붙이세요.';
-    $('end-stats').innerHTML = ([
-      ['처치', s.player.kills],
-      ['사망', s.player.deaths],
-      ['거점 점령', s.captures],
-      ['남은 티켓', `${Math.ceil(s.tickets.ally)} : ${Math.ceil(s.tickets.enemy)}`],
-    ] as const).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+    this.report = makeReport(win, this.sim, this.record);
+    this.story.ending(this.report);
     if (win) this.sound.win();
     else this.sound.lose();
   }
@@ -721,6 +809,19 @@ export class Game {
         alive: bots.filter((s) => s.alive).length,
       },
       fps: Math.round(this.fps),
+      story: this.storyState(),
+    };
+  }
+  private storyState() {
+    const { briefing: b, radio, story } = this;
+    const { cut } = b.at();
+    const toast = (t: Radio['current']) => t && { kind: t.kind, by: t.by, team: t.team, text: t.text };
+    return {
+      version,
+      briefing: { active: this.phase === 'briefing', state: b.state, cut: cut + 1, cuts: BRIEFING.length, elapsed: b.time, duration: BRIEFING_SEC, title: BRIEFING[cut]!.title, subtitle: b.typed() },
+      codex: { open: story.codexOpen, tab: story.tab },
+      radio: { current: this.phase === 'playing' || this.phase === 'paused' ? toast(radio.current) : null, last: toast(radio.last), queued: radio.queue.length },
+      ending: this.phase === 'ended' ? this.report : null,
     };
   }
 
@@ -794,6 +895,31 @@ export class Game {
       const q = this.sim.points.find((r) => r.id === id)!;
       q.owner = owner;
       q.value = owner === 'ally' ? 1 : owner === 'enemy' ? -1 : 0;
+    },
+    /** 타이틀에서 작전 브리핑을 시작한다 */
+    startBriefing: (): boolean => this.startBriefing(),
+    skipBriefing: (): boolean => this.endBriefing(),
+    /** 쿨다운과 대기열을 건너뛰고 무전을 띄운다. 없는 종류면 null. */
+    radio: (kind: RadioKind, point: PointId = 'A') => {
+      if (this.phase !== 'playing' || !(kind in RADIO)) return null;
+      const { by, team, text } = this.radio.force(kind, this.sim.time, point);
+      this.sound.radio(team === 'enemy');
+      return { kind, by, team, text };
+    },
+    /** 전투 중이면 일시정지하고 연다 */
+    openCodex: (tab?: CodexTab): boolean => {
+      if (this.phase === 'briefing') return false;
+      this.pause();
+      this.story.openCodex(tab);
+      return true;
+    },
+    closeCodex: (): void => this.story.closeCodex(),
+    /** 지금 라운드의 기록으로 승리/패배 리포트를 띄우고 매치를 끝낸다 */
+    showEnding: (win: boolean): boolean => {
+      if (this.phase !== 'playing' && this.phase !== 'paused') return false;
+      this.sim.winner = win ? 'ally' : 'enemy';
+      this.finish(win);
+      return true;
     },
     /** 봇 AI를 멈춘다 (피격·부활은 계속된다) */
     freezeBots: (on: boolean): void => {
