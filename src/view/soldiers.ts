@@ -4,7 +4,7 @@ import { clamp, damp, smooth, type Team } from '../core/math';
 import { PHYS } from '../core/physics';
 import { BOT_NADE } from '../core/ai';
 import type { WeaponId } from '../core/weapons';
-import { GeoBuilder } from './build';
+import { GeoBuilder, NOISE_GLSL } from './build';
 
 const MAX = 18;
 const HIP = 0.86;
@@ -20,74 +20,97 @@ interface Palette {
   accent: number;
   skin: number;
 }
+// 채도를 낮춘 전투복. 팀은 헬멧 띠·완장·어깨 표식의 선명한 색으로 가린다.
 const PAL: Record<Team, Palette> = {
-  ally: { cloth: 0x5b7c9c, cloth2: 0x48688a, vest: 0x2c3f5a, pouch: 0x3a5273, helmet: 0x385880, accent: 0x36a4ff, skin: 0xe0ab82 },
-  enemy: { cloth: 0xa06a4c, cloth2: 0x88543c, vest: 0x54302a, pouch: 0x6d3f34, helmet: 0x8a372a, accent: 0xff4630, skin: 0xcf9a74 },
+  ally: { cloth: 0x566a7e, cloth2: 0x44566a, vest: 0x262f3b, pouch: 0x323e4d, helmet: 0x34465a, accent: 0x2f9dff, skin: 0xd6a27c },
+  enemy: { cloth: 0x8a6a50, cloth2: 0x705440, vest: 0x3a2a25, pouch: 0x4c382f, helmet: 0x5c3a30, accent: 0xff4630, skin: 0xc69470 },
 };
+const BLACK = 0x1c1c1f;
 
 /** 쓰러질 때 튀는 장구 조각 색 */
 export const gearColors = (t: Team): number[] => [PAL[t].helmet, PAL[t].vest, PAL[t].accent];
 
 /** 오른손에 쥔 총. 원점은 팔과 같은 어깨 관절. */
 const gunGeo = (): THREE.BufferGeometry =>
-  new GeoBuilder()
-    .b(0.1, -0.06, -0.34, 0.055, 0.1, 0.42, 0x2c2e33)
-    .b(0.1, -0.07, -0.02, 0.05, 0.11, 0.24, 0x33363b)
-    .b(0.1, -0.06, -0.66, 0.05, 0.07, 0.26, 0x5a4a36)
-    .b(0.1, -0.05, -0.88, 0.026, 0.026, 0.22, 0x1a1b1e)
-    .b(0.1, -0.19, -0.39, 0.04, 0.2, 0.08, 0x1f2023, -0.2)
-    .b(0.1, 0.03, -0.32, 0.045, 0.06, 0.12, 0x17181b)
+  new GeoBuilder(false, 0.45)
+    .b(0.1, -0.06, -0.34, 0.05, 0.095, 0.4, 0x26282d)
+    .b(0.1, -0.07, -0.02, 0.045, 0.1, 0.24, 0x2d3035)
+    .b(0.1, -0.06, -0.64, 0.052, 0.068, 0.24, 0x4d4334)
+    .tube(0.1, -0.05, -0.86, 0.013, 0.24, 0x141518, 8)
+    .tube(0.1, -0.05, -0.97, 0.018, 0.05, 0x1b1c20, 8)
+    .b(0.1, -0.19, -0.39, 0.036, 0.2, 0.075, 0x1b1c1f, -0.2)
+    .b(0.1, -0.16, -0.2, 0.034, 0.11, 0.05, 0x1b1c1f, 0.3)
+    .b(0.1, 0.02, -0.32, 0.04, 0.05, 0.12, 0x121316)
     .build();
 /** 총열 길이로 총기를 구분한다 */
 const GUN_LEN: Record<WeaponId, number> = { rifle: 1, dmr: 1.2, shotgun: 1.06, smg: 0.74 };
 
 /** 각 부위 원점은 관절 위치, 정면은 -z */
 function parts(p: Palette): Record<Part, THREE.BufferGeometry> {
-  const torso = new GeoBuilder()
-    .b(0, 0.02, 0, 0.36, 0.2, 0.24, p.cloth2)
-    .b(0, 0.12, 0, 0.4, 0.07, 0.28, 0x2b2622)
-    .b(0, 0.12, -0.145, 0.09, 0.08, 0.02, 0xb9a26a)
-    .b(0, 0.35, 0, 0.42, 0.44, 0.25, p.cloth)
-    .b(0, 0.37, 0, 0.45, 0.38, 0.31, p.vest)
-    .b(0, 0.54, 0, 0.3, 0.08, 0.32, p.vest)
-    .b(-0.13, 0.25, -0.18, 0.11, 0.15, 0.08, p.pouch).b(0, 0.25, -0.18, 0.11, 0.15, 0.08, p.pouch).b(0.13, 0.25, -0.18, 0.11, 0.15, 0.08, p.pouch)
-    .b(-0.11, 0.44, -0.17, 0.14, 0.07, 0.05, p.accent)
-    .b(0.13, 0.46, -0.17, 0.07, 0.12, 0.05, 0x23211f)
-    .b(0, 0.36, 0.24, 0.34, 0.4, 0.18, p.pouch)
-    .b(0, 0.3, 0.345, 0.26, 0.2, 0.05, p.vest)
-    .b(0, 0.6, 0.22, 0.36, 0.11, 0.13, 0xb39a6e)
-    .b(0.14, 0.68, 0.24, 0.02, 0.42, 0.02, 0x1d1d1f)
-    .b(-0.26, 0.5, 0, 0.13, 0.15, 0.19, p.accent).b(0.26, 0.5, 0, 0.13, 0.15, 0.19, p.accent)
-    .b(0, 0.6, 0, 0.13, 0.08, 0.13, p.skin)
+  const gear = (): GeoBuilder => new GeoBuilder(false, 0.5);
+  const torso = gear()
+    // 골반, 허리띠, 몸통
+    .ball(0, 0.04, 0, 0.19, p.cloth2, 10, 1, 0.72, 0.72)
+    .cyl({ x: 0, y: 0.13, z: 0, r0: 0.185, r1: 0.19, h: 0.06, c: 0x2b2622, seg: 10 }, 1, true)
+    .limb(0, 0.14, 0, 0, 0.5, 0, 0.165, 0.185, p.cloth, 10, 0)
+    // 방탄 조끼: 앞판·뒤판·어깨끈
+    .b(0, 0.37, -0.115, 0.33, 0.36, 0.11, p.vest)
+    .b(0, 0.37, 0.115, 0.33, 0.36, 0.11, p.vest)
+    .b(-0.12, 0.555, 0, 0.07, 0.035, 0.3, p.vest).b(0.12, 0.555, 0, 0.07, 0.035, 0.3, p.vest)
+    .b(-0.185, 0.3, 0, 0.03, 0.16, 0.2, p.pouch).b(0.185, 0.3, 0, 0.03, 0.16, 0.2, p.pouch)
+    // 탄입대 셋, 무전기와 안테나, 팀 표식
+    .b(-0.105, 0.25, -0.19, 0.085, 0.15, 0.06, p.pouch).b(0, 0.25, -0.19, 0.085, 0.15, 0.06, p.pouch).b(0.105, 0.25, -0.19, 0.085, 0.15, 0.06, p.pouch)
+    .b(-0.105, 0.33, -0.2, 0.09, 0.03, 0.065, BLACK).b(0, 0.33, -0.2, 0.09, 0.03, 0.065, BLACK).b(0.105, 0.33, -0.2, 0.09, 0.03, 0.065, BLACK)
+    .b(-0.09, 0.47, -0.175, 0.12, 0.055, 0.02, p.accent)
+    .b(0.115, 0.47, -0.185, 0.06, 0.11, 0.045, BLACK)
+    .b(0.14, 0.66, -0.17, 0.012, 0.3, 0.012, BLACK)
+    // 배낭과 말아 올린 깔개
+    .b(0, 0.34, 0.24, 0.3, 0.36, 0.15, p.pouch)
+    .b(0, 0.25, 0.33, 0.22, 0.16, 0.05, p.vest)
+    .cyl({ x: 0, y: 0.56, z: 0.24, r0: 0.065, r1: 0.065, h: 0.32, c: 0x8d7c5c, seg: 8, rz: Math.PI / 2 }, 1, true)
+    // 어깨와 목
+    .ball(-0.215, 0.5, 0, 0.095, p.cloth, 6).ball(0.215, 0.5, 0, 0.095, p.cloth, 6)
+    .b(-0.25, 0.5, 0, 0.05, 0.09, 0.12, p.accent).b(0.25, 0.5, 0, 0.05, 0.09, 0.12, p.accent)
+    .limb(0, 0.52, 0, 0, 0.64, 0, 0.062, 0.055, p.skin, 6, 0)
     .build();
-  const head = new GeoBuilder()
-    .b(0, 0.11, 0, 0.2, 0.22, 0.21, p.skin)
-    .b(0, 0.05, -0.02, 0.215, 0.1, 0.2, p.cloth2)
-    .b(0, 0.13, -0.105, 0.18, 0.06, 0.04, 0x16181d)
-    .b(0, 0.135, -0.126, 0.14, 0.035, 0.012, p.accent)
-    .b(0, 0.24, 0.01, 0.28, 0.13, 0.3, p.helmet)
-    .b(0, 0.32, 0.01, 0.21, 0.05, 0.23, p.helmet)
-    .b(0, 0.185, -0.155, 0.25, 0.03, 0.07, p.helmet)
-    .b(-0.14, 0.13, 0.03, 0.04, 0.14, 0.15, 0x23242a).b(0.14, 0.13, 0.03, 0.04, 0.14, 0.15, 0x23242a)
-    .b(0, 0.23, 0.01, 0.29, 0.035, 0.31, p.accent)
+  const dome = new THREE.SphereGeometry(0.142, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const at = (x: number, y: number, z: number, sx = 1, sy = 1, sz = 1): THREE.Matrix4 => new THREE.Matrix4().makeScale(sx, sy, sz).setPosition(x, y, z);
+  const head = gear()
+    .ball(0, 0.125, 0, 0.105, p.skin, 10, 0.95, 1.12, 1)
+    // 목 토시, 헬멧과 챙, 팀 띠
+    .ball(0, 0.07, 0.005, 0.108, p.cloth2, 10, 1, 0.75, 1)
+    .geo(dome, at(0, 0.15, 0.012, 1, 0.98, 1.13), p.helmet, 1, true)
+    .cyl({ x: 0, y: 0.158, z: 0.012, r0: 0.146, r1: 0.146, h: 0.026, c: p.accent, seg: 12 }, 1, true)
+    .b(0, 0.168, -0.155, 0.17, 0.02, 0.06, p.helmet, 0.25)
+    // 고글, 귀마개, 야간 장비 받침
+    .b(0, 0.135, -0.098, 0.165, 0.055, 0.04, 0x15171c)
+    .b(0, 0.137, -0.121, 0.13, 0.034, 0.008, 0x3c4a5a)
+    .b(-0.125, 0.12, 0.02, 0.04, 0.1, 0.085, BLACK).b(0.125, 0.12, 0.02, 0.04, 0.1, 0.085, BLACK)
+    .b(0, 0.255, -0.13, 0.05, 0.04, 0.03, BLACK)
     .build();
-  // 두 팔을 한 덩어리로 (조준 피치에 맞춰 회전)
-  const arms = new GeoBuilder()
-    .b(0.25, -0.1, -0.03, 0.12, 0.28, 0.13, p.cloth, 0.35)
-    .b(0.2, -0.21, -0.17, 0.1, 0.1, 0.26, p.cloth2, 0.1, 0.35)
-    .b(0.13, -0.17, -0.3, 0.09, 0.1, 0.1, 0x25221f)
-    .b(-0.23, -0.06, -0.13, 0.12, 0.12, 0.3, p.cloth, -0.25, -0.25)
-    .b(-0.1, -0.12, -0.36, 0.1, 0.1, 0.32, p.cloth2, 0.05, -0.75)
-    .b(0.04, -0.13, -0.55, 0.09, 0.09, 0.11, 0x25221f)
+  // 두 팔을 한 덩어리로 (조준 피치에 맞춰 회전). 오른손은 손잡이, 왼손은 총열 덮개를 쥔다.
+  const arms = gear()
+    .limb(0.25, 0.02, 0, 0.25, -0.23, -0.08, 0.068, 0.058, p.cloth, 6, 2)
+    .limb(0.25, -0.23, -0.08, 0.13, -0.17, -0.29, 0.056, 0.046, p.cloth2, 6, 0)
+    .ball(0.115, -0.165, -0.31, 0.052, 0x25221f, 6)
+    .limb(-0.25, 0.02, 0, -0.21, -0.13, -0.26, 0.068, 0.058, p.cloth, 6, 2)
+    .limb(-0.21, -0.13, -0.26, 0.03, -0.13, -0.54, 0.056, 0.046, p.cloth2, 6, 0)
+    .ball(0.05, -0.13, -0.56, 0.052, 0x25221f, 6)
+    // 완장
+    .limb(0.25, -0.05, -0.02, 0.25, -0.12, -0.045, 0.072, 0.07, p.accent, 6, 0)
+    .limb(-0.243, -0.03, -0.06, -0.232, -0.07, -0.13, 0.072, 0.07, p.accent, 6, 0)
     .build();
-  const thigh = new GeoBuilder()
-    .b(0, -0.2, 0, 0.17, 0.44, 0.19, p.cloth)
-    .b(0.09, -0.18, 0, 0.04, 0.16, 0.13, p.pouch)
+  const thigh = gear()
+    .limb(0, 0, 0, 0, -0.42, 0, 0.098, 0.078, p.cloth, 6, 1)
+    .b(0.092, -0.17, 0, 0.045, 0.17, 0.12, p.pouch)
     .build();
-  const shin = new GeoBuilder()
-    .b(0, -0.18, 0.01, 0.145, 0.38, 0.16, p.cloth2)
-    .b(0, 0.0, -0.09, 0.14, 0.14, 0.05, p.vest)
-    .b(0, -0.38, -0.03, 0.155, 0.12, 0.28, 0x2a241f)
+  const shin = gear()
+    .limb(0, 0, 0, 0, -0.35, 0.012, 0.074, 0.056, p.cloth2, 6, 1)
+    // 무릎 보호대, 군화
+    .ball(0, 0, -0.045, 0.075, p.vest, 6, 0.95, 1.05, 0.75)
+    .limb(0, -0.3, 0.012, 0, -0.39, 0.012, 0.064, 0.064, 0x2a241f, 6, 0)
+    .b(0, -0.395, -0.035, 0.115, 0.09, 0.27, 0x2a241f)
+    .b(0, -0.43, -0.035, 0.12, 0.025, 0.28, 0x151312)
     .build();
   return { torso, head, arms, thigh, shin };
 }
@@ -129,8 +152,16 @@ export class SoldierView {
     const skin = mat.clone();
     skin.onBeforeCompile = (s) => {
       s.vertexShader = s.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 aFoe; attribute float aTeam;')
-        .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix(color, aFoe, aTeam) * instanceColor;');
+        .replace('#include <common>', '#include <common>\nattribute vec3 aFoe; attribute float aTeam; varying vec3 vCamo;')
+        .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix(color, aFoe, aTeam) * instanceColor; vCamo = position;');
+      // 몸에 붙어 움직이는 얼룩 위장. 장구와 살갗에는 때처럼 옅게 앉는다.
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', /* glsl */ `#include <common>
+          varying vec3 vCamo;
+          ${NOISE_GLSL}`)
+        .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+          float cBlot = sNoise(vCamo.xy * 15.0 + vCamo.z * 9.0) * 0.65 + sNoise(vCamo.zy * 37.0 + vCamo.x * 21.0) * 0.35;
+          diffuseColor.rgb *= 0.86 + smoothstep(0.4, 0.56, cBlot) * 0.24;`);
     };
     const [own, foe] = [parts(PAL.ally), parts(PAL.enemy)];
     this.meshes = Object.fromEntries((Object.keys(own) as Part[]).map((key) => {

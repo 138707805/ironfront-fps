@@ -24,7 +24,7 @@ export function groundTexture(): THREE.CanvasTexture {
   const H = HALF_Z * 2 * S;
   const rng = mulberry32(7);
   return canvasTexture(W, H, (c) => {
-    // 1) 저해상도 픽셀 지형을 확대 없이 확장해 로우폴리풍 얼룩을 만든다
+    // 1) 저해상도 지형을 부드럽게 확대해 큰 얼룩을 만든다. 잔결은 표면 셰이더가 입힌다.
     const lw = W / 4;
     const lh = H / 4;
     const small = document.createElement('canvas');
@@ -32,10 +32,10 @@ export function groundTexture(): THREE.CanvasTexture {
     small.height = lh;
     const sc = small.getContext('2d')!;
     const img = sc.createImageData(lw, lh);
-    const sandA = [196, 160, 112];
-    const sandB = [170, 130, 88];
-    const grassA = [126, 138, 66];
-    const grassB = [92, 114, 56];
+    const sandA = [168, 142, 104];
+    const sandB = [138, 112, 80];
+    const grassA = [104, 116, 62];
+    const grassB = [74, 94, 50];
     for (let j = 0; j < lh; j++) {
       for (let i = 0; i < lw; i++) {
         const x = i / (S / 4) - HALF_X;
@@ -53,7 +53,6 @@ export function groundTexture(): THREE.CanvasTexture {
       }
     }
     sc.putImageData(img, 0, 0);
-    c.imageSmoothingEnabled = false;
     c.drawImage(small, 0, 0, W, H);
 
     // 이후 좌표계는 미터
@@ -84,7 +83,7 @@ export function groundTexture(): THREE.CanvasTexture {
       c.fillRect(r.x0 - 1.1, r.z0 - 1.1, w + 2.2, h + 2.2);
     }
     for (const r of ROADS) {
-      c.fillStyle = '#726d68';
+      c.fillStyle = '#56544f';
       c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
     }
     for (const r of ROADS) {

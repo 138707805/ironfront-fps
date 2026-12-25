@@ -17,11 +17,17 @@ const NAMES = Object.keys(COLORS) as (keyof Air)[];
  * 모든 재질이 이 배열 하나를 함께 본다. three는 재질마다 유니폼을 복제하지만 형식화 배열은 참조로 넘기므로,
  * 여기만 고치면 셰이더를 다시 만들지 않고 하늘·안개·물·먼지가 한꺼번에 바뀐다.
  */
-export const AIR = { value: new Float32Array((NAMES.length + 3) * 3) };
+export const AIR = { value: new Float32Array((NAMES.length + 5) * 3) };
+const cloud = new THREE.Color();
 
 export function setAir(e: Environment): void {
   SUN.set(0.62, e.sunY, -0.7).normalize();
-  AIR.value.set([...SUN.toArray(), e.fog, e.lowFog, e.stars, e.disc, e.crater, e.cirrus, ...NAMES.flatMap((k) => e.air[k])]);
+  // 구름 색도 다른 하늘색처럼 화면(sRGB) 값 그대로 쓴다. 비가 오면 하늘을 거의 다 덮는다.
+  cloud.setHex(e.cloud.color, THREE.LinearSRGBColorSpace);
+  AIR.value.set([
+    ...SUN.toArray(), e.fog, e.lowFog, e.stars, e.disc, e.crater, e.cirrus,
+    ...cloud.toArray(), e.rain ? 0.8 : 0.5, e.cloud.opacity, 0, ...NAMES.flatMap((k) => e.air[k]),
+  ]);
 }
 setAir(ENVIRONMENTS[DEFAULT_ENV]);
 
@@ -30,11 +36,13 @@ setAir(ENVIRONMENTS[DEFAULT_ENV]);
  * 안개는 three가 톤매핑·sRGB 변환 뒤에 섞으므로 여기 색은 모두 화면(sRGB) 기준이다.
  */
 export const HAZE_GLSL = /* glsl */ `
-uniform vec3 uAir[${NAMES.length + 3}];
+uniform vec3 uAir[${NAMES.length + 5}];
 #define SUN uAir[0]
 #define AIR_FOG uAir[1]
 #define AIR_SKY uAir[2]
-${NAMES.map((k, i) => `#define AIR_${COLORS[k]} uAir[${i + 3}]`).join('\n')}
+#define AIR_CLOUD uAir[3]
+#define AIR_COVER uAir[4]
+${NAMES.map((k, i) => `#define AIR_${COLORS[k]} uAir[${i + 5}]`).join('\n')}
 vec3 hazeColor(vec3 dir) {
   float s = clamp(dot(normalize(vec3(dir.x, max(dir.y, 0.0), dir.z)), SUN) * 0.5 + 0.5, 0.0, 1.0);
   vec3 c = mix(AIR_HAZE_W, AIR_HAZE, smoothstep(0.15, 0.8, s));
@@ -131,6 +139,18 @@ export function makeSky(time: { value: number }): THREE.Mesh {
         c += AIR_HALO * vec3(1.0, 0.72, 0.36) * pow(s, 60.0) * 0.26;
         c += AIR_HALO * vec3(1.0, 0.86, 0.60) * pow(s, 500.0) * 0.28;
         c = mix(c, vec3(1.0, 1.0, 0.94) * (1.0 - AIR_SKY.y * smoothstep(0.35, 0.75, noise(d.xy * 48.0))), smoothstep(0.9987, 0.9990, s) * AIR_SKY.x);
+        // 뭉게구름: 하늘 평면에 투영한 여러 겹 노이즈. 태양 쪽으로 한 걸음 옮긴 밀도와 견주어 볕 드는 면을 밝힌다.
+        vec2 q = d.xz / (h + 0.11) * 0.5 + vec2(uTime * 0.006, uTime * 0.002);
+        float puff = noise(q) * 0.5 + noise(q * 2.03 + 3.1) * 0.25 + noise(q * 4.1 + 7.7) * 0.125 + noise(q * 8.3 + 1.3) * 0.0625;
+        vec2 q2 = q + normalize(SUN.xz) * 0.22;
+        float toSun = noise(q2) * 0.5 + noise(q2 * 2.03 + 3.1) * 0.25 + noise(q2 * 4.1 + 7.7) * 0.125;
+        float thin = 1.0 - AIR_COVER.x;
+        float dens = smoothstep(thin * 0.9375, thin * 0.9375 + 0.2, puff);
+        float lit = clamp(0.55 + (puff - toSun - 0.03) * 3.2, 0.0, 1.0);
+        vec3 puffC = AIR_CLOUD * mix(0.5, 1.02, lit) * mix(vec3(0.86, 0.9, 1.0), vec3(1.0), lit);
+        puffC += AIR_HALO * vec3(1.0, 0.62, 0.34) * pow(s, 5.0) * 0.5 * (1.0 - dens * 0.6);
+        float rise = smoothstep(0.015, 0.2, h);
+        c = mix(c, mix(hazeColor(d), puffC, rise), dens * AIR_COVER.y * smoothstep(0.0, 0.05, h));
         // 겹겹의 먼 능선 실루엣: 뒤로 갈수록 하늘색에 녹는다
         float az = atan(d.z, d.x) / 6.28318 + 0.5;
         for (int k = 0; k < 3; k++) {
