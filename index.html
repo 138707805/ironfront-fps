@@ -25,8 +25,12 @@
           <g fill="#0b0d14" opacity=".55" fill-rule="evenodd" transform="translate(3 4)"><path transform="translate(0 0)" d="M0 0H20V80H0Z"/><path transform="translate(27 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(90 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(153 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(224 0)" d="M0 0H48V18H20V32H42V49H20V80H0Z"/><path transform="translate(279 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(342 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(405 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(470 0)" d="M0 0H52V18H36V80H16V18H0Z"/></g>
           <g fill="url(#lg)" fill-rule="evenodd" mask="url(#cut)"><path transform="translate(0 0)" d="M0 0H20V80H0Z"/><path transform="translate(27 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(90 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(153 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(224 0)" d="M0 0H48V18H20V32H42V49H20V80H0Z"/><path transform="translate(279 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(342 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(405 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(470 0)" d="M0 0H52V18H36V80H16V18H0Z"/></g>
         </svg>
-        <p class="tagline" data-testid="title-subtitle">세 개의 거점, 하나의 전선.</p>
+        <p class="tagline" id="tagline" data-testid="title-subtitle"></p>
         <button id="play" class="play" data-testid="title-play" type="button"><span>PLAY</span><small>바로 전장 투입</small></button>
+        <div class="title-more">
+          <button id="briefing-open" class="btn" data-testid="title-briefing" type="button">작전 브리핑</button>
+          <button class="btn js-codex" data-testid="title-codex" type="button" aria-haspopup="dialog">작전 기록</button>
+        </div>
         <p class="brief">분대원 6명과 함께 A·B·C 거점을 점령해 적 티켓 200장을 먼저 0으로 만드세요.</p>
       </div>
       <section class="controls" data-testid="title-controls" aria-label="조작 안내">
@@ -39,6 +43,20 @@
         <span data-testid="title-version" id="version"></span>
       </footer>
     </main>
+
+    <section id="briefing" data-testid="briefing" aria-label="작전 브리핑">
+      <div id="brief-points" aria-hidden="true"></div>
+      <div class="brief-line">
+        <small data-testid="briefing-title"></small>
+        <p class="line"><b class="badge" data-team="ally"></b><span data-testid="briefing-subtitle" aria-hidden="true"></span></p>
+        <p class="sr" aria-live="polite"></p>
+        <div class="brief-foot">
+          <div class="cuts" data-testid="briefing-cuts" aria-hidden="true"></div>
+          <button id="briefing-skip" class="btn" data-testid="briefing-skip" type="button">건너뛰기 <kbd>Esc</kbd></button>
+          <button id="briefing-play" class="btn main" data-testid="briefing-play" type="button">PLAY <kbd>Enter</kbd></button>
+        </div>
+      </div>
+    </section>
 
     <div id="hud" data-testid="hud">
       <header class="top" data-testid="hud-top">
@@ -73,6 +91,7 @@
       <div id="markers" aria-hidden="true"></div>
       <div id="callouts" aria-hidden="true"></div>
       <div id="banner" data-testid="banner" role="status"></div>
+      <div id="radio" data-testid="radio-toast" role="status"><b class="badge" data-testid="radio-callsign"></b><span data-testid="radio-text"></span></div>
       <div id="capture" data-testid="capture-status"><span></span><div class="bar"><i></i></div></div>
       <div id="crosshair" data-testid="crosshair" aria-hidden="true"><i></i><i></i><i></i><i></i><u></u></div>
       <div id="hitmarker" data-testid="hitmarker" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -122,6 +141,7 @@
       <h2>일시정지</h2>
       <div class="row">
         <button id="resume" class="btn main" data-testid="pause-resume" type="button">계속하기</button>
+        <button class="btn js-codex" data-testid="pause-codex" type="button" aria-haspopup="dialog">작전 기록</button>
         <button id="quit" class="btn" data-testid="pause-quit" type="button">타이틀로 나가기</button>
       </div>
       <button class="toggle js-assist" data-testid="pause-aim-assist" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg><span>조준 보조</span><i></i></button>
@@ -129,12 +149,29 @@
       <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 스틱을 끝까지 밀면 달리고, 조준 보조가 적 쪽으로 살짝 끌어 줍니다.</p>
     </div>
 
-    <div id="end" class="screen modal" data-testid="end" role="dialog" aria-label="매치 결과">
+    <div id="end" class="screen modal" data-testid="end" role="dialog" aria-label="작전 엔딩 리포트">
+      <p class="kicker">작전 엔딩 리포트</p>
       <h2 id="end-title" data-testid="end-title"></h2>
-      <p id="end-sub"></p>
-      <dl id="end-stats" data-testid="end-stats"></dl>
-      <div class="row"><button id="again" class="btn main" data-testid="end-restart" type="button">다시 시작</button></div>
+      <h3 id="end-ending" data-testid="end-ending"></h3>
+      <p id="end-epilogue" class="line" data-testid="end-epilogue"></p>
+      <section class="record" data-testid="end-record" aria-label="전투 기록">
+        <h4>전투 기록</h4>
+        <dl id="end-stats" data-testid="end-stats"></dl>
+      </section>
+      <div class="row">
+        <button id="again" class="btn main" data-testid="end-restart" type="button">다시 시작</button>
+        <button id="end-quit" class="btn" data-testid="end-quit" type="button">타이틀</button>
+      </div>
     </div>
+
+    <dialog id="codex" data-testid="codex" role="dialog" aria-modal="true" aria-labelledby="codex-title">
+      <header>
+        <h2 id="codex-title">작전 기록</h2>
+        <button id="codex-close" class="icon-btn" data-testid="codex-close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6Z"/></svg></button>
+        <div class="tabs" role="tablist" aria-label="작전 기록"></div>
+      </header>
+      <div class="pages" data-testid="codex-scroll" tabindex="-1"></div>
+    </dialog>
     <noscript>이 게임은 자바스크립트와 WebGL이 필요합니다.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

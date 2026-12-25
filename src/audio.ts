@@ -378,6 +378,22 @@ export class Sound {
     this.chord([392, 349.23, 311.13, 261.63, 196], 0.22, 1.1, 'triangle', 0.32);
     this.chord([98, 116.54, 146.83], 0.02, 2.4, 'sawtooth', 0.1);
   }
+  /** 무전이 열리는 소리: 잡음 문이 열리는 딸깍 + 두 음 비프. 적 감청은 낮다. */
+  radio(foe = false): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.2, -0.25, 0.05);
+    const f = foe ? 560 : 1040;
+    this.hiss(o, t, 0.06, 'bandpass', [[0, 2600], [0.06, 1600]], 1, 2.4);
+    this.tone(o, t + 0.05, 0.05, 'square', [[0, f], [0.05, f]], 0.32);
+    this.tone(o, t + 0.11, 0.07, 'square', [[0, f * 1.33], [0.07, f * 1.33]], 0.32);
+    this.hiss(o, t + 0.17, 0.12, 'bandpass', [[0, 1900], [0.12, 1500]], 0.4, 1.6);
+  }
+  /** 자막 타자음 */
+  key(): void {
+    const t = this.now(0);
+    if (t >= 0) this.tone(this.out(0.05, 0, 0), t, 0.02, 'square', [[0, 1900], [0.02, 1500]], 0.6);
+  }
   ui(): void {
     const t = this.now();
     if (t < 0) return;

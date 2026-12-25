@@ -1,5 +1,6 @@
 import { version } from '../package.json';
 import { Game } from './game';
+import { TAGLINE } from './story';
 
 declare global {
   interface Window {
@@ -8,6 +9,7 @@ declare global {
 }
 
 document.getElementById('version')!.textContent = `v${version}`;
+document.getElementById('tagline')!.textContent = TAGLINE;
 try {
   const game = new Game(document.getElementById('view') as HTMLCanvasElement);
   window.__IRONFRONT__ = { getState: () => game.getState(), startMatch: () => game.startMatch(), debug: game.debug };

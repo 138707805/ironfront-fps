@@ -78,7 +78,7 @@ export interface Layout {
 
 export const POINT_DEFS = [
   { id: 'A', name: '컨테이너 야적장', x: -36, y: 0, z: -36, r: 9 },
-  { id: 'B', name: '중앙 광장', x: 0, y: 0.7, z: 0, r: 10 },
+  { id: 'B', name: '시계탑 광장', x: 0, y: 0.7, z: 0, r: 10 },
   { id: 'C', name: '철교', x: 36, y: 4, z: 36, r: 9 },
 ] as const;
 export const BASES = { ally: { x: -70, y: 0, z: 0 }, enemy: { x: 70, y: 0, z: 0 } } as const;
