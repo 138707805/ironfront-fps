@@ -1,5 +1,6 @@
 import { clamp, wrapAngle } from './core/math';
-import { idleInput, type PlayerInput } from './core/sim';
+import { idleInput, SPAWN_IDS, type PlayerInput, type SpawnId } from './core/sim';
+import { cycleSlot, slotOfKey } from './core/weapons';
 
 const MOUSE_SENS = 0.0021;
 const TOUCH_SENS = 0.0062;
@@ -13,6 +14,11 @@ export interface InputHooks {
   pause(): void;
   mute(): void;
   weapon(): number;
+  /** 쓰러져 배치 화면이 열려 있는지 */
+  dead(): boolean;
+  spawn(id: SpawnId): void;
+  /** 조준 보조에 따른 터치 시점 감도 배율 */
+  assist(): number;
 }
 
 /** 키보드·마우스·터치를 하나의 PlayerInput으로 합친다. */
@@ -56,6 +62,12 @@ export class Input {
     document.getElementById('t-ads')!.setAttribute('aria-pressed', 'false');
   }
 
+  /** 배치 화면에서 커서를 쓰도록 잠금을 푼다. 일시정지로 이어지지 않게 먼저 표시를 지운다. */
+  unlock(): void {
+    this.wasLocked = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
   lock(): void {
     if (this.touch || document.pointerLockElement === this.canvas) return;
     // 거부돼도(보안 정책, ESC 직후 재요청 제한) 잠금 없이 계속 플레이할 수 있다
@@ -87,7 +99,11 @@ export class Input {
         else if (e.code === 'KeyC' || e.code === 'ControlLeft') s.slide = true;
         else if (e.code === 'KeyR') s.reload = true;
         else if (e.code === 'KeyG') s.grenade = true;
-        else if (/^Digit[123]$/.test(e.code)) s.weapon = Number(e.code[5]) - 1;
+        else if (slotOfKey(e.code) >= 0) {
+          // 숫자키는 살아 있으면 무기, 쓰러졌으면 배치 지점
+          if (this.hooks.dead()) this.hooks.spawn(SPAWN_IDS[slotOfKey(e.code)]!);
+          else s.weapon = slotOfKey(e.code);
+        }
       }
       // 스크롤, Ctrl+S 같은 브라우저 단축키가 전투를 방해하지 않게 한다
       if (e.ctrlKey || ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote'].includes(e.code)) e.preventDefault();
@@ -113,6 +129,7 @@ export class Input {
     const s = this.state;
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.touch || !this.hooks.playing()) return;
+      if (this.hooks.dead()) return;
       this.lock();
       if (e.button === 0) s.fire = true;
       if (e.button === 2) s.ads = true;
@@ -131,7 +148,7 @@ export class Input {
     });
     addEventListener('contextmenu', (e) => e.preventDefault());
     this.canvas.addEventListener('wheel', (e) => {
-      if (this.hooks.playing()) s.weapon = (this.hooks.weapon() + (e.deltaY > 0 ? 1 : 2)) % 3;
+      if (this.hooks.playing()) s.weapon = cycleSlot(this.hooks.weapon(), e.deltaY > 0 ? 1 : -1);
     }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
@@ -172,7 +189,7 @@ export class Input {
       el.addEventListener('pointercancel', end);
     };
     const look = (_: PointerEvent, dx: number, dy: number): void => {
-      const k = TOUCH_SENS * this.hooks.zoom();
+      const k = TOUCH_SENS * this.hooks.zoom() * this.hooks.assist();
       this.turn(dx * k, dy * k);
     };
     drag(document.getElementById('look')!, () => {}, look, () => {});
@@ -219,6 +236,6 @@ export class Input {
     button('t-slide', () => (s.slide = true));
     button('t-reload', () => (s.reload = true));
     button('t-grenade', () => (s.grenade = true));
-    button('t-swap', () => (s.weapon = (this.hooks.weapon() + 1) % 3));
+    button('t-swap', () => (s.weapon = cycleSlot(this.hooks.weapon(), 1)));
   }
 }

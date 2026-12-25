@@ -3,7 +3,9 @@ import {
   drainTickets, inZone, loseTickets, makePoint, makeTickets, stepPoint, winnerOf,
   type CaptureEvent, type Point, type Tickets,
 } from './conquest';
-import { blastAt, GRENADE, stepGrenade, type Grenade } from './explosion';
+import { centerOf, CHAIN_DELAY, gapTo, makeCovers, restsOn, type Cover } from './covers';
+import { BARREL_BLAST, blastAt, blastDamage, GRENADE, predictBlast, stepGrenade, type Blast, type Grenade } from './explosion';
+import { bearing, KillStreak } from './feedback';
 import { raySoldier } from './hit';
 import { BASES, HALF_X, HALF_Z, POINT_DEFS, type Layout } from './layout';
 import { clamp, dirFromAngles, mulberry32, other, yawTo, type Rng, type Team, type Vec3 } from './math';
@@ -21,13 +23,32 @@ const MAX_HP = 100;
 const REGEN_DELAY = 4.5;
 const REGEN_RATE = 22;
 /** 봇 탄환 피해 보정: 플레이어가 순삭되지 않으면서 봇끼리는 교전이 늘어지지 않게 */
-const BOT_VS_PLAYER = 0.42;
+export const BOT_VS_PLAYER = 0.42;
 const BOT_VS_BOT = 0.6;
+/** 봇의 빗나간 탄에 엄폐물이 금세 사라지지 않게 */
+const BOT_VS_COVER = 0.3;
 const SPAWN_SHIELD = 1.5;
+/** 피격 경직 시간과 재발동 간격 (연사에 영영 굳지 않게) */
+const STAGGER = 0.24;
+const STAGGER_GAP = 0.9;
+/** 이 거리 안에 떨어질 적 수류탄을 경고한다 */
+const WARN_RANGE = 11;
 
 const ALLY_NAMES = ['매', '여우', '곰', '늑대', '수달', '까치', '두루미'];
 const ENEMY_NAMES = ['코브라', '전갈', '까마귀', '자칼', '살모사', '하이에나', '독수리', '들개', '바라쿠다'];
-const BOT_GUNS: readonly WeaponId[] = ['rifle', 'rifle', 'shotgun', 'rifle', 'dmr', 'rifle', 'rifle', 'shotgun'];
+const BOT_GUNS: readonly WeaponId[] = ['rifle', 'rifle', 'shotgun', 'smg', 'dmr', 'rifle', 'smg', 'shotgun'];
+
+export type SpawnId = 'hq' | 'a' | 'b' | 'c';
+export const SPAWN_IDS: readonly SpawnId[] = ['hq', 'a', 'b', 'c'];
+export interface SpawnOption {
+  id: SpawnId;
+  owned: boolean;
+  selectable: boolean;
+  selected: boolean;
+  /** 잠긴 이유 (선택 가능하면 빈 문자열) */
+  reason: string;
+}
+export type Cause = WeaponId | 'grenade' | 'barrel';
 
 export interface Soldier extends Body {
   id: number;
@@ -78,22 +99,47 @@ export interface Impact extends Vec3 {
 }
 export type GameEvent =
   | { t: 'shot'; who: Soldier; weapon: WeaponId; impacts: Impact[] }
-  | { t: 'hit'; by: Soldier; victim: Soldier; damage: number; head: boolean; lethal: boolean }
-  | { t: 'kill'; by: Soldier; victim: Soldier; head: boolean; cause: WeaponId | 'grenade' }
+  | { t: 'hit'; by: Soldier; victim: Soldier; damage: number; head: boolean; lethal: boolean; from: Vec3 }
+  | { t: 'kill'; by: Soldier; victim: Soldier; head: boolean; cause: Cause }
+  | { t: 'streak'; count: number }
+  | { t: 'cover'; cover: Cover; at: Vec3; broke: boolean }
+  | { t: 'shout' | 'lob'; who: Soldier }
   | { t: 'point'; point: Point; ev: CaptureEvent }
-  | { t: 'explosion'; x: number; y: number; z: number }
+  | { t: 'explosion'; x: number; y: number; z: number; big: boolean }
   | { t: 'spawn'; who: Soldier }
   | { t: 'land'; speed: number }
   | { t: 'end'; winner: Team }
   | { t: 'dry' | 'reload' | 'reloaded' | 'switch' | 'throw' | 'jump' | 'slide' | 'bounce' };
 
+export interface LiveGrenade extends Grenade {
+  by: Soldier;
+  /** 예상 폭발 지점 */
+  land?: Vec3;
+}
+export interface Incoming {
+  /** 시선 기준 방향(도, 오른쪽 +)과 플레이어까지의 거리 */
+  angleDeg: number;
+  dist: number;
+  ttl: number;
+  land: Vec3;
+}
+
 export class Sim {
-  readonly solids: readonly Solid[];
+  /** 매치마다 복사한 입체 목록: 엄폐물이 부서지면 빠진다. 원본 맵은 건드리지 않는다. */
+  readonly solids: Solid[];
+  readonly covers: Cover[];
   readonly points: Point[];
   readonly tickets: Tickets = makeTickets();
   readonly soldiers: Soldier[] = [];
   readonly player: Soldier;
-  readonly grenades: (Grenade & { by: Soldier })[] = [];
+  readonly grenades: LiveGrenade[] = [];
+  readonly streak = new KillStreak();
+  /** 봇 AI 정지 (자동 검증용) */
+  frozen = false;
+  /** 팀별 다음 수류탄까지 남은 시간: 한꺼번에 쏟아지지 않게 */
+  readonly nadeGap: Record<Team, number> = { ally: 5, enemy: 5 };
+  /** 배치 선택. null이면 전선에서 가장 가까운 아군 거점으로 자동 배치한다. */
+  spawnPick: SpawnId | null = null;
   events: GameEvent[] = [];
   winner: Team | null = null;
   time = 0;
@@ -102,10 +148,16 @@ export class Sim {
   pathBudget = 0;
   readonly rng: Rng;
   private supplyT = 0;
+  /** 엄폐물이 아닌 지형: 폭발로부터 엄폐물을 가려 주는 것들 */
+  private readonly terrain: readonly Solid[];
+  private readonly coverOf: ReadonlyMap<Solid, Cover>;
 
   /** demo: 타이틀 배경용. 플레이어 없이 봇만 싸우고 티켓은 줄지 않는다. */
   constructor(layout: Layout, readonly nav: Nav, seed: number, readonly demo = false) {
-    this.solids = layout.solids;
+    this.solids = layout.solids.slice();
+    this.covers = makeCovers(layout.covers);
+    this.coverOf = new Map(this.covers.map((c) => [c.def.solid, c]));
+    this.terrain = this.solids.filter((s) => !this.coverOf.has(s));
     this.rng = mulberry32(seed);
     this.points = POINT_DEFS.map((p) => makePoint(p.id, p.x, p.y, p.z, p.r));
     this.player = this.add('나', 'ally', null, new Loadout());
@@ -131,6 +183,27 @@ export class Sim {
     return s;
   }
 
+  /** 플레이어가 쓰러진 뒤 배치 화면을 연다. 고르지 않으면 본부에서 부활한다. */
+  openSpawnSelect(): void {
+    if (!this.player.alive) this.spawnPick = 'hq';
+  }
+  spawnOptions(): SpawnOption[] {
+    return SPAWN_IDS.map((id, i) => {
+      const owner = i ? this.points[i - 1]!.owner : 'ally';
+      const owned = owner === 'ally';
+      return {
+        id, owned, selectable: owned, selected: this.spawnPick === id,
+        reason: owned ? '' : owner === 'enemy' ? '적 점령 중' : '중립 거점',
+      };
+    });
+  }
+  /** 아군이 점령한 거점과 본부만 고를 수 있다. */
+  pickSpawn(id: SpawnId): boolean {
+    if (this.player.alive || !this.spawnOptions().find((o) => o.id === id)?.selectable) return false;
+    this.spawnPick = id;
+    return true;
+  }
+
   /** 플레이어는 전선에 가장 가까운 안전한 아군 거점, 봇은 기지/거점 중 무작위 */
   private spawnAnchor(s: Soldier): Vec3 {
     const owned = this.points.filter((p) => p.owner === s.team && !p.contested && !p.capturing);
@@ -141,7 +214,9 @@ export class Sim {
   }
 
   spawn(s: Soldier, atBase = false): void {
-    const a = atBase ? BASES[s.team] : this.spawnAnchor(s);
+    const pick = s.brain ? null : this.spawnPick;
+    if (pick) this.spawnPick = null;
+    const a = atBase || pick === 'hq' ? BASES[s.team] : pick ? this.points[SPAWN_IDS.indexOf(pick) - 1]! : this.spawnAnchor(s);
     const base = a === BASES[s.team];
     let n = 0;
     // 적 시야에 바로 노출되는 자리는 피한다
@@ -195,10 +270,14 @@ export class Sim {
     for (const s of this.soldiers) {
       s.loadout.update(s.brain ? dt : 0);
       if (!s.brain) continue;
-      if (s.alive) updateBot(this, s, dt);
-      else if ((s.respawnT -= dt) <= 0) this.spawn(s);
+      if (s.alive) {
+        if (!this.frozen) updateBot(this, s, dt);
+      } else if ((s.respawnT -= dt) <= 0) this.spawn(s);
     }
+    this.nadeGap.ally -= dt;
+    this.nadeGap.enemy -= dt;
     this.stepGrenades(dt);
+    for (const c of this.covers) if (c.fuse > 0 && (c.fuse -= dt) <= 0) this.breakCover(c, c.by!);
     for (const p of this.points) {
       const count = (t: Team): number => this.soldiers.filter((s) => s.alive && s.team === t && inZone(p, s)).length;
       const ev = stepPoint(p, count('ally'), count('enemy'), dt);
@@ -215,6 +294,8 @@ export class Sim {
   private stepPlayer(dt: number, i: PlayerInput): void {
     const p = this.player;
     if (!p.alive) {
+      // 기다리는 사이 거점을 빼앗기면 본부로 되돌린다
+      if (this.spawnPick && !this.pickSpawn(this.spawnPick)) this.spawnPick = 'hq';
       if ((p.respawnT -= dt) <= 0) this.spawn(p);
       return;
     }
@@ -235,7 +316,7 @@ export class Sim {
     }
     const r = stepBody(
       p,
-      { dirX: cos * mx - sin * mz, dirZ: -sin * mx - cos * mz, sprint, ads: i.ads, jump: i.jump, slide: i.slide },
+      { dirX: cos * mx - sin * mz, dirZ: -sin * mx - cos * mz, sprint, ads: i.ads, jump: i.jump, slide: i.slide, pace: g.def.pace },
       dt,
       this.solids,
     );
@@ -283,6 +364,7 @@ export class Sim {
     const aim = dirFromAngles(s.yaw, s.pitch);
     const impacts: Impact[] = [];
     const hurt = new Map<Soldier, { dmg: number; head: boolean }>();
+    const struck = new Map<Cover, { dmg: number; at: Vec3 }>();
     for (let k = 0; k < w.pellets; k++) {
       const d = scatter(aim, spread, this.rng);
       const wall = rayWorld(o, d, 220, this.solids);
@@ -306,22 +388,27 @@ export class Sim {
         hurt.set(victim, rec);
         impacts.push({ ...at, nx: -d.x, ny: -d.y, nz: -d.z, kind: 'flesh' });
       } else {
+        const c = wall?.solid && this.coverOf.get(wall.solid);
+        if (c) struck.set(c, { dmg: (struck.get(c)?.dmg ?? 0) + damageAt(w, t, 'body'), at });
         impacts.push({ ...at, nx: wall?.nx ?? 0, ny: wall?.ny ?? 1, nz: wall?.nz ?? 0, kind: wall?.mat ?? 'none' });
       }
     }
     this.events.push({ t: 'shot', who: s, weapon: w.id, impacts });
     for (const [v, h] of hurt) this.damage(v, h.dmg, s, h.head, w.id);
+    for (const [c, h] of struck) this.damageCover(c, h.dmg * (s.brain ? BOT_VS_COVER : 1), s, h.at);
     return true;
   }
 
-  damage(v: Soldier, raw: number, by: Soldier, head: boolean, cause: WeaponId | 'grenade'): void {
+  /** from: 피해가 날아온 지점 (폭발이면 폭심) */
+  damage(v: Soldier, raw: number, by: Soldier, head: boolean, cause: Cause, from: Vec3 = by): void {
     if (!v.alive) return;
     if (!v.brain && this.time - v.spawnAt < SPAWN_SHIELD) return;
     const dmg = raw * (by.brain ? (v.brain ? BOT_VS_BOT : BOT_VS_PLAYER) : 1);
     v.hp -= dmg;
     v.hurtAt = this.time;
     const lethal = v.hp <= 0;
-    this.events.push({ t: 'hit', by, victim: v, damage: dmg, head, lethal });
+    this.events.push({ t: 'hit', by, victim: v, damage: dmg, head, lethal, from: { x: from.x, y: from.y, z: from.z } });
+    if (v.brain && this.time > v.brain.staggerAt + STAGGER_GAP) v.brain.staggerAt = this.time;
     if (v.brain && !v.brain.target) {
       // 맞으면 쏜 쪽을 돌아본다
       v.brain.thinkT = 0;
@@ -333,21 +420,91 @@ export class Sim {
     v.diedAt = this.time;
     v.deaths++;
     v.respawnT = v.brain ? BOT_RESPAWN : PLAYER_RESPAWN;
-    if (by !== v) by.kills++;
+    if (by.team !== v.team) by.kills++;
     if (!this.demo) loseTickets(this.tickets, v.team);
     this.events.push({ t: 'kill', by, victim: v, head, cause });
+    if (by === this.player && v.team !== by.team) this.events.push({ t: 'streak', count: this.streak.add(this.time) });
+  }
+  staggered(s: Soldier): boolean {
+    return !!s.brain && this.time - s.brain.staggerAt < STAGGER;
+  }
+
+  damageCover(c: Cover, dmg: number, by: Soldier, at: Vec3, chain = false): void {
+    if (c.broken || c.fuse > 0) return;
+    c.hp = Math.max(0, c.hp - dmg);
+    c.hitAt = this.time;
+    // 다른 폭발에 휘말린 드럼통은 한 박자 늦게 터진다
+    const cook = chain && c.def.kind === 'barrel';
+    if (c.hp <= 0 && !cook) return this.breakCover(c, by);
+    this.events.push({ t: 'cover', cover: c, at, broke: false });
+    if (c.hp > 0) return;
+    c.fuse = CHAIN_DELAY;
+    c.by = by;
+  }
+
+  /** 충돌 입체를 없애고, 위에 얹힌 엄폐물도 함께 무너뜨린다. 드럼통이면 폭발한다. */
+  private breakCover(c: Cover, by: Soldier): void {
+    if (c.broken) return;
+    const { solid, kind } = c.def;
+    c.broken = true;
+    c.hp = c.fuse = 0;
+    c.hitAt = this.time;
+    this.solids.splice(this.solids.indexOf(solid), 1);
+    this.events.push({ t: 'cover', cover: c, at: centerOf(solid), broke: true });
+    for (const o of this.covers) if (!o.broken && restsOn(o.def.solid, solid)) this.breakCover(o, by);
+    if (kind === 'barrel') this.explode(centerOf(solid), by, 'barrel', BARREL_BLAST);
+  }
+
+  /**
+   * 폭발 한 번. 수류탄은 던진 팀을 다치게 하지 않지만(플레이어 자신은 예외),
+   * 드럼통은 환경 폭발이라 근처의 모두를 휩쓴다.
+   */
+  explode(at: Vec3, by: Soldier, cause: 'grenade' | 'barrel', b: Blast = GRENADE): void {
+    this.events.push({ t: 'explosion', x: at.x, y: at.y, z: at.z, big: cause === 'barrel' });
+    const c = { x: at.x, y: at.y + 0.25, z: at.z };
+    const hits = this.soldiers.map((s): [Soldier, number] => {
+      if (!s.alive || (cause === 'grenade' && s.team === by.team && (s !== by || by.brain))) return [s, 0];
+      const dmg = blastAt(c, s, this.solids, b);
+      return [s, s === by ? dmg * 0.6 : dmg];
+    });
+    for (const o of this.covers) {
+      const { solid } = o.def;
+      const gap = gapTo(c, solid);
+      if (o.broken || gap >= b.radius) continue;
+      this.damageCover(o, blastDamage(gap, blocked(c, centerOf(solid), this.terrain), b), by, centerOf(solid), true);
+    }
+    for (const [s, dmg] of hits) if (dmg > 0) this.damage(s, dmg, by, false, cause, at);
   }
 
   private throwGrenade(p: Soldier): void {
     this.grenadeCount--;
     const d = dirFromAngles(p.yaw, Math.min(1.3, p.pitch + 0.16));
     const e = this.eye(p);
-    this.grenades.push({
+    this.launch(p, {
       x: e.x, y: e.y - 0.1, z: e.z,
       vx: d.x * GRENADE.throwSpeed + p.vx * 0.5, vy: d.y * GRENADE.throwSpeed, vz: d.z * GRENADE.throwSpeed + p.vz * 0.5,
-      fuse: GRENADE.fuse, by: p,
+      fuse: GRENADE.fuse,
     });
     this.events.push({ t: 'throw' });
+  }
+  launch(by: Soldier, g: Grenade): void {
+    this.grenades.push({ ...g, by, land: predictBlast(g, this.solids) });
+  }
+
+  /** 플레이어를 위협하는 가장 급한 적 수류탄 */
+  incoming(): Incoming | null {
+    const p = this.player;
+    if (!p.alive) return null;
+    let best: Incoming | null = null;
+    for (const g of this.grenades) {
+      if (g.by.team === p.team || (best && best.ttl < g.fuse)) continue;
+      const at = g.land ?? g;
+      const land = Math.hypot(at.x - p.x, at.z - p.z);
+      const dist = Math.hypot(g.x - p.x, g.z - p.z);
+      if (Math.min(land, dist) > WARN_RANGE) continue;
+      best = { angleDeg: bearing(p.yaw, g.x - p.x, g.z - p.z), dist, ttl: Math.max(0, g.fuse), land: at };
+    }
+    return best;
   }
 
   private stepGrenades(dt: number): void {
@@ -356,16 +513,12 @@ export class Sim {
       if (stepGrenade(g, dt, this.solids)) this.events.push({ t: 'bounce' });
       if (g.fuse > 0) continue;
       this.grenades.splice(i, 1);
-      this.events.push({ t: 'explosion', x: g.x, y: g.y, z: g.z });
-      for (const s of this.soldiers) {
-        if (!s.alive || (s.team === g.by.team && s !== g.by)) continue;
-        const dmg = blastAt({ x: g.x, y: g.y + 0.25, z: g.z }, s, this.solids);
-        if (dmg > 0) this.damage(s, s === g.by ? dmg * 0.6 : dmg, g.by, false, 'grenade');
-      }
+      this.explode(g, g.by, 'grenade');
     }
   }
 }
 
+// shortcut: 엄폐물이 부서져도 길찾기 격자는 그대로라 봇이 빈자리를 돌아간다, 파괴물이 길목을 막는 맵이 생기면 해당 칸만 다시 굽는다
 export function makeNav(layout: Layout): Nav {
   return new Nav(layout.solids, HALF_X, HALF_Z, BASES.ally);
 }

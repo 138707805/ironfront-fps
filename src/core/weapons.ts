@@ -1,7 +1,7 @@
 import { clamp, lerp, type Rng, type Vec3 } from './math';
 import type { HitPart } from './hit';
 
-export type WeaponId = 'rifle' | 'dmr' | 'shotgun';
+export type WeaponId = 'rifle' | 'dmr' | 'shotgun' | 'smg';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -27,30 +27,44 @@ export interface WeaponDef {
   falloffStart: number;
   falloffEnd: number;
   minDamage: number;
+  /** 전환에 걸리는 시간(초)과 이동 속도 배율 */
+  swap: number;
+  pace: number;
 }
+
+export const SWITCH_TIME = 0.45;
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   rifle: {
     id: 'rifle', name: 'VK-7', label: '돌격소총', auto: true, rpm: 690, mag: 30, reserve: 120,
     damage: 27, headMult: 1.9, pellets: 1, spreadHip: 1.9, spreadAds: 0.18, bloom: 0.32,
     recoilPitch: 0.52, recoilYaw: 0.26, adsFov: 45, adsTime: 0.2, reload: 2.1,
-    falloffStart: 28, falloffEnd: 75, minDamage: 17,
+    falloffStart: 28, falloffEnd: 75, minDamage: 17, swap: SWITCH_TIME, pace: 1,
   },
   dmr: {
     id: 'dmr', name: 'LR-10', label: '지정사수총', auto: false, rpm: 210, mag: 10, reserve: 50,
     damage: 58, headMult: 2.4, pellets: 1, spreadHip: 4.2, spreadAds: 0.02, bloom: 0.9,
     recoilPitch: 1.9, recoilYaw: 0.5, adsFov: 18, adsTime: 0.3, reload: 2.5,
-    falloffStart: 80, falloffEnd: 160, minDamage: 46,
+    falloffStart: 80, falloffEnd: 160, minDamage: 46, swap: SWITCH_TIME, pace: 1,
   },
   shotgun: {
     id: 'shotgun', name: 'BR-8', label: '산탄총', auto: false, rpm: 82, mag: 7, reserve: 35,
     damage: 17, headMult: 1.4, pellets: 9, spreadHip: 3.4, spreadAds: 2.2, bloom: 0.6,
     recoilPitch: 3.1, recoilYaw: 0.8, adsFov: 45, adsTime: 0.22, reload: 2.7,
-    falloffStart: 9, falloffEnd: 26, minDamage: 4,
+    falloffStart: 9, falloffEnd: 26, minDamage: 4, swap: SWITCH_TIME, pace: 1,
+  },
+  smg: {
+    id: 'smg', name: 'VP-9', label: '기관단총', auto: true, rpm: 900, mag: 32, reserve: 160,
+    damage: 18, headMult: 1.4, pellets: 1, spreadHip: 3.2, spreadAds: 0.45, bloom: 0.2,
+    recoilPitch: 0.36, recoilYaw: 0.2, adsFov: 54, adsTime: 0.13, reload: 1.45,
+    falloffStart: 11, falloffEnd: 34, minDamage: 7, swap: 0.28, pace: 1.12,
   },
 };
-export const WEAPON_ORDER: readonly WeaponId[] = ['rifle', 'dmr', 'shotgun'];
-export const SWITCH_TIME = 0.45;
+export const WEAPON_ORDER: readonly WeaponId[] = ['rifle', 'dmr', 'shotgun', 'smg'];
+/** 숫자키 1~4 → 슬롯 번호, 다른 키는 -1 */
+export const slotOfKey = (code: string): number => (/^Digit[1-4]$/.test(code) ? Number(code[5]) - 1 : -1);
+/** 휠·터치 버튼: 네 무기를 순환 */
+export const cycleSlot = (cur: number, dir: 1 | -1): number => (cur + dir + WEAPON_ORDER.length) % WEAPON_ORDER.length;
 const MAX_BLOOM = 4;
 
 export function damageAt(w: WeaponDef, dist: number, part: HitPart): number {
@@ -128,7 +142,8 @@ export class Loadout {
   }
 
   update(dt: number): 'reloaded' | null {
-    this.cooldown = Math.max(0, this.cooldown - dt);
+    // 프레임 경계에서 남는 시간을 다음 발에 넘겨야 60Hz에서도 표기 rpm이 나온다
+    this.cooldown = Math.max(-dt, this.cooldown - dt);
     this.switchT = Math.max(0, this.switchT - dt);
     this.bloom = Math.max(0, this.bloom - dt * 5);
     if (this.reloadT > 0) {
@@ -149,14 +164,14 @@ export class Loadout {
     const fresh = trigger && !this.held;
     this.held = trigger;
     if (!trigger || (!this.def.auto && !fresh)) return null;
-    if (this.cooldown > 0 || this.switchT > 0 || this.reloadT > 0) {
+    if (this.cooldown > 1e-6 || this.switchT > 0 || this.reloadT > 0) {
       // 반자동은 쿨다운 직전 클릭을 버리지 않도록 다음 틱에 다시 시도
       if (!this.def.auto && this.reloadT <= 0 && this.cooldown < 0.12) this.held = false;
       return null;
     }
     if (this.slot.mag <= 0) return fresh ? 'dry' : null;
     this.slot.mag--;
-    this.cooldown = 60 / this.def.rpm;
+    this.cooldown = (fresh ? 0 : this.cooldown) + 60 / this.def.rpm;
     this.bloom = Math.min(MAX_BLOOM, this.bloom + this.def.bloom);
     return 'fire';
   }
@@ -175,7 +190,7 @@ export class Loadout {
     this.reloadT = 0;
     this.cooldown = 0;
     this.bloom = 0;
-    this.switchT = SWITCH_TIME;
+    this.switchT = this.def.swap;
     return true;
   }
 

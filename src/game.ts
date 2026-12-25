@@ -1,17 +1,23 @@
 import * as THREE from 'three';
 import { buildLayout, type Layout } from './core/layout';
-import { clamp, damp, dirFromAngles, lerp, smooth } from './core/math';
+import { clamp, damp, dirFromAngles, lerp, smooth, yawTo, type Team } from './core/math';
+import { assistGain, assistPull, findAssist, type AssistAim } from './core/assist';
+import type { Owner } from './core/conquest';
+import { GRENADE } from './core/explosion';
+import { gapTo } from './core/covers';
+import { ARC_TIME, bearing, HEAVY_DAMAGE, streakLabel } from './core/feedback';
 import type { Nav } from './core/nav';
 import { raySoldier } from './core/hit';
-import { idleInput, makeNav, Sim, type GameEvent, type Soldier } from './core/sim';
-import { rayWorld } from './core/solids';
+import { makeBody } from './core/physics';
+import { BOT_VS_PLAYER, idleInput, makeNav, Sim, type GameEvent, type Soldier, type SpawnId } from './core/sim';
+import { blocked, rayWorld } from './core/solids';
 import { recoilKick } from './core/weapons';
 import { Sound } from './audio';
 import { Input } from './input';
 import { Hud } from './ui/hud';
 import { installFog, SUN } from './view/atmosphere';
 import { Fx } from './view/fx';
-import { SoldierView } from './view/soldiers';
+import { gearColors, SoldierView } from './view/soldiers';
 import { ViewModel } from './view/viewmodel';
 import { World } from './view/world';
 
@@ -27,6 +33,8 @@ const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
 const right = new THREE.Vector3();
+const q1 = new THREE.Quaternion();
+const eul = new THREE.Euler();
 
 const fitFov = (fov: number, aspect: number): number => {
   const t = Math.tan((fov * Math.PI) / 360) * Math.max(1, MIN_ASPECT / aspect);
@@ -66,6 +74,15 @@ export class Game {
   private slow = 0;
   private fast = 0;
   private raises = 0;
+  /** 조준 보조 설정. null이면 터치 기기에서만 켠다. */
+  private assist: boolean | null = null;
+  private aim: AssistAim | null = null;
+  /** 피격으로 화면이 기우는 양 */
+  private tilt = 0;
+  private ghostA = 0;
+  private warnT = 0;
+  /** 그림자 패스까지 포함한 프레임의 렌더 통계 */
+  private stats = { drawCalls: 0, triangles: 0 };
 
   constructor(canvas: HTMLCanvasElement) {
     installFog();
@@ -79,16 +96,21 @@ export class Game {
     r.shadowMap.type = THREE.PCFShadowMap;
     r.shadowMap.autoUpdate = false;
     r.autoClear = false;
+    // 그림자·월드·1인칭 무기 세 패스를 한 프레임으로 합산한다
+    r.info.autoReset = false;
 
     this.layout = buildLayout();
     this.nav = makeNav(this.layout);
     this.sim = this.demo();
     this.world = new World(this.layout, this.sim.points, mobile);
-    this.nades = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), new THREE.MeshLambertMaterial({ color: 0x55703a }), 8);
+    this.nades = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), new THREE.MeshLambertMaterial({ color: 0x55703a }), 16);
     this.nades.frustumCulled = false;
     this.nades.castShadow = true;
     this.world.scene.add(this.fx.group, this.troops.group, this.nades);
-    this.hud = new Hud(this.layout);
+    this.hud = new Hud(this.layout, (id) => this.chooseSpawn(id), () => {
+      this.sound.ui();
+      this.input.lock();
+    });
 
     this.input = new Input(canvas, {
       playing: () => this.phase === 'playing',
@@ -96,6 +118,9 @@ export class Game {
       pause: () => this.pause(),
       mute: () => this.toggleMute(),
       weapon: () => this.sim.player.loadout.cur,
+      dead: () => !this.sim.player.alive,
+      spawn: (id) => this.chooseSpawn(id),
+      assist: () => assistGain(this.aim),
     });
     this.dpr = Math.min(devicePixelRatio, MAX_DPR);
     this.resize();
@@ -131,6 +156,13 @@ export class Game {
       this.sound.start();
       this.toggleMute();
     }));
+    document.querySelectorAll('.js-assist').forEach((b) => b.addEventListener('click', () => {
+      this.sound.start();
+      this.sound.ui();
+      this.setAssist(!this.assistOn);
+    }));
+    addEventListener('pointerdown', () => this.setAssist(this.assist));
+    this.setAssist(null);
     // 어떤 입력이든 첫 사용자 동작에서 오디오를 깨운다
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => this.sound.start(), { once: true });
   }
@@ -138,6 +170,23 @@ export class Game {
   private toggleMute(): void {
     this.sound.setMuted(!this.sound.muted);
     document.querySelectorAll('.js-mute').forEach((b) => b.setAttribute('aria-pressed', String(this.sound.muted)));
+  }
+
+  private get assistOn(): boolean {
+    return this.assist ?? this.input.touch;
+  }
+  private setAssist(on: boolean | null): void {
+    this.assist = on;
+    document.querySelectorAll('.js-assist').forEach((b) => b.setAttribute('aria-pressed', String(this.assistOn)));
+  }
+
+  private chooseSpawn(id: SpawnId): void {
+    if (this.phase !== 'playing' || this.sim.player.alive) return;
+    if (this.sim.pickSpawn(id)) this.sound.ui();
+    else {
+      this.sound.dry();
+      this.hud.denySpawn(id, this.sim.spawnOptions().find((o) => o.id === id)!.reason);
+    }
   }
 
   private setPhase(p: Phase): void {
@@ -157,7 +206,8 @@ export class Game {
   startMatch(): void {
     this.sim = new Sim(this.layout, this.nav, Date.now());
     this.hud.reset();
-    this.trauma = this.punch = this.recover = this.roll = 0;
+    this.trauma = this.punch = this.recover = this.roll = this.tilt = 0;
+    this.aim = null;
     this.setPhase('playing');
     this.placePlayer();
     (document.activeElement as HTMLElement | null)?.blur();
@@ -170,7 +220,7 @@ export class Game {
   resume(): void {
     if (this.phase !== 'paused') return;
     this.setPhase('playing');
-    this.input.lock();
+    if (this.sim.player.alive) this.input.lock();
   }
   private toTitle(): void {
     this.sim = this.demo();
@@ -234,7 +284,10 @@ export class Game {
     this.frameNo++;
 
     const sim = this.sim;
+    this.renderer.info.reset();
+    document.body.classList.toggle('dead', (this.phase === 'playing' || paused) && !sim.player.alive);
     if (dt) {
+      this.aimAssist(dt);
       sim.step(dt, this.phase === 'playing' ? this.input.state : idleInput());
       for (const e of sim.events) this.onEvent(e);
       sim.events.length = 0;
@@ -246,12 +299,14 @@ export class Game {
     const h = this.renderer.domElement.height;
     const focus = v2.set(0, 0, 0);
     if (this.phase === 'playing' || paused) focus.set(sim.player.x, sim.player.y, sim.player.z).addScaledVector(this.camera.getWorldDirection(v1).setY(0), 24);
-    this.world.update(dt, sim.points, this.camera, focus, h);
+    this.world.update(dt, sim, this.camera, focus, h);
     if (dt) this.ambient(dt);
+    this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
     this.fx.update(dt, this.camera, h);
     this.troops.update(sim, dt, this.camera);
     sim.grenades.forEach((g, i) => this.nades.setMatrixAt(i, new THREE.Matrix4().makeTranslation(g.x, g.y, g.z)));
-    this.nades.count = Math.min(8, sim.grenades.length);
+    this.nades.count = Math.min(16, sim.grenades.length);
+    this.nades.visible = this.nades.count > 0;
     this.nades.instanceMatrix.needsUpdate = true;
 
     const r = this.renderer;
@@ -264,9 +319,28 @@ export class Game {
       this.input.look.x = this.input.look.y = 0;
       r.clearDepth();
       r.render(this.vm.scene, this.vm.camera);
-      this.hud.update(sim, dt, this.camera, this.aimingAtFoe());
+      this.hud.update(sim, dt, this.camera, { ...this.sight(), assist: !!this.aim });
+      const nade = sim.incoming();
+      this.warnT = nade ? this.warnT - dt : 0;
+      if (nade && dt && this.warnT <= 0) {
+        this.warnT = 0.1 + nade.ttl * 0.16;
+        this.sound.warn(nade.ttl);
+      }
     }
+    // 그림자는 두 프레임에 한 번 그리므로, 그린 프레임의 값(최대치)을 남긴다
+    if (this.frameNo % 2 === 1) this.stats = { drawCalls: r.info.render.calls, triangles: r.info.render.triangles };
   };
+
+  /** 조준 보조: 원뿔 안의 적 쪽으로 시점을 아주 조금 당긴다. 감속은 입력 쪽에서 적용된다. */
+  private aimAssist(dt: number): void {
+    const { sim } = this;
+    const i = this.input.state;
+    const on = this.phase === 'playing' && this.assistOn && sim.player.alive;
+    this.aim = on ? findAssist(sim.eye(sim.player), i.yaw, i.pitch, sim.soldiers.filter((s) => s.alive && s.team === 'enemy'), sim.solids) : null;
+    const pull = assistPull(this.aim, i.fire || i.ads, dt);
+    i.yaw += pull.yaw;
+    i.pitch = clamp(i.pitch + pull.pitch, -1.5, 1.5);
+  }
 
   private cinematic(dt: number): void {
     // 태양을 비스듬히 마주보는 각도에서 시작해 천천히 선회
@@ -288,6 +362,7 @@ export class Game {
     const i = this.input.state;
     const c = this.camera;
     const speed = Math.hypot(p.vx, p.vz);
+    if (!p.alive) return this.ghostCamera(dt);
 
     // 연사가 끝나면 반동의 일부를 되돌린다
     this.sinceShot += dt;
@@ -298,20 +373,20 @@ export class Game {
     }
     this.punch *= Math.exp(-dt * 14);
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
+    this.tilt *= Math.exp(-dt * 6);
 
     const want = p.y + p.height - 0.2;
     this.eyeY = Math.abs(want - this.eyeY) > 2.2 ? want : lerp(this.eyeY, want, damp(p.grounded ? 15 : 40, dt));
-    const dead = p.alive ? 0 : smooth(0, 0.55, this.sim.time - p.diedAt);
-    const strafe = p.alive ? i.mx * speed * 0.0026 : 0;
+    const strafe = i.mx * speed * 0.0026;
     this.roll = lerp(this.roll, -strafe + (p.slideT > 0 ? 0.055 : 0), damp(8, dt));
 
     const sh = this.trauma * this.trauma;
     const t = this.sim.time * 38;
-    c.position.set(p.x, lerp(this.eyeY, p.y + 0.35, dead), p.z);
+    c.position.set(p.x + Math.sin(t * 0.91) * sh * 0.05, this.eyeY + Math.sin(t * 1.19 + 1) * sh * 0.06, p.z);
     c.rotation.set(
-      i.pitch + this.punch + Math.sin(t * 1.1) * sh * 0.045 + dead * 0.35,
+      i.pitch + this.punch + Math.sin(t * 1.1) * sh * 0.05,
       i.yaw + Math.sin(t * 0.83 + 2) * sh * 0.04,
-      this.roll + Math.sin(t * 1.27 + 4) * sh * 0.05 + dead * 1.05,
+      this.roll + this.tilt + Math.sin(t * 1.27 + 4) * sh * 0.06,
       'YXZ',
     );
 
@@ -325,7 +400,7 @@ export class Game {
       c.fov = fov;
       c.updateProjectionMatrix();
     }
-    if (!dt || !p.alive) return;
+    if (!dt) return;
 
     // 발소리, 질주 먼지
     if (p.grounded && p.slideT <= 0 && speed > 2) {
@@ -349,18 +424,44 @@ export class Game {
     }
   }
 
-  private aimingAtFoe(): boolean {
+  /** 유령 상태: 쓰러진 자리에서 떠올라 시신과 전장을 천천히 돌며 비춘다 */
+  private ghostCamera(dt: number): void {
+    const { sim, camera: c } = this;
+    const p = sim.player;
+    const i = this.input.state;
+    const k = smooth(0, 0.9, sim.time - p.diedAt);
+    this.ghostA += dt * 0.2;
+    this.trauma = Math.max(0, this.trauma - dt * 1.5);
+    const from = { x: p.x, y: p.y + 0.9, z: p.z };
+    const d = v1.set(Math.sin(this.ghostA), 0.62, Math.cos(this.ghostA)).normalize();
+    // 벽 속으로 들어가지 않게 당긴다
+    const reach = Math.max(1.3, (rayWorld(from, d, 7, sim.solids)?.t ?? 7) - 0.35);
+    c.position.set(p.x, this.eyeY, p.z).lerp(v2.set(from.x, from.y, from.z).addScaledVector(d, reach), k);
+    c.up.set(0, 1, 0);
+    c.lookAt(p.x, p.y + 0.5, p.z);
+    q1.setFromEuler(eul.set(i.pitch, i.yaw, this.tilt * 2, 'YXZ'));
+    c.quaternion.slerpQuaternions(q1, c.quaternion.clone(), k);
+    c.rotateZ(Math.sin(sim.time * 41) * this.trauma * this.trauma * 0.05);
+    const fov = lerp(c.fov, fitFov(BASE_FOV, c.aspect), damp(8, dt));
+    if (Math.abs(fov - c.fov) < 0.01) return;
+    c.fov = fov;
+    c.updateProjectionMatrix();
+  }
+
+  /** 조준선이 닿는 거리와, 적을 겨눴다면 그 적까지의 거리(-1 = 없음) */
+  private sight(): { foe: number; range: number } {
     const p = this.sim.player;
-    if (!p.alive) return false;
+    if (!p.alive) return { foe: -1, range: 999 };
     const o = this.sim.eye(p);
     const d = dirFromAngles(p.yaw, p.pitch);
-    let reach = -1;
+    let range = rayWorld(o, d, 220, this.sim.solids)?.t ?? 999;
+    let foe = -1;
     for (const e of this.sim.soldiers) {
       if (!e.alive || e.team === 'ally') continue;
-      const h = raySoldier(o, d, e, 120);
-      if (h) reach = Math.max(reach, h.t);
+      const h = raySoldier(o, d, e, Math.min(120, range));
+      if (h) range = foe = h.t;
     }
-    return reach >= 0 && (rayWorld(o, d, reach, this.sim.solids)?.t ?? Infinity) >= reach;
+    return { foe, range };
   }
 
   /** 떠다니는 먼지, 불씨, 연기 기둥 */
@@ -406,20 +507,46 @@ export class Game {
           sound.hit(e.head);
         }
         if (e.victim === me && live) {
-          hud.hurt(e.by, e.damage);
-          sound.hurt();
-          this.punch += 0.012;
-          this.trauma = Math.min(1, this.trauma + 0.16);
+          const heavy = e.head || e.damage >= HEAVY_DAMAGE;
+          hud.hurt(me, e.from, e.damage, e.head, sim.time);
+          sound.hurt(heavy);
+          // 맞은 쪽 반대로 고개가 꺾인다. 급소일수록 크게.
+          const side = Math.sin((bearing(me.yaw, e.from.x - me.x, e.from.z - me.z) * Math.PI) / 180);
+          this.punch += heavy ? 0.04 : 0.014;
+          this.tilt += (side || 0.4) * (heavy ? 0.13 : 0.035);
+          this.trauma = Math.min(1, this.trauma + (heavy ? 0.5 : 0.18));
         }
         break;
       case 'kill':
+        if (e.victim !== me) fx.gear(e.victim.x, e.victim.y + 1.15, e.victim.z, e.victim.y, gearColors(e.victim.team));
         if (!live) break;
         hud.kill(e.by, e.victim, e.head, e.cause);
         if (e.by === me && e.victim !== me) {
           hud.confirm(e.victim, e.head);
           sound.kill(e.head);
         }
-        if (e.victim === me) hud.killedBy(e.by);
+        if (e.victim === me) {
+          hud.killedBy(e.by, e.cause);
+          hud.openSpawn();
+          sim.openSpawnSelect();
+          this.ghostA = me.yaw;
+          this.input.clear();
+          this.input.unlock();
+        }
+        break;
+      case 'streak':
+        hud.streak(e.count);
+        if (e.count >= 2) sound.streak(e.count);
+        break;
+      case 'cover': {
+        fx.cover(e.cover, e.at, e.broke);
+        if (live) sound.cover(e.cover.def.kind, e.broke, ...this.distPan(e.at.x, e.at.y, e.at.z));
+        break;
+      }
+      case 'shout':
+        if (!live) break;
+        hud.callout(e.who, '수류탄!', sim.time);
+        sound.shout(...this.distPan(e.who.x, e.who.y + 1.6, e.who.z), e.who.team === 'enemy');
         break;
       case 'point': {
         if (!live) break;
@@ -439,14 +566,21 @@ export class Game {
         break;
       }
       case 'explosion': {
-        fx.explosion(e.x, e.y, e.z, e.y < 0.4 || Math.abs(e.y - 4) < 0.3);
+        // 드럼통은 중심이 허리 높이라 그만큼 내려서 바닥 여부를 본다
+        const floor = e.big ? e.y - 0.45 : e.y;
+        fx.explosion(e.x, floor, e.z, floor < 0.4 || Math.abs(floor - 4) < 0.3, e.big);
         const [d, pan] = this.distPan(e.x, e.y, e.z);
-        this.trauma = Math.min(1, this.trauma + clamp(1 - d / 38, 0, 1));
-        sound.explosion(d, pan);
+        this.trauma = Math.min(1, this.trauma + clamp(1 - d / (e.big ? 48 : 38), 0, 1) * (e.big ? 1.15 : 1));
+        if (live) {
+          sound.explosion(d, pan, e.big);
+          this.shower(clamp(1 - d / 18, 0, 1));
+        }
         break;
       }
       case 'spawn':
-        if (e.who === me) this.placePlayer();
+        if (e.who !== me) break;
+        this.placePlayer();
+        if (this.phase === 'playing') this.input.lock();
         break;
       case 'land':
         this.vm.landed(e.speed);
@@ -473,7 +607,19 @@ export class Game {
         sound[e.t]();
         break;
       case 'reloaded':
+      case 'lob':
         break;
+    }
+  }
+
+  /** 가까운 폭발: 렌즈 번짐 + 눈앞에 쏟아지는 흙먼지 */
+  private shower(k: number): void {
+    if (k <= 0) return;
+    this.hud.blast(k);
+    const c = this.camera.position;
+    const rnd = (a: number): number => (Math.random() * 2 - 1) * a;
+    for (let i = 0; i < k * 26; i++) {
+      this.fx.emit({ x: c.x + rnd(3.4), y: c.y + 0.6 + Math.random() * 1.8, z: c.z + rnd(3.4), vx: rnd(1.2), vy: rnd(0.6), vz: rnd(1.2), life: 0.7 + Math.random() * 0.8, size: 0.035 + Math.random() * 0.03, color: 0x9a7b55, alpha: 0.9, gravity: 5 });
     }
   }
 
@@ -489,17 +635,21 @@ export class Game {
       this.sinceShot = 0;
       this.vm.fired(e.weapon);
       sound.gun(e.weapon);
-      sound.casing();
+      sound.casing(e.weapon);
       this.vm.muzzleWorld(this.camera, who.ads, e.weapon, v1);
       right.setFromMatrixColumn(this.camera.matrixWorld, 0);
-      if (who.ads < 0.8) fx.casing(v2.copy(this.camera.position).addScaledVector(right, 0.2).addScaledVector(this.camera.getWorldDirection(new THREE.Vector3()), 0.45).setY(this.camera.position.y - 0.12), right, who.y, e.weapon === 'shotgun');
+      // 배출구: 화면 오른쪽 아래, 조준 중에는 눈 바로 옆
+      this.camera.getWorldDirection(v2).multiplyScalar(0.42).add(this.camera.position).addScaledVector(right, lerp(0.17, 0.05, who.ads));
+      v2.y -= lerp(0.13, 0.07, who.ads);
+      fx.casing(e.weapon, v2, right, who, who.y);
     } else {
       this.troops.muzzle(who, v1);
       if (live) sound.gun(e.weapon, Math.max(1, v1.distanceTo(this.camera.position)), this.distPan(v1.x, v1.y, v1.z)[1]);
     }
     const from = v1.clone();
-    if (mine) fx.muzzle(from, 0.001, true);
-    else fx.muzzle(from, e.weapon === 'shotgun' ? 1.5 : 1.05, false);
+    const near = from.distanceTo(this.camera.position) < 26;
+    if (mine) fx.muzzle(from, 0, e.weapon === 'smg' ? 22 : 34);
+    else fx.muzzle(from, e.weapon === 'shotgun' ? 1.5 : e.weapon === 'smg' ? 0.8 : 1.05, near ? 20 : 0);
     const col = who.team === 'ally' ? 0xffd884 : 0xff8a58;
     e.impacts.forEach((q, i) => {
       if (i % 2 === 0) fx.tracerLine(from, q, col);
@@ -524,15 +674,45 @@ export class Game {
     else this.sound.lose();
   }
 
+  /** 자동 검증용 상태 (README 참고) */
   getState() {
-    const { player: p, soldiers, points, tickets } = this.sim;
+    const { sim } = this;
+    const { player: p, soldiers, points, tickets, covers } = sim;
     const bots = soldiers.filter((s) => s.brain);
+    const alive = covers.filter((c) => !c.broken);
+    const streak = sim.streak.at(sim.time);
+    const nade = sim.incoming();
+    const hits = this.hud.arcs.list
+      .map((a) => ({ angleDeg: Math.round(bearing(p.yaw, a.x - p.x, a.z - p.z)), ttl: Math.max(0, ARC_TIME - (sim.time - a.at)), heavy: a.heavy }))
+      .filter((a) => a.ttl > 0);
+    const hit = hits.at(-1);
     return {
       phase: this.phase,
       player: {
         x: p.x, y: p.y, z: p.z, hp: Math.ceil(p.hp), ammo: p.loadout.slot.mag, reserve: p.loadout.slot.reserve,
         weapon: p.loadout.def.id, ads: p.ads > 0.5,
+        dead: !p.alive, respawnRemaining: p.alive ? 0 : Math.max(0, p.respawnT), weaponName: p.loadout.def.name,
+        moving: p.alive && Math.hypot(p.vx, p.vz) > 0.5, yaw: p.yaw, pitch: p.pitch, kills: p.kills, deaths: p.deaths, grenades: sim.grenadeCount,
       },
+      spawn: {
+        open: !sim.demo && !p.alive,
+        options: sim.spawnOptions().map(({ id, owned, selectable, selected }) => ({ id, owned, selectable, selected })),
+        remaining: p.alive ? 0 : Math.max(0, p.respawnT),
+      },
+      destructibles: { total: covers.length, alive: alive.length, destroyed: covers.length - alive.length, barrelsAlive: alive.filter((c) => c.def.kind === 'barrel').length },
+      killstreak: { count: streak, label: streak ? streakLabel(streak) : '' },
+      aimAssist: { enabled: this.assistOn, targetAngle: this.aim ? this.aim.angle : null },
+      // 방금 맞은 방향이 우선, 없으면 날아오는 적 수류탄
+      incoming: hit
+        ? { kind: 'hit' as const, angleDeg: hit.angleDeg, ttl: hit.ttl }
+        : nade ? { kind: 'grenade' as const, angleDeg: Math.round(nade.angleDeg), ttl: nade.ttl } : null,
+      hits,
+      botGrenades: {
+        active: sim.grenades.filter((g) => g.by.brain).length, warning: !!nade,
+        threat: nade && { angleDeg: Math.round(nade.angleDeg), ttl: nade.ttl, dist: nade.dist },
+      },
+      render: { ...this.stats },
+      weapons: p.loadout.slots.map((s) => s.def.id),
       tickets: { ally: Math.ceil(tickets.ally), enemy: Math.ceil(tickets.enemy) },
       points: points.map((q) => ({ id: q.id, owner: q.owner, progress: Math.abs(q.value), contested: q.contested })),
       bots: {
@@ -542,5 +722,91 @@ export class Game {
       },
       fps: Math.round(this.fps),
     };
+  }
+
+  /**
+   * 자동 검증용 조작 (README 참고). 매치 중에만 동작하고, 화면 상태는 다음 프레임에 반영된다.
+   * 느린 소프트웨어 렌더러에서도 같은 결과가 나오도록 규칙(Sim)을 직접 움직인다.
+   */
+  readonly debug = {
+    killPlayer: (): boolean => this.debug.hitPlayer(0, 999),
+    /** 시선 기준 angleDeg(0 앞, 90 오른쪽) 10m 밖의 적에게 dmg만큼 맞는다 */
+    hitPlayer: (angleDeg: number, dmg: number): boolean => {
+      const { sim } = this;
+      const p = sim.player;
+      if (this.phase !== 'playing' || !p.alive) return false;
+      const d = dirFromAngles(p.yaw - (angleDeg * Math.PI) / 180, 0);
+      p.spawnAt = -9; // 부활 직후 무적 시간을 건너뛴다
+      sim.damage(p, dmg / BOT_VS_PLAYER, sim.soldiers.find((s) => s.team === 'enemy')!, false, 'rifle', { x: p.x + d.x * 10, y: p.y + 1.2, z: p.z + d.z * 10 });
+      return true;
+    },
+    /** 플레이어가 일으킨 환경 폭발: 파괴물·봇·플레이어 모두에게 피해 */
+    explodeAt: (x: number, y: number, z: number, radius = 7, dmg = 130): boolean => {
+      if (this.phase !== 'playing') return false;
+      this.sim.explode({ x, y, z }, this.sim.player, 'barrel', { radius, damage: dmg, core: radius * 0.25 });
+      return true;
+    },
+    damageNearestDestructible: (amount: number) => {
+      const { sim } = this;
+      if (this.phase !== 'playing') return null;
+      const gap = (c: (typeof sim.covers)[number]): number => gapTo(sim.eye(sim.player), c.def.solid);
+      const c = sim.covers.filter((q) => !q.broken && q.fuse <= 0).sort((a, b) => gap(a) - gap(b))[0];
+      if (!c) return null;
+      sim.damageCover(c, amount, sim.player, { x: c.def.x, y: c.def.y + 0.5, z: c.def.z });
+      return { id: c.id, kind: c.def.kind, hp: c.hp, broken: c.broken, x: c.def.x, y: c.def.y, z: c.def.z };
+    },
+    /** 가장 가까운 적(보이는 적 우선)의 가슴을 겨눈다 */
+    aimAtNearestEnemy: () => {
+      const { sim } = this;
+      const e = this.nearestEnemy();
+      if (!e) return null;
+      const o = sim.eye(sim.player);
+      const y = e.y + e.height * 0.72;
+      const dist = Math.hypot(e.x - o.x, e.z - o.z);
+      this.input.state.yaw = yawTo(e.x - o.x, e.z - o.z);
+      this.input.state.pitch = Math.atan2(y - o.y, dist);
+      return { id: e.id, dist, visible: !blocked(o, { x: e.x, y, z: e.z }, sim.solids) };
+    },
+    killNearestEnemy: (): boolean => {
+      const e = this.nearestEnemy();
+      if (e) this.sim.damage(e, 9999, this.sim.player, false, this.sim.player.loadout.def.id);
+      return !!e;
+    },
+    setAimAssist: (on: boolean): void => this.setAssist(on),
+    /** yaw(라디안, 0 = 북쪽 -z)를 주면 시선도 함께 돌린다 */
+    teleport: (x: number, y: number, z: number, yaw?: number): boolean => {
+      const p = this.sim.player;
+      if (this.phase !== 'playing' || !p.alive) return false;
+      Object.assign(p, makeBody(x, y, z));
+      this.eyeY = y + 1.6;
+      if (yaw !== undefined) Object.assign(this.input.state, { yaw, pitch: 0 });
+      return true;
+    },
+    /** team 소속 봇이 던진 것으로 치는 수류탄을 그 자리에서 떨어뜨린다 */
+    spawnGrenadeAt: (x: number, y: number, z: number, team: Team = 'enemy'): boolean => {
+      const by = this.sim.soldiers.find((s) => s.brain && s.team === team);
+      if (this.phase !== 'playing' || !by) return false;
+      this.sim.launch(by, { x, y, z, vx: 0, vy: 0, vz: 0, fuse: GRENADE.fuse });
+      return true;
+    },
+    /** 거점 주인을 즉시 바꾼다 */
+    setPoint: (id: 'A' | 'B' | 'C', owner: Owner): void => {
+      const q = this.sim.points.find((r) => r.id === id)!;
+      q.owner = owner;
+      q.value = owner === 'ally' ? 1 : owner === 'enemy' ? -1 : 0;
+    },
+    /** 봇 AI를 멈춘다 (피격·부활은 계속된다) */
+    freezeBots: (on: boolean): void => {
+      this.sim.frozen = on;
+    },
+  };
+
+  private nearestEnemy(): Soldier | undefined {
+    const { sim } = this;
+    const p = sim.player;
+    if (this.phase !== 'playing' || !p.alive) return undefined;
+    const o = sim.eye(p);
+    const cost = (e: Soldier): number => Math.hypot(e.x - p.x, e.z - p.z) + (blocked(o, { x: e.x, y: e.y + 1.3, z: e.z }, sim.solids) ? 500 : 0);
+    return sim.soldiers.filter((s) => s.alive && s.team === 'enemy').sort((a, b) => cost(a) - cost(b))[0];
   }
 }

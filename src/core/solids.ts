@@ -43,6 +43,8 @@ export interface RayHit {
   ny: number;
   nz: number;
   mat: Material;
+  /** 맞은 입체 (지면이면 없음) */
+  solid?: Solid;
 }
 
 /** 광선 vs 입체. 시작점이 내부면 null (벽에 붙은 총구가 자기 벽을 맞히지 않게). */
@@ -137,6 +139,7 @@ export function rayWorld(o: Vec3, d: Vec3, maxT: number, solids: readonly Solid[
     if (h && h.t < t) {
       t = h.t;
       best = h;
+      h.solid = s;
     }
   }
   return best;

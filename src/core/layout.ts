@@ -42,6 +42,19 @@ export interface Prop {
   r: number;
   kind: number;
 }
+export type CoverKind = 'crate' | 'sandbag' | 'barrel';
+/** 파괴 가능한 엄폐물. solid는 solids 배열에도 들어 있는 같은 객체다. (x,y,z)는 바닥 중심. */
+export interface CoverDef {
+  kind: CoverKind;
+  solid: Solid;
+  x: number;
+  y: number;
+  z: number;
+  s: number;
+  r: number;
+  /** 모래주머니 벽을 이루는 낱개 자루 */
+  bags: Prop[];
+}
 export interface Rect {
   x0: number;
   z0: number;
@@ -54,8 +67,7 @@ export interface Layout {
   cyls: VCyl[];
   trees: Prop[];
   rocks: Prop[];
-  barrels: Prop[];
-  bags: Prop[];
+  covers: CoverDef[];
   tufts: Prop[];
   /** 불빛 후광 위치 (kind: 0 가로등, 1 경고등) */
   lamps: Prop[];
@@ -97,7 +109,7 @@ type Axis = 'x' | 'z';
 
 class Builder {
   readonly out: Layout = {
-    solids: [], boxes: [], cyls: [], trees: [], rocks: [], barrels: [], bags: [], tufts: [], lamps: [], smokes: [], flags: [],
+    solids: [], boxes: [], cyls: [], trees: [], rocks: [], covers: [], tufts: [], lamps: [], smokes: [], flags: [],
   };
   readonly rng = mulberry32(20260);
 
@@ -105,10 +117,10 @@ class Builder {
   vis(x: number, y: number, z: number, w: number, h: number, d: number, c: number, extra: Partial<VBox> = {}): void {
     this.out.boxes.push({ x, y: y + h / 2, z, w, h, d, c, ...extra });
   }
-  solid(x: number, y: number, z: number, w: number, h: number, d: number, mat: Material, ramp?: RampDir): void {
-    this.out.solids.push({
-      x0: x - w / 2, y0: y, z0: z - d / 2, x1: x + w / 2, y1: y + h, z1: z + d / 2, mat, ...(ramp && { ramp }),
-    });
+  solid(x: number, y: number, z: number, w: number, h: number, d: number, mat: Material, ramp?: RampDir): Solid {
+    const s: Solid = { x0: x - w / 2, y0: y, z0: z - d / 2, x1: x + w / 2, y1: y + h, z1: z + d / 2, mat, ...(ramp && { ramp }) };
+    this.out.solids.push(s);
+    return s;
   }
   block(x: number, y: number, z: number, w: number, h: number, d: number, c: number, mat: Material = 'concrete'): void {
     this.solid(x, y, z, w, h, d, mat);
@@ -122,9 +134,8 @@ class Builder {
     if (a === 'x') this.vis(x + l, y, z + s, len, h, wid, c, extra);
     else this.vis(x + s, y, z + l, wid, h, len, c, extra);
   }
-  axSolid(a: Axis, x: number, y: number, z: number, l: number, s: number, len: number, h: number, wid: number, mat: Material): void {
-    if (a === 'x') this.solid(x + l, y, z + s, len, h, wid, mat);
-    else this.solid(x + s, y, z + l, wid, h, len, mat);
+  axSolid(a: Axis, x: number, y: number, z: number, l: number, s: number, len: number, h: number, wid: number, mat: Material): Solid {
+    return a === 'x' ? this.solid(x + l, y, z + s, len, h, wid, mat) : this.solid(x + s, y, z + l, wid, h, len, mat);
   }
 
   container(x: number, z: number, level: number, a: Axis, c: number, len = 6, open = false): void {
@@ -168,36 +179,29 @@ class Builder {
     }
   }
 
-  crate(x: number, z: number, s = 1, y = 0, c = WOOD): void {
-    this.block(x, y, z, s, s, s, c, 'wood');
-    const t = s * 0.1;
-    const d = shade(c, 0.72);
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) this.vis(x + (sx * (s - t)) / 2, y, z + (sz * (s - t)) / 2, t + 0.05, s + 0.02, t + 0.05, d);
-      for (const yy of [0, s - t]) {
-        this.vis(x + (sx * (s - t)) / 2, y + yy, z, t + 0.04, t, s, d);
-        this.vis(x, y + yy, z + (sx * (s - t)) / 2, s, t, t + 0.04, d);
-      }
-    }
+  crate(x: number, z: number, s = 1, y = 0): void {
+    this.out.covers.push({ kind: 'crate', solid: this.solid(x, y, z, s, s, s, 'wood'), x, y, z, s, r: 0, bags: [] });
   }
 
   /** 모래주머니 벽: 엄폐용 (가슴 높이) */
   sandbags(x: number, z: number, a: Axis, len: number, rows = 4, y = 0): void {
     const h = rows * 0.26;
-    this.axSolid(a, x, y, z, 0, 0, len, h, 0.72, 'sand');
+    const solid = this.axSolid(a, x, y, z, 0, 0, len, h, 0.72, 'sand');
+    const bags: Prop[] = [];
     for (let r = 0; r < rows; r++) {
       const n = Math.round(len / 0.62) - (r % 2);
       for (let i = 0; i < n; i++) {
         const l = (i - (n - 1) / 2) * 0.62;
         for (const s of r < rows - 1 ? [-0.17, 0.17] : [0]) {
           const j = (this.rng() - 0.5) * 0.06;
-          this.out.bags.push({
+          bags.push({
             x: x + (a === 'x' ? l : s + j), y: y + 0.13 + r * 0.26, z: z + (a === 'x' ? s + j : l),
             s: 0.95 + this.rng() * 0.12, r: (a === 'x' ? 0 : Math.PI / 2) + (this.rng() - 0.5) * 0.25, kind: 0,
           });
         }
       }
     }
+    this.out.covers.push({ kind: 'sandbag', solid, x, y, z, s: 1, r: 0, bags });
   }
 
   jersey(x: number, z: number, a: Axis, n = 1, y = 0): void {
@@ -210,9 +214,9 @@ class Builder {
     }
   }
 
-  barrel(x: number, z: number, kind = 0, y = 0): void {
-    this.solid(x, y, z, 0.6, 0.92, 0.6, 'metal');
-    this.out.barrels.push({ x, y, z, s: 1, r: this.rng() * 6, kind });
+  /** 폭발하는 빨간 드럼통 */
+  barrel(x: number, z: number, y = 0): void {
+    this.out.covers.push({ kind: 'barrel', solid: this.solid(x, y, z, 0.6, 0.92, 0.6, 'metal'), x, y, z, s: 1, r: this.rng() * 6, bags: [] });
   }
 
   car(x: number, z: number, a: Axis, c: number, burnt = false, y = 0): void {
@@ -557,7 +561,7 @@ function yardA(b: Builder): void {
   b.sandbags(-36, -29.6, 'x', 4.4);
   b.sandbags(-40.2, -34.5, 'z', 3.2);
   b.sandbags(-31, -33.8, 'z', 3);
-  for (const [x, z, k] of [[-33, -41.8, 0], [-33.7, -42.3, 1], [-42.8, -41.6, 1], [-23.6, -29.5, 0], [-24.3, -29.1, 2], [-49.6, -33, 2]] as const) b.barrel(x, z, k);
+  for (const [x, z] of [[-33, -41.8], [-33.7, -42.3], [-42.8, -41.6], [-23.6, -29.5], [-24.3, -29.1], [-49.6, -33]] as const) b.barrel(x, z);
 
   // 랜드마크: 갠트리 크레인
   const Y = 0xe9a11f;
@@ -704,6 +708,7 @@ function bridgeC(b: Builder): void {
   b.jersey(45, 37.6, 'z', 1, 4);
   b.jersey(27.2, 38.4, 'z', 1, 4);
   b.crate(43.4, 33.2, 1, 4);
+  for (const [x, z] of [[33.2, 39.3], [41.9, 39.2], [42.6, 39]] as const) b.barrel(x, z, 4);
   // 배수로 입구와 강변 바위
   b.block(36, 0, 15.4, 14, 2.6, 1.2, 0x9d9588);
   b.vis(36, 0, 16.05, 5, 2, 0.12, 0x1c1f24);
@@ -728,8 +733,8 @@ function base(b: Builder, s: -1 | 1): void {
   b.jersey(x - 12.5 * s, 0, 'z', 2);
   b.crate(x + 1 * s, 7.4, 1.1);
   b.crate(x + 2.1 * s, 7.1, 0.9);
-  b.barrel(x - 0.5 * s, -8.2, ally ? 1 : 0);
-  b.barrel(x + 0.3 * s, -8.7, 2);
+  b.barrel(x - 0.5 * s, -8.2);
+  b.barrel(x + 0.3 * s, -8.7);
   for (const z of [-9.4, 9.4]) {
     b.cyl(x - 9 * s, 0, z, 0.06, 0.08, 7, 0xcfcac0, 6);
     b.out.flags.push({ x: x - 9 * s, y: 6.8, z, team: ally ? 'ally' : 'enemy' });
@@ -814,9 +819,9 @@ export function buildLayout(): Layout {
     b.crate(0.2 * s, 21.4 * s, 0.9);
     b.sandbags(-58 * s, 12 * s, 'z', 3.8);
     b.sandbags(6 * s, 28.6 * s, 'z', 3.4);
-    b.barrel(-24.6 * s, 7 * s, 0);
-    b.barrel(-25.3 * s, 7.4 * s, 1);
-    b.barrel(-42 * s, 14 * s, 2);
+    b.crate(-0.9 * s, 21.7 * s, 0.8, 1.2);
+    b.crate(9.4 * s, 5.9 * s, 1);
+    for (const [x, z] of [[-24.6, 7], [-25.3, 7.4], [-42, 14], [-39.7, -4.1], [-5.6, 33.9], [1.4, 21.9], [10.6, 5.8]] as const) b.barrel(x * s, z * s);
     b.lamp(-34 * s, 6.2 * s, 0, -s);
     b.lamp(-54 * s, -6.2 * s, 0, s);
     b.lamp(-44.6 * s, 30.8 * s, -s, 0);

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { inZone, type Point } from '../core/conquest';
-import { HALF_X, HALF_Z, PLAZA_R, POINT_DEFS, ROADS, STREAM, YARD, type Layout } from '../core/layout';
-import { clamp, wrapAngle, yawTo } from '../core/math';
-import { MAX_GRENADES, type Sim, type Soldier } from '../core/sim';
-import { spreadOf, type WeaponId } from '../core/weapons';
+import { ARC_TIME, bearing, HEAVY_DAMAGE, HitArcs, MAX_ARCS, STREAK_WINDOW, streakLabel } from '../core/feedback';
+import { BASES, HALF_X, HALF_Z, PLAZA_R, POINT_DEFS, ROADS, STREAM, YARD, type Layout } from '../core/layout';
+import { clamp, type Vec3 } from '../core/math';
+import { MAX_GRENADES, PLAYER_RESPAWN, SPAWN_IDS, type Cause, type Sim, type Soldier, type SpawnId } from '../core/sim';
+import { spreadOf, WEAPONS } from '../core/weapons';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const TEAM_CSS = { ally: 'var(--ally)', enemy: 'var(--enemy)', neutral: 'var(--neutral)' } as const;
@@ -11,13 +12,22 @@ const MAP_PX = 4;
 const v = new THREE.Vector3();
 
 /** 킬피드용 총기 실루엣 (직접 그린 패스) */
-const ICON: Record<WeaponId | 'grenade', string> = {
+const ICON: Record<Cause, string> = {
   rifle: 'M0 6h8l2-3h13v2h13v2H25l-1 2h-4l-2 5h-3l1-5h-3l-1 3h-3l1-4H7l-5 3H0Z',
   dmr: 'M0 6h9l2-2h3V1h11v2h-2v1h2v1h13v1.500H24L23 9h-5l-1 3h-3l1-3h-3l-1 3H8l1-4-6 3H0Z',
   shotgun: 'M0 7l9-3h27v2H24v2h9v1.500H13L4 13H0Z',
+  smg: 'M7 4h16l1-2h2v2h4v3h-5l-1 1h-2v6h-3V8h-3l-1 4h-3l1-4H8v3H6V4Z',
+  barrel: 'M12 2h14v2l-1 1 1 1v3l-1 1 1 1v2H12v-2l1-1-1-1V6l1-1-1-1ZM19 4c-2 2-3 3-3 5a3 3 0 0 0 6 0c0-1-1-2-1-2l-1 1c0-2 0-3-1-4Z',
   grenade: 'M15 2h6v2h3l1 4h-2l-1-2h-2v1a4.500 4.500 0 1 1-4 0V6h-1Z',
 };
-const svg = (id: WeaponId | 'grenade'): string => `<svg viewBox="0 0 38 15"><path d="${ICON[id]}"/></svg>`;
+const svg = (id: Cause): string => `<svg viewBox="0 0 38 15"><path fill-rule="evenodd" d="${ICON[id]}"/></svg>`;
+const SPAWN_NAME: Record<SpawnId, string> = { hq: '본부', a: 'A 거점', b: 'B 거점', c: 'C 거점' };
+const LOCK = '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h2v11H5V10Zm2.500 0h5V7a2.500 2.500 0 0 0-5 0Z"/></svg>';
+/** 연속 처치 훈장 한 칸 */
+const PIP = '<svg viewBox="0 0 20 24"><path d="M10 0l9 5v9l-9 10L1 14V5Z" opacity=".35"/><path d="M10 3l6 3.300v7L10 20l-6-6.700v-7Zm0 4L7.500 9.500 8.300 14h3.400l.8-4.500Z" fill-rule="evenodd"/></svg>';
+const MAP_COLOR = { ally: '#4fb0ff', enemy: '#ff5b45', neutral: '#e8e8e8' } as const;
+/** 거점 표시 색 (맵 위 원과 글자판) */
+const MAP_CHIP = { ally: '#1f74c4', enemy: '#c23a28', neutral: '#5e616b' } as const;
 
 /** 값이 바뀔 때만 DOM을 건드린다. */
 function text(el: HTMLElement, s: string): void {
@@ -35,13 +45,42 @@ export class Hud {
   private readonly points = [...document.querySelectorAll<HTMLElement>('.point')];
   private readonly markers: HTMLElement[];
   private readonly cross = $('crosshair');
-  private hurtA = 0;
-  private hurtFrom: { x: number; z: number } | null = null;
+  readonly arcs = new HitArcs();
+  private readonly fans: SVGGElement[];
+  private readonly deploy = $('respawn').querySelector('canvas')!.getContext('2d')!;
+  private readonly spots: Record<SpawnId, HTMLButtonElement>;
+  private readonly callouts: { el: HTMLElement; who: Soldier; until: number }[] = [];
+  private confirmed = false;
   private flash = 0;
+  private burst = 0;
   private slotKey = '';
+  /** 미니맵 묶음의 오른쪽·아래 끝 */
+  private panel = { x: 0, y: 0, key: '' };
 
-  constructor(layout: Layout) {
+  constructor(layout: Layout, onSpawn: (id: SpawnId) => void, onConfirm: () => void) {
     this.map = drawMap(layout);
+    // 방향 호: 50° 부채꼴 + 바깥 테두리
+    const at = (r: number, deg: number): string => `${(Math.sin((deg * Math.PI) / 180) * r).toFixed(1)} ${(-Math.cos((deg * Math.PI) / 180) * r).toFixed(1)}`;
+    $('hitdir').insertAdjacentHTML('beforeend', `<g><path fill="url(#hd)" d="M0 0L${at(176, -27)}A176 176 0 0 1 ${at(176, 27)}Z"/><path class="edge" d="M${at(150, -21)}A150 150 0 0 1 ${at(150, 21)}"/><path class="tip" d="M0 -172l9 13h-18Z"/></g>`.repeat(MAX_ARCS));
+    this.fans = [...$('hitdir').querySelectorAll<SVGGElement>(':scope > g')];
+    this.spots = Object.fromEntries(SPAWN_IDS.map((id, i) => {
+      const el = document.createElement('button');
+      const at = id === 'hq' ? BASES.ally : POINT_DEFS[i - 1]!;
+      el.type = 'button';
+      el.className = 'spot';
+      el.dataset.testid = `spawn-option-${id}`;
+      el.style.setProperty('--x', `${((at.x / HALF_X + 1) * 50).toFixed(1)}%`);
+      el.style.setProperty('--y', `${((at.z / HALF_Z + 1) * 50).toFixed(1)}%`);
+      el.innerHTML = `<b>${id.toUpperCase()}${LOCK}</b><small></small><kbd>${i + 1}</kbd>`;
+      el.addEventListener('click', () => onSpawn(id));
+      $('respawn').querySelector('.deploy-map')!.append(el);
+      return [id, el];
+    })) as unknown as Record<SpawnId, HTMLButtonElement>;
+    $('deploy-ok').addEventListener('click', () => {
+      this.confirmed = true;
+      onConfirm();
+    });
+    drawScope();
     this.markers = POINT_DEFS.map((p) => {
       const m = document.createElement('div');
       m.className = 'marker';
@@ -55,10 +94,13 @@ export class Hud {
     $('killfeed').replaceChildren();
     $('score').replaceChildren();
     $('banner').className = '';
-    this.hurtA = this.flash = 0;
+    this.arcs.list = [];
+    this.flash = this.burst = 0;
+    this.confirmed = false;
+    for (const c of this.callouts.splice(0)) c.el.remove();
   }
 
-  kill(by: Soldier, victim: Soldier, head: boolean, cause: WeaponId | 'grenade'): void {
+  kill(by: Soldier, victim: Soldier, head: boolean, cause: Cause): void {
     const li = document.createElement('li');
     if (!by.brain || !victim.brain) li.className = 'me';
     const name = (s: Soldier): string => `<span class="${s.team}">${s.name}</span>`;
@@ -89,13 +131,51 @@ export class Hud {
     restart(b, 'show');
   }
 
-  hurt(from: { x: number; z: number }, damage: number): void {
-    this.flash = Math.min(1, this.flash + 0.3 + damage / 90);
-    this.hurtA = 1;
-    this.hurtFrom = { x: from.x, z: from.z };
+  /** 연속 처치 배너와 킬피드 강조 */
+  streak(n: number): void {
+    if (n < 2) return;
+    const el = $('streak');
+    el.dataset.count = String(n);
+    el.querySelector('.combo')!.innerHTML = PIP.repeat(Math.min(n, 5));
+    el.querySelector('b')!.textContent = `${streakLabel(n)} ×${n}`;
+    restart(el, 'show');
+    const li = $('killfeed').querySelector('.me');
+    li?.classList.add('combo');
+    li?.insertAdjacentHTML('beforeend', `<span class="x">×${n}</span>`);
   }
 
-  update(sim: Sim, dt: number, cam: THREE.PerspectiveCamera, foe: boolean): void {
+  /** 병사 머리 위의 짧은 외침 */
+  callout(who: Soldier, msg: string, time: number): void {
+    const el = document.createElement('div');
+    el.className = `callout ${who.team}`;
+    el.textContent = msg;
+    $('callouts').append(el);
+    this.callouts.push({ el, who, until: time + 1.3 });
+  }
+
+  hurt(me: Vec3, from: Vec3, damage: number, head: boolean, time: number): void {
+    this.flash = Math.min(1, this.flash + 0.3 + damage / 90);
+    this.arcs.add(me, from, time, head || damage >= HEAVY_DAMAGE);
+  }
+  /** 가까운 폭발: 렌즈에 번지는 빛과 먼지 (k: 0~1) */
+  blast(k: number): void {
+    this.burst = Math.max(this.burst, k);
+  }
+
+  /** 쓰러지는 순간 배치 화면을 새로 연다 */
+  openSpawn(): void {
+    this.confirmed = false;
+    text($('deploy-why'), '');
+  }
+  denySpawn(id: SpawnId, reason: string): void {
+    text($('deploy-why'), `${SPAWN_NAME[id]}은 고를 수 없습니다: ${reason}`);
+    const el = this.spots[id];
+    el.classList.remove('deny');
+    void el.offsetWidth;
+    el.classList.add('deny');
+  }
+
+  update(sim: Sim, dt: number, cam: THREE.PerspectiveCamera, look: { foe: number; assist: boolean; range: number }): void {
     const p = sim.player;
     const g = p.loadout;
     const W = window.innerWidth;
@@ -146,31 +226,145 @@ export class Hud {
     const gap = (Math.tan((spread * Math.PI) / 180) / Math.tan((cam.fov * Math.PI) / 360)) * (H / 2);
     this.cross.style.setProperty('--g', `${clamp(gap, 3, 130).toFixed(1)}px`);
     this.cross.style.opacity = String(p.alive ? clamp(1 - p.ads * 1.6, 0, 1) : 0);
-    this.cross.classList.toggle('foe', foe);
-    $('scope').classList.toggle('show', p.alive && g.def.id === 'dmr' && p.ads > 0.86);
+    this.cross.classList.toggle('foe', look.foe >= 0);
+    $('assist').classList.toggle('show', look.assist && p.alive);
+    const scoped = p.alive && g.def.id === 'dmr' && p.ads > 0.86;
+    $('scope').classList.toggle('show', scoped);
+    if (scoped) {
+      // 눈금이 실제 각도와 맞도록 현재 시야각에 맞춰 크기를 정한다
+      const h = (H * Math.tan((WEAPONS.dmr.adsFov * Math.PI) / 360)) / Math.tan((cam.fov * Math.PI) / 360);
+      $('scope').style.setProperty('--h', `${h.toFixed(1)}px`);
+      $('scope').classList.toggle('foe', look.foe >= 0);
+      text($('scope').querySelector('b')!, look.range < 200 ? `${Math.round(look.range)}m` : '---');
+    }
 
     // 피격 방향과 비네트
     this.flash = Math.max(0, this.flash - dt * 1.5);
-    this.hurtA = Math.max(0, this.hurtA - dt * 0.75);
-    const dir = $('hurtdir');
-    dir.style.opacity = String(Math.min(1, this.hurtA * 2));
-    if (this.hurtFrom && this.hurtA > 0) {
-      dir.style.transform = `rotate(${-wrapAngle(yawTo(this.hurtFrom.x - p.x, this.hurtFrom.z - p.z) - p.yaw)}rad)`;
-    }
+    this.arcs.update(sim.time);
+    const hits = $('hitdir');
+    hits.dataset.count = String(this.arcs.list.length);
+    this.fans.forEach((g, i) => {
+      const a = this.arcs.list[i];
+      g.classList.toggle('heavy', !!a?.heavy);
+      g.style.opacity = a ? Math.min(1, (1 - (sim.time - a.at) / ARC_TIME) * 1.6).toFixed(2) : '0';
+      if (a) g.style.transform = `rotate(${bearing(p.yaw, a.x - p.x, a.z - p.z).toFixed(1)}deg)`;
+    });
+    this.burst = Math.max(0, this.burst - dt * 1.6);
+    $('blast').style.opacity = this.burst.toFixed(2);
     const low = p.alive ? clamp((45 - p.hp) / 45, 0, 1) * (0.62 + Math.sin(sim.time * 6) * 0.13) : 0.4;
     $('vignette').style.opacity = Math.max(this.flash, low).toFixed(2);
 
-    // 부활 대기
+    this.warnGrenade(sim, W, H);
+    this.shouts(sim, cam, W, H);
+    const chain = sim.streak.at(sim.time);
+    const st = $('streak');
+    if (chain < 2) st.classList.remove('show');
+    else (st.querySelector('.bar i') as HTMLElement).style.transform = `scaleX(${clamp(sim.streak.left(sim.time) / STREAK_WINDOW, 0, 1).toFixed(3)})`;
+
+    // 남은 엄폐물
+    const alive = sim.covers.filter((c) => !c.broken).length;
+    const pct = Math.round((alive / sim.covers.length) * 100);
+    text($('cover').querySelector('b')!, `${pct}%`);
+    text($('cover').querySelector('small')!, `파괴 ${sim.covers.length - alive}`);
+    ($('cover').querySelector('.bar i') as HTMLElement).style.transform = `scaleX(${alive / sim.covers.length})`;
+
     $('respawn').classList.toggle('show', !p.alive);
-    if (!p.alive) text($('respawn').querySelector('b')!, String(Math.max(1, Math.ceil(p.respawnT))));
+    if (!p.alive) this.deployment(sim);
 
     this.placeMarkers(sim, cam, W, H);
     this.minimap(sim);
   }
 
-  killedBy(by: Soldier): void {
-    $('respawn').querySelector('p')!.innerHTML =
-      by.brain ? `<span class="enemy">${by.name}</span>의 ${by.loadout.def.label}에 쓰러졌습니다` : '자신의 수류탄에 쓰러졌습니다';
+  killedBy(by: Soldier, cause: Cause): void {
+    const how = cause === 'barrel' ? '드럼통 폭발' : cause === 'grenade' ? '수류탄' : WEAPONS[cause].label;
+    $('deathmsg').innerHTML = by.brain ? `<span class="${by.team}">${by.name}</span>의 ${how}에 쓰러졌습니다` : `자신이 일으킨 ${how}에 쓰러졌습니다`;
+  }
+
+  /** 배치 화면: 축약 지도, 거점 단추, 원형 타이머 */
+  private deployment(sim: Sim): void {
+    const options = sim.spawnOptions();
+    for (const o of options) {
+      const el = this.spots[o.id];
+      el.classList.toggle('on', o.selected);
+      el.setAttribute('aria-pressed', String(o.selected));
+      el.setAttribute('aria-disabled', String(!o.selectable));
+      el.dataset.owner = o.id === 'hq' ? 'ally' : sim.points[SPAWN_IDS.indexOf(o.id) - 1]!.owner;
+      text(el.querySelector('small')!, o.reason || SPAWN_NAME[o.id]);
+      el.setAttribute('aria-label', `${SPAWN_NAME[o.id]} ${o.reason ? `잠김, ${o.reason}` : '선택 가능'}`);
+    }
+    const t = Math.max(0, sim.player.respawnT);
+    const timer = $('respawn').querySelector('.timer')!;
+    text(timer.querySelector('b')!, String(Math.max(1, Math.ceil(t))));
+    timer.querySelector('.arc')!.setAttribute('stroke-dasharray', `${((1 - t / PLAYER_RESPAWN) * 100).toFixed(1)} 100`);
+    const pick = SPAWN_NAME[options.find((o) => o.selected)?.id ?? 'hq'];
+    text($('deploy-ok'), this.confirmed ? `${pick} 투입 대기` : `${pick}에 배치`);
+    $('deploy').classList.toggle('confirmed', this.confirmed);
+
+    const c = this.deploy;
+    const { width: w, height: h } = c.canvas;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(this.map, 0, 0, w, h);
+    c.setTransform(w / HALF_X / 2, 0, 0, h / HALF_Z / 2, w / 2, h / 2);
+    for (const q of sim.points) {
+      c.globalAlpha = 0.34;
+      c.fillStyle = MAP_COLOR[q.owner];
+      c.beginPath();
+      c.arc(q.x, q.z, q.r, 0, 7);
+      c.fill();
+    }
+    c.globalAlpha = 1;
+    c.strokeStyle = 'rgba(10,12,20,.8)';
+    c.lineWidth = 0.5;
+    for (const s of sim.soldiers) {
+      // 적은 사격으로 위치가 드러난 경우에만 보인다
+      if (!s.alive || !s.brain || (s.team === 'enemy' && sim.time - s.shotAt > 2.5)) continue;
+      c.fillStyle = MAP_COLOR[s.team];
+      c.beginPath();
+      c.arc(s.x, s.z, 1.35, 0, 7);
+      c.stroke();
+      c.fill();
+    }
+    // 쓰러진 자리
+    const { x, z } = sim.player;
+    c.beginPath();
+    for (const k of [-1, 1]) {
+      c.moveTo(x - 2, z - 2 * k);
+      c.lineTo(x + 2, z + 2 * k);
+    }
+    c.lineWidth = 2;
+    c.stroke();
+    c.lineWidth = 1;
+    c.strokeStyle = '#fff';
+    c.stroke();
+  }
+
+  /** 날아오는 적 수류탄: 화면 중앙 둘레의 방향 아이콘 + 남은 신관·거리 */
+  private warnGrenade(sim: Sim, W: number, H: number): void {
+    const el = $('nadewarn');
+    const g = sim.incoming();
+    el.classList.toggle('show', !!g);
+    if (!g) return;
+    const a = (g.angleDeg * Math.PI) / 180;
+    const r = Math.min(W, H) * 0.3;
+    el.style.transform = `translate(${(Math.sin(a) * r).toFixed(1)}px, ${(-Math.cos(a) * r).toFixed(1)}px)`;
+    el.style.setProperty('--a', `${g.angleDeg.toFixed(1)}deg`);
+    el.classList.toggle('hot', g.ttl < 0.9);
+    text(el.querySelector('b')!, `${g.ttl.toFixed(1)}초`);
+    text(el.querySelector('small')!, `${Math.round(g.dist)}m`);
+  }
+
+  private shouts(sim: Sim, cam: THREE.PerspectiveCamera, W: number, H: number): void {
+    for (let i = this.callouts.length - 1; i >= 0; i--) {
+      const { el, who, until } = this.callouts[i]!;
+      v.set(who.x, who.y + 2.35, who.z).applyMatrix4(cam.matrixWorldInverse);
+      const seen = v.z < -1 && v.z > -55;
+      v.applyMatrix4(cam.projectionMatrix);
+      el.style.opacity = seen ? '1' : '0';
+      if (seen) el.style.transform = `translate(${((v.x * 0.5 + 0.5) * W).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * H).toFixed(1)}px) translate(-50%, -100%)`;
+      if (sim.time < until && who.alive) continue;
+      el.remove();
+      this.callouts.splice(i, 1);
+    }
   }
 
   private point(q: Point, el: HTMLElement): void {
@@ -183,6 +377,11 @@ export class Hud {
 
   private placeMarkers(sim: Sim, cam: THREE.PerspectiveCamera, W: number, H: number): void {
     const show = sim.player.alive && sim.player.ads < 0.5;
+    if (this.panel.key !== `${W}x${H}`) {
+      const r = $('cover').getBoundingClientRect();
+      this.panel = { x: r.right + 26, y: r.bottom + 34, key: `${W}x${H}` };
+    }
+    const edge: number[] = [];
     sim.points.forEach((q, i) => {
       const el = this.markers[i]!;
       const d = Math.hypot(q.x - sim.player.x, q.z - sim.player.z);
@@ -197,7 +396,13 @@ export class Hud {
         y = H * 0.5;
       }
       x = clamp(x, 34, W - 34);
-      y = clamp(y, 118, H - 210);
+      // 왼쪽 위 미니맵·엄폐물 표시와 겹치지 않게 아래로 민다
+      y = clamp(y, x < this.panel.x ? this.panel.y : 118, H - 210);
+      // 같은 화면 가장자리에 몰린 거점 표시는 세로로 벌린다
+      if (x <= 34 || x >= W - 34) {
+        while (edge.some((e) => Math.sign(e) === Math.sign(x - W / 2) && Math.abs(Math.abs(e) - y) < 54)) y += 54;
+        edge.push(x < W / 2 ? -y : y);
+      }
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
       el.style.setProperty('--c', TEAM_CSS[q.owner]);
       text(el.lastElementChild as HTMLElement, `${Math.round(d)}m`);
@@ -219,7 +424,7 @@ export class Hud {
     c.drawImage(this.map, -HALF_X, -HALF_Z, HALF_X * 2, HALF_Z * 2);
     for (const q of sim.points) {
       c.globalAlpha = 0.28;
-      c.fillStyle = { ally: '#4fb0ff', enemy: '#ff5b45', neutral: '#e8e8e8' }[q.owner];
+      c.fillStyle = MAP_COLOR[q.owner];
       c.beginPath();
       c.arc(q.x, q.z, q.r, 0, 7);
       c.fill();
@@ -261,7 +466,7 @@ export class Hud {
       let [x, y] = toMap(q.x, q.z);
       x = clamp(x, 18, S - 18);
       y = clamp(y, 18, S - 18);
-      c.fillStyle = { ally: '#1f74c4', enemy: '#c23a28', neutral: '#5e616b' }[q.owner];
+      c.fillStyle = MAP_CHIP[q.owner];
       c.beginPath();
       c.arc(x, y, 14, 0, 7);
       c.fill();
@@ -292,6 +497,22 @@ export class Hud {
     c.stroke();
     c.fill();
   }
+}
+
+/** 조준경 눈금. viewBox 100 = ADS 시야각의 절반이라 눈금이 실제 거리와 맞는다. */
+function drawScope(): void {
+  const half = Math.tan((WEAPONS.dmr.adsFov * Math.PI) / 360);
+  let lines = 'M-74 0H-5M5 0H74M0 -74V-5M0 5V74';
+  const thick = 'M-78 0H-34M34 0H78M0 -78V-52M0 60V78';
+  let marks = '';
+  for (let i = 1; i <= 6; i++) for (const s of [-1, 1]) lines += `M${s * i * 5} ${i % 2 ? -1.3 : -2.2}V${i % 2 ? 1.3 : 2.2}`;
+  // 거리 눈금: 머리를 중앙에 맞췄을 때 발끝이 닿는 선이 그 병사까지의 거리
+  for (const d of [25, 40, 60, 90]) {
+    const y = ((1.75 / d / half) * 100).toFixed(1);
+    lines += `M-5 ${y}H5`;
+    marks += `<text x="7.500" y="${y}">${d}</text>`;
+  }
+  $('scope').querySelector('svg')!.outerHTML = `<svg viewBox="-100 -100 200 200"><path class="halo" d="${lines}"/><path class="halo wide" d="${thick}"/><path class="line" d="${lines}"/><path class="line wide" d="${thick}"/><circle class="dot" r=".9"/>${marks}</svg>`;
 }
 
 function drawMap(l: Layout): HTMLCanvasElement {

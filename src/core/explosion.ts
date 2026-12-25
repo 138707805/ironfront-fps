@@ -13,20 +13,28 @@ export const GRENADE = {
   size: 0.09,
 } as const;
 
+export interface Blast {
+  radius: number;
+  damage: number;
+  core: number;
+}
+/** 빨간 드럼통 폭발 */
+export const BARREL_BLAST: Blast = { radius: 7, damage: 130, core: 1.8 };
+
 /** 핵심 반경 안은 최대, 이후 가장자리까지 선형 감소. 엄폐물에 가리면 0. */
-export function blastDamage(dist: number, covered = false): number {
+export function blastDamage(dist: number, covered = false, b: Blast = GRENADE): number {
   if (covered) return 0;
-  const k = clamp((dist - GRENADE.core) / (GRENADE.radius - GRENADE.core), 0, 1);
-  return GRENADE.damage * (1 - k);
+  const k = clamp((dist - b.core) / (b.radius - b.core), 0, 1);
+  return b.damage * (1 - k);
 }
 
 /** 가슴과 머리 중 하나라도 보이면 맞은 것으로 본다. */
-export function blastAt(c: Vec3, s: Vec3 & { height: number }, solids: readonly Solid[]): number {
+export function blastAt(c: Vec3, s: Vec3 & { height: number }, solids: readonly Solid[], b: Blast = GRENADE): number {
   const chest = { x: s.x, y: s.y + s.height * 0.6, z: s.z };
   const head = { x: s.x, y: s.y + s.height * 0.95, z: s.z };
   const dist = Math.hypot(c.x - chest.x, c.y - chest.y, c.z - chest.z);
-  if (dist >= GRENADE.radius) return 0;
-  return blastDamage(dist, blocked(c, chest, solids) && blocked(c, head, solids));
+  if (dist >= b.radius) return 0;
+  return blastDamage(dist, blocked(c, chest, solids) && blocked(c, head, solids), b);
 }
 
 export interface Grenade extends Vec3 {
@@ -62,4 +70,20 @@ export function stepGrenade(g: Grenade, dt: number, solids: readonly Solid[]): b
     }
   }
   return bounced;
+}
+
+/** from에서 to까지 t초 만에 닿는 포물선 초속도 */
+export function lob(from: Vec3, to: Vec3, t: number): { vx: number; vy: number; vz: number } {
+  return {
+    vx: (to.x - from.x) / t,
+    vy: (to.y - from.y) / t + (GRENADE.gravity * t) / 2,
+    vz: (to.z - from.z) / t,
+  };
+}
+
+/** 튕김까지 미리 굴려 본 폭발 지점 */
+export function predictBlast(g: Grenade, solids: readonly Solid[]): Vec3 {
+  const p = { ...g };
+  while (p.fuse > 0) stepGrenade(p, 1 / 60, solids);
+  return { x: p.x, y: p.y, z: p.z };
 }

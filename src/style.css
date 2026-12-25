@@ -54,6 +54,7 @@ svg {
 
 #view,
 #vignette,
+#blast,
 #scope,
 #hud,
 #touch,
@@ -72,7 +73,7 @@ svg {
 #view.ready {
   opacity: 1;
 }
-[data-phase="playing"]:not(.touch) #view {
+[data-phase="playing"]:not(.touch, .dead) #view {
   cursor: none;
 }
 #hud,
@@ -217,8 +218,58 @@ kbd {
 .icon-btn[aria-pressed="true"] .off {
   display: inline;
 }
-.icon-btn[aria-pressed="true"] {
+.js-mute[aria-pressed="true"] {
   color: var(--enemy);
+}
+.icon-btn.js-assist[aria-pressed="true"] {
+  color: var(--amber);
+}
+.icon-btn.js-assist[aria-pressed="false"] {
+  color: rgba(246, 236, 216, 0.45);
+}
+/* 조준 보조 켜기/끄기: 터치 기기에서만 보인다 */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  font: 700 15px var(--num);
+  color: var(--cream);
+  background: var(--panel);
+  clip-path: var(--cut);
+}
+.toggle svg {
+  width: 20px;
+  height: 20px;
+}
+.toggle i {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: background 0.15s;
+}
+.toggle i::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: translate 0.15s;
+}
+.toggle[aria-pressed="true"] i {
+  background: var(--amber);
+}
+.toggle[aria-pressed="true"] i::after {
+  translate: 18px 0;
+}
+body:not(.touch) .js-assist {
+  display: none;
 }
 @keyframes rise {
   from {
@@ -355,6 +406,32 @@ kbd {
   background: rgba(14, 16, 24, 0.55);
   clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
 }
+#cover {
+  position: absolute;
+  top: calc(204px + var(--st));
+  left: calc(16px + var(--sl));
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 3px 10px;
+  width: 184px;
+  padding: 5px 11px 7px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--panel);
+}
+#cover b {
+  font-size: 15px;
+}
+#cover small {
+  font-size: 12px;
+  color: var(--dim);
+}
+#cover .bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  color: #d9a860;
+}
 .sys {
   position: absolute;
   top: calc(14px + var(--st));
@@ -381,7 +458,7 @@ kbd {
   animation: feed 0.18s ease-out;
 }
 #killfeed li.me {
-  background: rgba(255, 178, 74, 0.32);
+  background: linear-gradient(rgba(255, 178, 74, 0.24), rgba(255, 178, 74, 0.24)), var(--panel);
   box-shadow: inset 3px 0 var(--amber);
 }
 #killfeed em {
@@ -398,6 +475,16 @@ kbd {
 }
 #killfeed .hs {
   color: var(--amber);
+}
+#killfeed li.combo {
+  background: linear-gradient(90deg, rgba(196, 84, 16, 0.9), rgba(120, 34, 12, 0.86));
+}
+#killfeed li.combo .enemy {
+  color: #ffd2c8;
+}
+#killfeed .x {
+  color: #fff3d6;
+  font-size: 1.15em;
 }
 @keyframes feed {
   from {
@@ -483,7 +570,8 @@ kbd {
 }
 #crosshair,
 #hitmarker,
-#hurtdir {
+#assist,
+#nadewarn {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -493,7 +581,7 @@ kbd {
 #crosshair i {
   position: absolute;
   background: #fff;
-  box-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
+  box-shadow: 0 0 0 1px rgba(8, 10, 16, 0.72), 0 0 4px rgba(0, 0, 0, 0.5);
 }
 #crosshair i:nth-child(-n + 2) {
   width: 10px;
@@ -524,7 +612,7 @@ kbd {
   width: 2px;
   height: 2px;
   background: #fff;
-  box-shadow: 0 0 2px #000;
+  box-shadow: 0 0 0 1px rgba(8, 10, 16, 0.72);
 }
 #crosshair.foe i,
 #crosshair.foe u {
@@ -538,11 +626,11 @@ kbd {
 #hitmarker i {
   position: absolute;
   width: 13px;
-  height: 2.5px;
-  top: -1px;
+  height: 3px;
+  top: -1.5px;
   left: 7px;
   background: currentColor;
-  box-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+  box-shadow: 0 0 0 1px rgba(8, 10, 16, 0.75), 0 0 6px rgba(0, 0, 0, 0.5);
   transform-origin: -7px 50%;
 }
 #hitmarker i:nth-child(2) {
@@ -577,22 +665,201 @@ kbd {
     opacity: 0;
   }
 }
-#hurtdir {
+/* 조준 보조 작동 표시: 조준선 네 귀의 작은 점 */
+#assist {
   opacity: 0;
+  transition: opacity 0.12s;
 }
-#hurtdir::before {
+#assist::before,
+#assist::after {
   content: "";
   position: absolute;
-  left: -62px;
-  top: -172px;
-  width: 124px;
-  height: 30px;
-  background: radial-gradient(ellipse at 50% 130%, transparent 58%, #ff4a35 60%, rgba(255, 74, 53, 0) 78%);
+  left: -19px;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 1px rgba(8, 10, 16, 0.7);
+  transform: translate(0, 19px);
+}
+#assist::after {
+  left: 13px;
+}
+#assist.show {
+  opacity: 1;
+}
+
+/* 피격 방향 호 */
+#hitdir {
+  --d: clamp(270px, 60vmin, 430px);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2);
+  overflow: visible;
+}
+#hitdir g {
+  opacity: 0;
+}
+#hitdir .edge {
+  fill: none;
+  stroke: #ff4a35;
+  stroke-width: 8;
+  filter: drop-shadow(0 0 3px rgba(60, 0, 0, 0.9));
+}
+#hitdir .tip {
+  fill: #ffd9cf;
+}
+#hitdir .heavy .edge {
+  stroke: #ff2412;
+  stroke-width: 19;
+}
+
+/* 수류탄 접근 경고 */
+#nadewarn {
+  display: none;
+  color: #ffd23c;
+  will-change: transform;
+}
+#nadewarn.show {
+  display: block;
+}
+#nadewarn svg {
+  position: absolute;
+  left: -23px;
+  top: -23px;
+  width: 46px;
+  height: 46px;
+  padding: 9px;
+  border-radius: 50%;
+  color: #1b1206;
+  background: currentColor;
+  background: #ffd23c;
+  box-shadow: 0 0 0 3px rgba(14, 16, 24, 0.75), 0 0 18px rgba(255, 200, 40, 0.55);
+  animation: warn 0.32s ease-in-out infinite alternate;
+}
+#nadewarn i {
+  position: absolute;
+  rotate: var(--a);
+}
+#nadewarn i::before {
+  content: "";
+  position: absolute;
+  left: -11px;
+  top: -46px;
+  width: 22px;
+  height: 15px;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 100%, 50% 70%, 0 100%);
+}
+#nadewarn :is(b, small) {
+  position: absolute;
+  top: 28px;
+  left: 0;
+  translate: -50% 0;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+#nadewarn small {
+  top: 49px;
+  font-size: 14px;
+  color: #fff;
+}
+#nadewarn.hot {
+  color: #ff5b34;
+}
+#nadewarn.hot svg {
+  background: #ff5b34;
+  animation-duration: 0.14s;
+}
+@keyframes warn {
+  to {
+    transform: scale(1.16);
+  }
+}
+.callout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 10px 3px;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #1b1206;
+  background: #ffd23c;
+  text-shadow: none;
+  clip-path: polygon(0 0, 100% 0, 100% 78%, 56% 78%, 50% 100%, 44% 78%, 0 78%);
+  padding-bottom: 10px;
+}
+.callout.ally {
+  color: #fff;
+  background: #1f74c4;
+}
+
+/* 연속 처치 배너 */
+#streak {
+  position: absolute;
+  left: 50%;
+  top: calc(29% + 8px);
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  visibility: hidden;
+  opacity: 0;
+}
+#streak.show {
+  visibility: visible;
+  opacity: 1;
+  animation: streak 0.42s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+#streak b {
+  font-size: clamp(28px, 4vw, 48px);
+  font-weight: 900;
+  line-height: 1.05;
+  font-style: italic;
+  color: #ffd27c;
+  -webkit-text-stroke: 5px rgba(24, 10, 4, 0.82);
+  paint-order: stroke fill;
+}
+#streak .combo {
+  display: flex;
+  gap: 3px;
+  color: #ff9b34;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+#streak .combo svg {
+  width: 23px;
+  height: 28px;
+}
+#streak .bar {
+  width: 150px;
+  height: 4px;
+  color: #ffb24a;
+}
+#streak:not([data-count="2"]) b {
+  color: #ff9b34;
+}
+#streak:not([data-count="2"], [data-count="3"]) b {
+  color: #ff5f36;
+}
+@keyframes streak {
+  0% {
+    opacity: 0;
+    transform: scale(2.1) rotate(-4deg);
+  }
 }
 #score {
   position: absolute;
   left: 50%;
   top: calc(50% + 62px);
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 1px 3px rgba(0, 0, 0, 0.8);
   translate: -50% 0;
   display: grid;
   justify-items: center;
@@ -625,10 +892,13 @@ kbd {
 .hp,
 .ammo {
   position: absolute;
-  bottom: calc(22px + var(--sb));
+  bottom: calc(18px + var(--sb));
+  padding: 9px 16px;
+  background: linear-gradient(90deg, rgba(12, 14, 22, 0.66), rgba(12, 14, 22, 0.4));
+  clip-path: var(--cut);
 }
 .hp {
-  left: calc(24px + var(--sl));
+  left: calc(16px + var(--sl));
   display: flex;
   align-items: center;
   gap: 14px;
@@ -650,7 +920,7 @@ kbd {
   color: var(--enemy);
 }
 .ammo {
-  right: calc(24px + var(--sr));
+  right: calc(16px + var(--sr));
   display: grid;
   justify-items: end;
   gap: 5px;
@@ -664,7 +934,7 @@ kbd {
 .slots span {
   padding: 2px 9px;
   color: var(--dim);
-  background: var(--panel);
+  background: rgba(246, 236, 216, 0.1);
 }
 .slots .on {
   color: var(--ink);
@@ -702,29 +972,207 @@ kbd {
   background: #9cc46a;
   box-shadow: inset -3px -3px 0 rgba(0, 0, 0, 0.28);
 }
+/* ---------- 배치 선택 ---------- */
 #respawn {
   position: absolute;
   inset: 0;
   display: none;
   place-content: center;
   justify-items: center;
-  gap: 6px;
-  text-align: center;
-  background: radial-gradient(rgba(60, 12, 10, 0.25), rgba(14, 6, 8, 0.8));
+  gap: 10px;
+  padding: calc(10px + var(--st)) calc(12px + var(--sr)) calc(10px + var(--sb)) calc(12px + var(--sl));
+  background: radial-gradient(rgba(14, 10, 14, 0.1) 40%, rgba(40, 8, 8, 0.66));
 }
 #respawn.show {
   display: grid;
 }
-#respawn p {
-  font-size: 22px;
+#deathmsg {
+  padding: 3px 18px;
+  font-size: 18px;
   font-weight: 700;
+  background: rgba(40, 10, 10, 0.6);
 }
-#respawn b {
-  font-size: 92px;
-  line-height: 1.1;
+#deploy {
+  display: grid;
+  gap: 11px;
+  width: min(500px, 100%);
+  padding: 13px 15px;
+  background: rgba(12, 14, 22, 0.72);
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+  animation: rise 0.28s ease-out both;
+}
+#deploy h2 {
+  font-size: 23px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+#deploy h2 small {
+  margin-left: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dim);
+}
+.deploy-map {
+  position: relative;
+}
+.deploy-map canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 10 / 7;
+  opacity: 0.88;
+  box-shadow: inset 0 0 0 1px #000;
+}
+.spot {
+  position: absolute;
+  left: clamp(37px, var(--x), calc(100% - 37px));
+  top: clamp(37px, var(--y), calc(100% - 37px));
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  width: 74px;
+  padding: 6px 2px;
+  translate: -50% -50%;
+  background: none;
+  text-shadow: 0 0 4px #000, 0 1px 3px #000;
+}
+.spot b {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  font-size: 19px;
+  line-height: 1;
+  color: #fff;
+  background: #1f74c4;
+  border: 3px solid #cfe7ff;
+  border-radius: 50%;
+  text-shadow: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  transition: scale 0.12s;
+}
+.spot small {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.spot kbd {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  min-width: 0;
+  padding: 0 5px;
+  font-size: 11px;
+  translate: 13px 0;
+}
+.touch .spot kbd {
+  display: none;
+}
+.spot:hover b {
+  scale: 1.1;
+}
+.spot.on b {
+  color: #1b1206;
+  background: var(--amber);
+  border-color: #fff;
+  box-shadow: 0 0 0 5px rgba(255, 178, 74, 0.42), 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+.spot.on small {
   color: var(--amber);
 }
-[data-phase] #hud:has(#respawn.show) :is(#crosshair, #hitmarker) {
+.spot .lock {
+  display: none;
+  position: absolute;
+  right: -9px;
+  bottom: -7px;
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  color: #fff;
+  background: #15171f;
+  border-radius: 50%;
+}
+.spot[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+.spot[aria-disabled="true"] b {
+  scale: 1;
+  background: #4c4f59;
+  border-color: #9a9ca6;
+}
+.spot[aria-disabled="true"][data-owner="enemy"] b {
+  background: #8f3022;
+  border-color: #ff8d7c;
+}
+.spot[aria-disabled="true"] .lock {
+  display: block;
+}
+.spot.deny {
+  animation: deny 0.3s;
+}
+@keyframes deny {
+  25%,
+  75% {
+    transform: translateX(-6px);
+  }
+  50% {
+    transform: translateX(6px);
+  }
+}
+.deploy-side {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.deploy-side .btn {
+  flex: 1;
+  min-height: 50px;
+}
+.timer {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+}
+.timer svg {
+  position: absolute;
+  inset: 0;
+}
+.timer circle {
+  fill: rgba(0, 0, 0, 0.3);
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 6;
+}
+.timer .arc {
+  fill: none;
+  stroke: var(--amber);
+  transform: rotate(-90deg);
+  transform-origin: 50%;
+}
+.timer b {
+  position: relative;
+  font-size: 31px;
+  line-height: 1;
+}
+#deploy-why:empty {
+  display: none;
+}
+#deploy-why {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ff9c8c;
+}
+/* 배치를 확정하면 전장이 보이도록 지도를 걷는다 */
+#deploy.confirmed :is(.deploy-map, h2, #deploy-why) {
+  display: none;
+}
+#deploy.confirmed {
+  width: 300px;
+}
+/* 쓰러진 동안에는 전투 표시를 걷어 배치 화면에 집중시킨다 */
+.dead :is(#crosshair, #hitmarker, #capture, #banner, .hp, .ammo, #streak, #hitdir, #score) {
   visibility: hidden;
 }
 
@@ -734,44 +1182,89 @@ kbd {
   opacity: 0;
   background: radial-gradient(ellipse at center, transparent 42%, rgba(196, 24, 12, 0.36) 74%, rgba(130, 8, 4, 0.82));
 }
+/* 가까운 폭발: 렌즈에 번진 빛과 먼지 얼룩 */
+#blast {
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(circle at 18% 24%, rgba(255, 190, 120, 0.3) 0 3.2vmin, transparent 3.7vmin),
+    radial-gradient(circle at 81% 19%, rgba(255, 170, 100, 0.24) 0 5vmin, transparent 5.6vmin),
+    radial-gradient(circle at 70% 77%, rgba(255, 200, 140, 0.26) 0 2.2vmin, transparent 2.6vmin),
+    radial-gradient(circle at 27% 82%, rgba(255, 170, 100, 0.2) 0 6vmin, transparent 6.6vmin),
+    radial-gradient(circle at 91% 58%, rgba(255, 210, 160, 0.28) 0 1.5vmin, transparent 1.9vmin),
+    radial-gradient(circle at 8% 55%, rgba(255, 200, 150, 0.24) 0 2vmin, transparent 2.4vmin),
+    radial-gradient(ellipse at 50% 50%, rgba(255, 150, 70, 0.16), rgba(255, 110, 40, 0.42));
+}
 #scope {
+  --r: min(39vw, 39vh);
   pointer-events: none;
   display: none;
-  background: radial-gradient(circle at center, transparent 0 min(39vw, 39vh), #05060a min(39.6vw, 39.6vh));
+  background: radial-gradient(circle at center, transparent 0 var(--r), #05060a calc(var(--r) + 2px));
 }
 #scope.show {
   display: block;
-}
-#scope::before,
-#scope::after {
-  content: "";
-  position: absolute;
-  background: rgba(8, 8, 10, 0.92);
-}
-#scope::before {
-  left: calc(50% - min(39vw, 39vh));
-  right: calc(50% - min(39vw, 39vh));
-  top: calc(50% - 0.75px);
-  height: 1.5px;
-}
-#scope::after {
-  top: calc(50% - min(39vw, 39vh));
-  bottom: calc(50% - min(39vw, 39vh));
-  left: calc(50% - 0.75px);
-  width: 1.5px;
 }
 #scope i {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: min(78vw, 78vh);
-  height: min(78vw, 78vh);
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
   translate: -50% -50%;
   border-radius: 50%;
-  box-shadow: inset 0 0 60px 26px rgba(0, 0, 0, 0.62);
-  background:
-    radial-gradient(circle, #ff3524 0 2px, transparent 2.6px),
-    repeating-linear-gradient(0deg, transparent 0 23px, rgba(8, 8, 10, 0.85) 23px 24.5px) 50% 75% / 13px 50% no-repeat;
+  box-shadow: inset 0 0 0 3px #0a0b10, inset 0 0 42px 16px rgba(0, 0, 0, 0.6);
+}
+/* 눈금: 검은 선 둘레에 밝은 외곽선을 둘러 하늘과 그늘 모두에서 읽힌다 */
+#scope svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--h, 100vh);
+  height: var(--h, 100vh);
+  translate: -50% -50%;
+  clip-path: circle(var(--r));
+}
+#scope path {
+  fill: none;
+  stroke: #0a0b10;
+  stroke-width: 0.42;
+}
+#scope .halo {
+  stroke: rgba(255, 248, 230, 0.62);
+  stroke-width: 0.95;
+}
+#scope .wide {
+  stroke-width: 1.5;
+}
+#scope .halo.wide {
+  stroke-width: 2.1;
+}
+#scope .dot {
+  fill: #ff2a18;
+  stroke: rgba(255, 248, 230, 0.8);
+  stroke-width: 0.28;
+}
+#scope text,
+#scope b {
+  fill: #0a0b10;
+  stroke: rgba(255, 248, 230, 0.75);
+  stroke-width: 0.8;
+  paint-order: stroke;
+  font: 800 3.4px var(--num);
+  dominant-baseline: central;
+}
+#scope b {
+  position: absolute;
+  left: calc(50% + var(--r) * 0.36);
+  top: calc(50% + var(--r) * 0.62);
+  padding: 1px 9px;
+  font-size: 17px;
+  color: #fff;
+  background: rgba(8, 10, 16, 0.62);
+}
+#scope.foe b {
+  color: #ff8a78;
 }
 
 /* ---------- 일시정지 / 결과 ---------- */
@@ -849,7 +1342,7 @@ kbd {
 }
 
 /* ---------- 터치 ---------- */
-.touch[data-phase="playing"] #touch {
+.touch[data-phase="playing"]:not(.dead) #touch {
   display: block;
 }
 #touch {
@@ -944,10 +1437,11 @@ kbd {
 }
 .touch .hp,
 .touch .ammo {
-  bottom: calc(16px + var(--sb));
+  bottom: calc(10px + var(--sb));
+  padding: 6px 12px;
 }
 .touch .hp {
-  left: calc(18px + var(--sl));
+  left: calc(10px + var(--sl));
   gap: 8px;
 }
 .touch .hp .bar {
@@ -955,7 +1449,7 @@ kbd {
   height: 11px;
 }
 .touch .ammo {
-  right: calc(20px + var(--sr));
+  right: calc(10px + var(--sr));
   display: flex;
   align-items: center;
   gap: 12px;
@@ -976,6 +1470,18 @@ kbd {
 .touch #minimap {
   width: 118px;
   height: 118px;
+}
+.touch #cover {
+  top: calc(138px + var(--st));
+  width: 118px;
+  padding: 3px 8px 5px;
+  font-size: 11px;
+}
+.touch #cover b {
+  font-size: 13px;
+}
+.touch #cover small {
+  display: none;
 }
 .touch #btn-pause {
   display: grid;
@@ -1045,6 +1551,17 @@ body:not(.touch) #btn-pause {
     width: 118px;
     height: 118px;
   }
+  #cover,
+  .touch #cover {
+    top: calc(184px + var(--st));
+    left: 10px;
+    width: 118px;
+    padding: 3px 8px 5px;
+    font-size: 11px;
+  }
+  #cover small {
+    display: none;
+  }
   .sys {
     top: calc(62px + var(--st));
     right: 10px;
@@ -1066,6 +1583,19 @@ body:not(.touch) #btn-pause {
     top: calc(60px + var(--st));
     width: 130px;
     font-size: 13px;
+  }
+  .title-foot {
+    flex-wrap: wrap;
+  }
+  /* 수류탄 경고 고리와 겹치지 않게 연속 처치를 위로, 그동안 점령 알림은 아래로 */
+  #streak {
+    top: 23%;
+  }
+  #streak b {
+    font-size: 30px;
+  }
+  body:has(#streak.show) #banner {
+    top: 63%;
   }
   #banner {
     top: 26%;
@@ -1150,8 +1680,57 @@ body:not(.touch) #btn-pause {
   .modal {
     gap: 12px;
   }
-  #respawn b {
-    font-size: 58px;
+  .touch #cover {
+    top: calc(124px + var(--st));
+    width: 104px;
+  }
+  .toggle {
+    min-height: 38px;
+  }
+  #streak {
+    left: 28%;
+    top: 21%;
+  }
+  body:has(#streak.show, #nadewarn.show) #banner {
+    top: 78%;
+  }
+  #respawn {
+    gap: 5px;
+  }
+  #deathmsg {
+    font-size: 14px;
+  }
+  #deploy {
+    grid-template: auto 1fr auto / minmax(0, 300px) 172px;
+    width: auto;
+    gap: 6px 16px;
+    padding: 10px 14px;
+  }
+  .deploy-map {
+    grid-area: 1 / 1 / 4 / 2;
+  }
+  #deploy h2 {
+    font-size: 18px;
+  }
+  #deploy h2 small {
+    display: block;
+    margin: 0;
+    font-size: 12.5px;
+  }
+  .deploy-side {
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+  }
+  .deploy-side .btn {
+    flex: none;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px;
+    font-size: 16px;
+  }
+  #deploy.confirmed {
+    grid-template: auto / 220px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Sim } from '../core/sim';
-import { SWITCH_TIME, type WeaponId } from '../core/weapons';
+import type { WeaponId } from '../core/weapons';
 import { clamp, damp, lerp, smooth } from '../core/math';
 import { SUN } from './atmosphere';
 import { GeoBuilder } from './build';
@@ -30,6 +31,12 @@ interface Rig {
   adsZ: number;
   kick: number;
 }
+/** 재장전 동작의 기준이 되는 쉬는 자세 */
+interface Rest {
+  mag: THREE.Vector3;
+  left: THREE.Vector3;
+  bolt: number;
+}
 
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 });
 const mesh = (b: GeoBuilder, parent: THREE.Object3D): THREE.Mesh => {
@@ -37,6 +44,13 @@ const mesh = (b: GeoBuilder, parent: THREE.Object3D): THREE.Mesh => {
   parent.add(m);
   return m;
 };
+
+/** 총과 함께만 움직이는 오른손을 총몸 지오메트리에 합쳐 드로우콜을 줄인다. */
+function weld(root: THREE.Group, hand: THREE.Mesh): void {
+  const body = root.children[0] as THREE.Mesh;
+  hand.updateMatrix();
+  body.geometry = mergeGeometries([body.geometry, hand.geometry.applyMatrix4(hand.matrix)]);
+}
 
 /** 손: 손등 + 손가락 4 + 엄지 + 팔뚝. 원점은 손바닥. */
 function hand(right: boolean): GeoBuilder {
@@ -95,24 +109,23 @@ function rifle(): Rig {
   left.position.set(-0.004, -0.045, -0.25);
   const r = arm(true, 0.75, 0.42);
   r.position.set(0.004, -0.095, 0.085);
-  root.add(left, r);
+  root.add(left);
+  weld(root, r);
   return { root, mag, bolt, left, muzzle: new THREE.Vector3(0, 0.004, -0.62), sight: new THREE.Vector3(0, 0.0895, 0), hip: new THREE.Vector3(0.15, -0.165, -0.43), adsZ: -0.255, kick: 0.028 };
 }
 
 /** 팔뚝+소매가 화면 아래로 빠지도록 기울인 손 */
-function arm(right: boolean, pitch: number, yaw: number): THREE.Group {
-  const g = new THREE.Group();
-  mesh(hand(right), g);
-  const s = new THREE.Group();
-  s.rotation.set(pitch, yaw, 0, 'YXZ');
-  s.position.set(right ? 0.03 : -0.03, -0.012, 0.03);
-  mesh(new GeoBuilder()
-    .b(0, 0, 0.045, 0.062, 0.062, 0.06, GLOVE2)
-    .b(0, 0, 0.1, 0.075, 0.075, 0.07, SLEEVE2)
-    .b(0, 0, 0.25, 0.086, 0.088, 0.26, SLEEVE)
-    .b(0, 0.02, 0.18, 0.089, 0.03, 0.08, 0x36a4ff), s);
-  g.add(s);
-  return g;
+function arm(right: boolean, pitch: number, yaw: number): THREE.Mesh {
+  const b = hand(right);
+  const at = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).setPosition(right ? 0.03 : -0.03, -0.012, 0.03);
+  const part = (y: number, z: number, w: number, h: number, d: number, c: number): void => {
+    b.geo(new THREE.BoxGeometry(w, h, d).translate(0, y, z), at, c);
+  };
+  part(0, 0.045, 0.062, 0.062, 0.06, GLOVE2);
+  part(0, 0.1, 0.075, 0.075, 0.07, SLEEVE2);
+  part(0, 0.25, 0.086, 0.088, 0.26, SLEEVE);
+  part(0.02, 0.18, 0.089, 0.03, 0.08, 0x36a4ff);
+  return new THREE.Mesh(b.build(), mat);
 }
 
 function reticle(): THREE.CanvasTexture {
@@ -170,7 +183,8 @@ function dmr(): Rig {
   left.position.set(-0.004, -0.05, -0.27);
   const r = arm(true, 0.75, 0.42);
   r.position.set(0.004, -0.094, 0.112);
-  root.add(left, r);
+  root.add(left);
+  weld(root, r);
   return { root, mag, bolt, left, muzzle: new THREE.Vector3(0, 0.002, -0.79), sight: new THREE.Vector3(0, 0.092, 0), hip: new THREE.Vector3(0.155, -0.175, -0.46), adsZ: -0.2, kick: 0.06 };
 }
 
@@ -204,8 +218,60 @@ function shotgun(): Rig {
   left.position.set(-0.004, -0.05, -0.33);
   const r = arm(true, 0.7, 0.42);
   r.position.set(0.004, -0.058, 0.15);
-  root.add(left, r);
+  root.add(left);
+  weld(root, r);
   return { root, mag, bolt, left, muzzle: new THREE.Vector3(0, 0.018, -0.64), sight: new THREE.Vector3(0, 0.0535, 0), hip: new THREE.Vector3(0.15, -0.15, -0.44), adsZ: -0.34, kick: 0.085 };
+}
+
+/** VP-9: 짧은 총열, 앞쪽 탄창, 접이식 골조 개머리판. 가늠자 구멍 속에 가늠쇠가 정확히 겹친다. */
+function smg(): Rig {
+  const root = new THREE.Group();
+  const P = 0x3d5a66;
+  const P2 = 0x2e4650;
+  const b = new GeoBuilder();
+  // 총몸, 덮개, 통풍구
+  b.b(0, 0.006, -0.01, 0.05, 0.062, 0.3, P).b(0, -0.034, 0.02, 0.044, 0.024, 0.22, P2).b(0, 0.04, -0.01, 0.034, 0.01, 0.29, GUN2);
+  for (let i = 0; i < 9; i++) b.b(0, 0.0465, -0.13 + i * 0.026, 0.028, 0.005, 0.011, DARK);
+  b.b(0, 0.0, -0.215, 0.044, 0.05, 0.12, P2);
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.b(s * 0.0225, 0.004, -0.255 + i * 0.027, 0.003, 0.026, 0.012, DARK, 0.35);
+  // 총열과 소음기형 소염기
+  b.tube(0, 0.006, -0.3, 0.0105, 0.07, DARK, 8).tube(0, 0.006, -0.345, 0.0175, 0.06, GUN, 8);
+  for (const s of [-1, 1]) b.b(s * 0.0175, 0.006, -0.35, 0.004, 0.008, 0.03, DARK);
+  // 전방 손잡이
+  b.b(0, -0.052, -0.215, 0.026, 0.055, 0.032, DARK, 0.2);
+  // 가늠쇠: 기둥 + 보호 귀
+  b.b(0, 0.052, -0.245, 0.024, 0.018, 0.018, GUN).b(0, 0.0735, -0.245, 0.0032, 0.0285, 0.004, 0xfff0d0);
+  for (const s of [-1, 1]) b.b(s * 0.0135, 0.076, -0.245, 0.0035, 0.034, 0.014, GUN);
+  // 가늠자: 속이 빈 고리
+  b.b(0, 0.055, 0.105, 0.026, 0.014, 0.018, GUN);
+  for (let i = 0; i < 10; i++) {
+    const t = (i / 10) * Math.PI * 2;
+    b.b(Math.sin(t) * 0.0165, 0.088 + Math.cos(t) * 0.0165, 0.105, 0.0112, 0.0042, 0.01, GUN2, 0, 0, -t);
+  }
+  // 탄창 삽입구, 방아쇠울, 권총 손잡이
+  b.b(0, -0.055, -0.075, 0.036, 0.05, 0.056, P2).b(0, -0.079, 0.035, 0.011, 0.005, 0.066, GUN).b(0, -0.066, 0.004, 0.011, 0.026, 0.005, GUN).b(0, -0.063, 0.038, 0.007, 0.022, 0.008, ORANGE, 0.3);
+  b.b(0, -0.096, 0.088, 0.033, 0.1, 0.043, DARK, -0.3).b(0, -0.096, 0.09, 0.036, 0.06, 0.028, GUN2, -0.3);
+  // 배출구, 조정간
+  b.b(0.0256, 0.012, 0.01, 0.002, 0.024, 0.06, DARK).b(0.027, -0.026, 0.07, 0.004, 0.008, 0.02, ORANGE).b(-0.027, -0.026, 0.07, 0.004, 0.008, 0.02, 0xd8d8d8);
+  // 접이식 골조 개머리판: 경첩 + 두 줄 지지대 + 어깨받이
+  b.b(0, 0.0, 0.15, 0.044, 0.05, 0.022, GUN).b(0.02, -0.004, 0.166, 0.01, 0.056, 0.014, ORANGE);
+  for (const y of [0.014, -0.028]) b.b(0, y, 0.225, 0.011, 0.011, 0.14, GUN2);
+  b.b(0, -0.01, 0.298, 0.028, 0.104, 0.014, DARK).b(0, -0.007, 0.245, 0.009, 0.034, 0.009, GUN2);
+  mesh(b, root);
+  // 긴 막대 탄창 + 잔탄 창
+  const m = new GeoBuilder().b(0, -0.05, 0, 0.026, 0.13, 0.04, DARK, 0.08).b(0, -0.122, -0.006, 0.031, 0.012, 0.047, ORANGE, 0.08);
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) m.b(s * 0.0132, -0.03 - i * 0.02, -0.001, 0.002, 0.008, 0.014, 0xe0b04a, 0.08);
+  const mag = mesh(m, root);
+  mag.position.set(0, -0.06, -0.075);
+  const bolt = mesh(new GeoBuilder().b(-0.032, 0.022, 0, 0.02, 0.009, 0.012, 0xa3a7ae).b(-0.043, 0.022, 0, 0.009, 0.015, 0.018, 0xa3a7ae), root);
+  bolt.position.set(0, 0, -0.1);
+  const left = arm(false, 1.1, -0.55);
+  left.position.set(-0.004, -0.062, -0.205);
+  const r = arm(true, 0.75, 0.42);
+  r.position.set(0.004, -0.092, 0.084);
+  root.add(left);
+  weld(root, r);
+  return { root, mag, bolt, left, muzzle: new THREE.Vector3(0, 0.006, -0.39), sight: new THREE.Vector3(0, 0.088, 0), hip: new THREE.Vector3(0.145, -0.16, -0.4), adsZ: -0.3, kick: 0.017 };
 }
 
 const tmp = new THREE.Vector3();
@@ -214,7 +280,8 @@ const tmp = new THREE.Vector3();
 export class ViewModel {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(56, 1, 0.01, 10);
-  private readonly rigs: Record<WeaponId, Rig> = { rifle: rifle(), dmr: dmr(), shotgun: shotgun() };
+  private readonly rigs: Record<WeaponId, Rig> = { rifle: rifle(), dmr: dmr(), shotgun: shotgun(), smg: smg() };
+  private readonly rest = Object.fromEntries(Object.entries(this.rigs).map(([k, r]) => [k, { mag: r.mag.position.clone(), left: r.left.position.clone(), bolt: r.bolt.position.z }])) as Record<WeaponId, Rest>;
   private readonly pivot = new THREE.Group();
   private readonly flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: starFlash(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
   private readonly light = new THREE.PointLight(0xffb060, 0, 3, 1.5);
@@ -269,6 +336,7 @@ export class ViewModel {
     const g = pl.loadout;
     const id = g.def.id;
     const rig = this.rigs[id];
+    const rest = this.rest[id];
     for (const [k, r] of Object.entries(this.rigs)) r.root.visible = k === id;
     const scoped = id === 'dmr' && pl.ads > 0.86;
     this.pivot.visible = pl.alive && !scoped;
@@ -291,7 +359,7 @@ export class ViewModel {
     const tilt = g.reloadT > 0 ? smooth(0, 0.16, rt) * (1 - smooth(0.82, 1, rt)) : 0;
     const out = g.reloadT > 0 ? smooth(0.14, 0.34, rt) * (1 - smooth(0.42, 0.66, rt)) : 0;
     const rack = g.reloadT > 0 ? smooth(0.7, 0.78, rt) * (1 - smooth(0.8, 0.88, rt)) : 0;
-    const swap = g.switchT > 0 ? Math.sin((g.switchT / SWITCH_TIME) * Math.PI * 0.5) : 0;
+    const swap = g.switchT > 0 ? Math.sin((g.switchT / g.def.swap) * Math.PI * 0.5) : 0;
     this.lift += (Math.max(swap, this.toss > 0.35 ? 1 : 0) - this.lift) * damp(22, dt);
 
     const free = 1 - ads * 0.93;
@@ -315,7 +383,7 @@ export class ViewModel {
     const cycle = id === 'shotgun' ? Math.sin(clamp((0.75 - this.pump) / 0.75, 0, 1) * Math.PI) * (this.pump > 0 ? 1 : 0) : this.pump;
     const pull = Math.max(cycle, rack);
     const isPump = id === 'shotgun';
-    rig.bolt.position.z = (isPump ? -0.33 : id === 'dmr' ? 0.05 : -0.01) + pull * (isPump ? 0.1 : 0.05);
+    rig.bolt.position.z = rest.bolt + pull * (isPump ? 0.1 : 0.05);
     if (isPump) {
       // 산탄을 한 발씩 밀어 넣는 동작
       const load = g.reloadT > 0 && rt > 0.15 && rt < 0.72 ? (rt * 7) % 1 : 0;
@@ -323,13 +391,11 @@ export class ViewModel {
       rig.mag.position.set(0, -0.12 + load * 0.085, -0.02 - load * 0.03);
       rig.left.position.set(-0.004 - (load ? 0.012 : 0), load ? -0.15 + load * 0.08 : -0.05, load ? -0.03 : -0.33 + pull * 0.1);
     } else {
-      const magY = id === 'rifle' ? -0.05 : -0.045;
-      rig.mag.visible = true;
-      rig.mag.position.y = magY - out * 0.34;
+      rig.mag.position.y = rest.mag.y - out * 0.34;
       rig.mag.rotation.x = out * 0.5;
-      const [lx, ly, lz] = id === 'rifle' ? [-0.004, -0.045, -0.25] : [-0.004, -0.05, -0.27];
+      const { x: lx, y: ly, z: lz } = rest.left;
       const grab = g.reloadT > 0 ? smooth(0.05, 0.16, rt) * (1 - smooth(0.66, 0.76, rt)) : 0;
-      rig.left.position.set(lerp(lx, -0.012, grab) + rack * 0.02, lerp(ly, magY - 0.1 - out * 0.34, grab), lerp(lz, -0.05, grab) + rack * 0.18);
+      rig.left.position.set(lerp(lx, -0.012, grab) + rack * 0.02, lerp(ly, rest.mag.y - 0.1 - out * 0.34, grab), lerp(lz, -0.05, grab) + rack * 0.18);
     }
 
     this.flashT -= dt;
@@ -340,7 +406,7 @@ export class ViewModel {
       tmp.copy(rig.muzzle).applyEuler(root.rotation).add(root.position);
       this.flash.position.copy(tmp);
       this.light.position.copy(tmp).z += 0.1;
-      this.flash.scale.setScalar((isPump ? 0.42 : 0.28) * lerp(1, 0.6, ads));
+      this.flash.scale.setScalar((isPump ? 0.42 : id === 'smg' ? 0.21 : 0.28) * lerp(1, 0.6, ads));
     }
     this.camera.quaternion.copy(cam.quaternion);
   }

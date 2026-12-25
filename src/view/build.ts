@@ -26,6 +26,8 @@ export class GeoBuilder {
   private n: number[] = [];
   private c: number[] = [];
   private idx: number[] = [];
+  /** 그림자를 드리우지 않는 잔부품의 인덱스 */
+  private fine: number[] = [];
 
   constructor(private readonly ao = false) {}
 
@@ -39,22 +41,27 @@ export class GeoBuilder {
     this.c.push(col.r * k, col.g * k, col.b * k);
   }
 
-  box(b: VBox, gain = 1): this {
+  /** hidden: 다른 박스에 완전히 가려 그릴 필요가 없는 면 (FACES 순서 비트) */
+  box(b: VBox, gain = 1, hidden = 0): this {
     col.setHex(b.c);
     eul.set(b.rx ?? 0, b.ry ?? 0, b.rz ?? 0);
     mat.compose(pos.set(b.x, b.y, b.z), quat.setFromEuler(eul), one);
     // 박스마다 미세한 명도 차이 → 같은 색이라도 면이 구분된다
     const j = Math.sin(b.x * 12.9898 + b.y * 4.1 + b.z * 78.233) * 43758.5453;
     const tint = gain * (0.96 + (j - Math.floor(j)) * 0.08);
-    for (const [fn, corners] of FACES) {
+    const dims = [b.w, b.h, b.d].sort((p, q) => q - p);
+    // 가는 테두리·리브의 그림자는 본체 그림자에 묻힌다. 기둥과 긴 난간은 남긴다.
+    const idx = dims[1]! >= 0.3 || b.h >= 2.7 || dims[0]! >= 10 || !this.ao ? this.idx : this.fine;
+    FACES.forEach(([fn, corners], face) => {
+      if (hidden & (1 << face)) return;
       nrm.set(fn[0]!, fn[1]!, fn[2]!).applyQuaternion(quat);
       const base = this.p.length / 3;
       for (const q of corners) {
         v.set((q[0]! * b.w) / 2, (q[1]! * b.h) / 2, (q[2]! * b.d) / 2).applyMatrix4(mat);
         this.vert(v.x, v.y, v.z, nrm.x, nrm.y, nrm.z, tint * (q[1]! < 0 ? 0.88 : 1.02));
       }
-      this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    });
     return this;
   }
 
@@ -95,10 +102,47 @@ export class GeoBuilder {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
-    g.setIndex(this.idx);
+    g.setIndex([...this.idx, ...this.fine]);
+    g.userData.casters = this.idx.length;
     g.computeBoundingSphere();
     return g;
   }
+}
+
+/** 그림자 패스에서는 지오메트리의 일부 인덱스 구간만 그린다. */
+export function shadowRange(m: THREE.Mesh, start: number, count: number, main = Infinity): void {
+  const g = m.geometry;
+  g.setDrawRange(0, main);
+  m.onBeforeShadow = () => g.setDrawRange(start, count);
+  m.onAfterShadow = () => g.setDrawRange(0, main);
+}
+
+const EPS = 0.004;
+/** 축정렬 박스마다, 이웃 박스 속이나 땅에 파묻혀 절대 보이지 않는 면을 찾는다. */
+export function hiddenFaces(boxes: readonly VBox[]): number[] {
+  const turned = (b: VBox): boolean => !!(b.rx || b.ry || b.rz);
+  const lo = (b: VBox): number[] => [b.x - b.w / 2, b.y - b.h / 2, b.z - b.d / 2];
+  const hi = (b: VBox): number[] => [b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2];
+  // 큰 불투명 박스만 가림막 후보로 삼고 x로 정렬해 후보를 줄인다
+  const walls = boxes.filter((b) => !turned(b) && !b.glow && b.w * b.h * b.d > 0.15).map((b) => ({ lo: lo(b), hi: hi(b) })).sort((p, q) => p.lo[0]! - q.lo[0]!);
+  return boxes.map((b) => {
+    if (turned(b)) return 0;
+    const [l, h] = [lo(b), hi(b)];
+    let bits = l[1]! < 0.02 ? 8 : 0;
+    for (const w of walls) {
+      if (w.lo[0]! > h[0]! + EPS) break;
+      if (w.hi[0]! < l[0]! - EPS || w.hi[2]! < l[2]! - EPS || w.lo[2]! > h[2]! + EPS || w.hi[1]! < l[1]! - EPS || w.lo[1]! > h[1]! + EPS) continue;
+      for (let f = 0; f < 6; f++) {
+        const a = f >> 1;
+        const [p, q] = [(a + 1) % 3, (a + 2) % 3];
+        if (w.lo[p]! > l[p]! + EPS || w.hi[p]! < h[p]! - EPS || w.lo[q]! > l[q]! + EPS || w.hi[q]! < h[q]! - EPS) continue;
+        // 면 바로 바깥이 가림막 속이면 보이지 않는다
+        const out = f % 2 ? l[a]! - EPS * 2 : h[a]! + EPS * 2;
+        if (w.lo[a]! < out && w.hi[a]! > out) bits |= 1 << f;
+      }
+    }
+    return bits;
+  });
 }
 
 /** 월드 좌표 기반 픽셀 결 노이즈. 단색 면에 질감을 주고, 멀어지면 사라져 반짝임을 막는다. */

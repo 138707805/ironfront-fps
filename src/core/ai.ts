@@ -1,11 +1,58 @@
 import { objectiveScore, inZone, type Point } from './conquest';
+import { GRENADE, lob, predictBlast, type Grenade } from './explosion';
 import { clamp, damp, lerp, wrapAngle, yawTo, type Vec3 } from './math';
 import { PHYS, stepBody } from './physics';
-import { blocked } from './solids';
+import { blocked, type Solid } from './solids';
 import type { Sim, Soldier } from './sim';
 
 const SIGHT = 62;
 const EYE = 0.2;
+
+export const BOT_NADE = {
+  min: 8, max: 26, cooldownMin: 12, cooldownMax: 20,
+  /** 외친 뒤 던지기까지 */
+  windup: 0.6,
+  /** 예상 폭발 지점이 표적에서 이보다 멀면 던지지 않는다 */
+  miss: 4.5,
+} as const;
+
+export interface NadeChance {
+  /** 남은 개인 쿨다운과 팀 간격 (0 이하면 가능) */
+  cooldown: number;
+  gap: number;
+  dist: number;
+  /** 방금까지 보이던 적이 엄폐물 뒤로 숨음 */
+  hidden: boolean;
+  /** 표적이나 내가 거점 쟁탈 중 */
+  contesting: boolean;
+  /** 표적을 연속으로 보며 교전한 시간 */
+  engaged: number;
+}
+/** 봇이 지금 수류탄을 던질 상황인지 */
+export const wantsGrenade = (c: NadeChance): boolean =>
+  c.cooldown <= 0 && c.gap <= 0 && c.dist >= BOT_NADE.min && c.dist <= BOT_NADE.max &&
+  (c.hidden || c.contesting || c.engaged > 1.4);
+
+/** 튕김까지 굴려 보고 표적에 가장 가깝게 터지는 투척을 고른다. 마땅치 않으면 null. */
+export function aimGrenade(from: Vec3, to: Vec3, solids: readonly Solid[]): Grenade | null {
+  let best: Grenade | null = null;
+  let miss: number = BOT_NADE.miss;
+  const dist = Math.hypot(to.x - from.x, to.z - from.z);
+  for (const k of [0.72, 0.88, 0.55]) {
+    for (const t of [0.75, 1.15]) {
+      const at = { x: from.x + (to.x - from.x) * k, y: to.y, z: from.z + (to.z - from.z) * k };
+      const g = { ...from, ...lob(from, at, t + dist * 0.02), fuse: GRENADE.fuse };
+      const end = predictBlast(g, solids);
+      const d = Math.hypot(end.x - to.x, end.y - to.y, end.z - to.z);
+      if (d < miss) {
+        miss = d;
+        best = g;
+      }
+      if (miss < 1.5) return best;
+    }
+  }
+  return best;
+}
 
 export interface Brain {
   objective: Point | null;
@@ -32,6 +79,11 @@ export interface Brain {
   jump: boolean;
   /** 0..1, 클수록 정확 */
   skill: number;
+  /** 수류탄 쿨다운, 던지기 직전 준비 시간과 준비된 투척 */
+  nadeT: number;
+  windT: number;
+  nade: Grenade | null;
+  staggerAt: number;
 }
 
 export function makeBrain(skill: number): Brain {
@@ -39,6 +91,7 @@ export function makeBrain(skill: number): Brain {
     objective: null, path: [], repathT: 0, thinkT: 0, target: null, visible: false, seenT: 0, lostT: 0,
     last: { x: 0, y: 0, z: 0 }, tactic: 'push', tacticT: 0, strafe: 1, burst: 0, pauseT: 0, react: 0.5,
     errYaw: 0, errPitch: 0, stuckT: 0, px: 0, pz: 0, jump: false, skill,
+    nadeT: 3 + skill * 8, windT: 0, nade: null, staggerAt: -9,
   };
 }
 
@@ -117,6 +170,34 @@ function plan(sim: Sim, s: Soldier, b: Brain): void {
   b.repathT = inside ? 2.5 + sim.rng() * 3 : 6 + sim.rng() * 4;
 }
 
+/** 교전 중 조건이 맞으면 외치고, 잠시 뒤 포물선으로 던진다. */
+function useGrenade(sim: Sim, s: Soldier, b: Brain, dist: number, dt: number): void {
+  b.nadeT -= dt;
+  if (b.nade) {
+    if ((b.windT -= dt) > 0) return;
+    // 준비 자세에서 움직인 만큼 던지는 위치만 옮긴다
+    sim.launch(s, { ...b.nade, ...eyeOf(s) });
+    sim.events.push({ t: 'lob', who: s });
+    b.nade = null;
+    return;
+  }
+  const t = b.target;
+  if (!t) return;
+  const contesting = sim.points.some((p) => (p.contested || p.capturing) && (inZone(p, t) || inZone(p, s)));
+  const hidden = !b.visible && b.lostT > 0.25;
+  if (!wantsGrenade({ cooldown: b.nadeT, gap: sim.nadeGap[s.team], dist, hidden, contesting, engaged: b.visible ? b.seenT : 0 })) return;
+  const err = (): number => (sim.rng() * 2 - 1) * (1.8 - b.skill);
+  b.nade = aimGrenade(eyeOf(s), { x: b.last.x + err(), y: b.last.y + 0.1, z: b.last.z + err() }, sim.solids);
+  if (!b.nade) {
+    b.nadeT = 1.5;
+    return;
+  }
+  b.windT = BOT_NADE.windup;
+  b.nadeT = BOT_NADE.cooldownMin + sim.rng() * (BOT_NADE.cooldownMax - BOT_NADE.cooldownMin);
+  sim.nadeGap[s.team] = 4 + sim.rng() * 5;
+  sim.events.push({ t: 'shout', who: s });
+}
+
 export function updateBot(sim: Sim, s: Soldier, dt: number): void {
   const b = s.brain!;
   b.thinkT -= dt;
@@ -161,6 +242,8 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
   while (b.path.length && Math.hypot(b.path[0]!.x - s.x, b.path[0]!.z - s.z) < 0.55) b.path.shift();
   const fighting = !!t && b.visible;
   const dist = t ? Math.hypot(b.last.x - s.x, b.last.z - s.z) : Infinity;
+  useGrenade(sim, s, b, dist, dt);
+  const rigid = sim.staggered(s);
   const next = b.path[0];
   const strafing = fighting && b.tactic === 'strafe';
   if (next && !strafing) {
@@ -169,7 +252,7 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
     wz = (next.z - s.z) / l;
   } else if (strafing) {
     const l = dist || 1;
-    const close = gun.def.id === 'shotgun' && dist > 9 ? 0.8 : dist < 7 ? -0.5 : 0;
+    const close = (gun.def.id === 'shotgun' || gun.def.id === 'smg') && dist > 9 ? 0.8 : dist < 7 ? -0.5 : 0;
     const fx = (b.last.x - s.x) / l;
     const fz = (b.last.z - s.z) / l;
     wx = -fz * b.strafe * 0.8 + fx * close;
@@ -191,9 +274,13 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
     wx /= wl;
     wz /= wl;
   }
+  if (rigid || b.nade) {
+    wx *= 0.3;
+    wz *= 0.3;
+  }
   const running = !fighting && wl > 0.4 && b.path.length > 0;
   const covered = fighting && b.tactic === 'cover' && !b.path.length;
-  stepBody(s, { dirX: wx, dirZ: wz, sprint: running, ads: fighting, jump: b.jump, slide: false }, dt, sim.solids);
+  stepBody(s, { dirX: wx, dirZ: wz, sprint: running, ads: fighting, jump: b.jump, slide: false, pace: gun.def.pace }, dt, sim.solids);
   if (covered || (s.hp < 35 && !b.path.length)) s.height = PHYS.height * 0.72;
   b.jump = false;
 
@@ -228,8 +315,8 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
   s.ads = clamp(s.ads + (fighting ? dt : -dt) * 4, 0, 1);
 
   // 점사
-  const range = gun.def.id === 'shotgun' ? 20 : SIGHT;
-  const ready = fighting && b.seenT > b.react && dist < range && Math.abs(wrapAngle(yaw - s.yaw)) < 0.14;
+  const range = gun.def.id === 'shotgun' ? 20 : gun.def.id === 'smg' ? 32 : SIGHT;
+  const ready = fighting && !rigid && !b.nade && b.seenT > b.react && dist < range && Math.abs(wrapAngle(yaw - s.yaw)) < 0.14;
   if (gun.slot.mag === 0) gun.reload();
   if (ready && b.burst <= 0 && b.pauseT <= 0) {
     b.burst = gun.def.auto ? 3 + Math.floor(sim.rng() * 4) : 1;

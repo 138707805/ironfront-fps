@@ -304,9 +304,10 @@ export const scorch = (): THREE.CanvasTexture =>
     }
   });
 
-/** 깃발: 흰 바탕 + 글자. 재질 색을 곱해 팀 색으로 물들인다. */
-export const flagTexture = (letter: string): THREE.CanvasTexture =>
-  canvasTexture(256, 160, (c) => {
+/** 깃발 모음: 가로로 늘어놓은 흰 바탕 + 글자(빈 글자는 화살표). 재질 색을 곱해 팀 색으로 물들인다. */
+export const flagAtlas = (letters: readonly string[]): THREE.CanvasTexture =>
+  canvasTexture(256 * letters.length, 160, (c) => letters.forEach((letter, k) => {
+    c.setTransform(1, 0, 0, 1, 256 * k, 0);
     c.fillStyle = '#fff';
     c.fillRect(0, 0, 256, 160);
     c.fillStyle = 'rgba(0,0,0,.18)';
@@ -330,4 +331,4 @@ export const flagTexture = (letter: string): THREE.CanvasTexture =>
         c.fill();
       }
     }
-  });
+  }));
