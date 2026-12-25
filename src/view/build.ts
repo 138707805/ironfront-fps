@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { VBox, VCyl } from '../core/layout';
 
 const FACES: [number[], number[][]][] = [
@@ -20,6 +21,10 @@ const quat = new THREE.Quaternion();
 const one = new THREE.Vector3(1, 1, 1);
 const pos = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+function roundRect(w: number, h: number, r: number): THREE.Shape {
+  const [x, y, q] = [w / 2 - r, h / 2 - r, Math.PI / 2];
+  return new THREE.Shape().absarc(x, y, r, 0, q).absarc(-x, y, r, q, q * 2).absarc(-x, -y, r, q * 2, q * 3).absarc(x, -y, r, q * 3, q * 4) as THREE.Shape;
+}
 
 /**
  * 정점 색 박스·메시를 하나의 지오메트리로 합친다. 바닥 근처와 아랫면을 어둡게 해 AO를 흉내낸다.
@@ -123,6 +128,28 @@ export class GeoBuilder {
   /** 구 (sx·sy·sz로 눌러 타원체로) */
   ball(x: number, y: number, z: number, r: number, c: number, seg = 8, sx = 1, sy = 1, sz = 1): this {
     return this.geo(new THREE.SphereGeometry(r, seg, Math.max(4, seg >> 1)), new THREE.Matrix4().makeScale(sx, sy, sz).setPosition(x, y, z), c, 1, true);
+  }
+  /**
+   * z축으로 뽑은 둥근 모서리 막대 (총몸·손잡이·개머리판용). 양 끝 모서리도 살짝 깎는다.
+   * r: 단면 모서리 반지름, wall: 주면 속이 빈 틀 (끝단은 깎지 않는다), taper: +z 끝의 단면 배율.
+   * 세로로 세울 때는 rx에 반 바퀴의 반(π/2)을 더한다. 그러면 +z 끝이 아래로 간다.
+   */
+  bar(x: number, y: number, z: number, w: number, h: number, d: number, c: number, r = Math.min(w, h) * 0.25, rx = 0, wall = 0, taper = 1): this {
+    // 구멍이 있으면 ExtrudeGeometry의 끝단 깎기가 구멍을 메워 버린다
+    const cut = wall ? 0 : Math.min(r * 0.5, d * 0.2, 0.003);
+    const shape = roundRect(w, h, r);
+    if (wall) shape.holes.push(roundRect(w - wall * 2, h - wall * 2, Math.max(r - wall, 0.001)));
+    const g = new THREE.ExtrudeGeometry(shape, { depth: d - cut * 2, curveSegments: r > Math.min(w, h) * 0.4 ? 6 : 3, bevelEnabled: cut > 0, bevelThickness: cut, bevelSize: cut, bevelOffset: -cut, bevelSegments: 1 });
+    g.translate(0, 0, cut - d / 2);
+    const gp = g.getAttribute('position');
+    if (taper !== 1) for (let i = 0; i < gp.count; i++) {
+      const k = 1 + (taper - 1) * (gp.getZ(i) / d + 0.5);
+      gp.setXY(i, gp.getX(i) * k, gp.getY(i) * k);
+    }
+    eul.set(rx, 0, 0);
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(eul), one);
+    // 둥근 모서리는 매끈하게, 깎은 끝단과 평평한 마구리는 각지게
+    return this.geo(toCreasedNormals(g, 0.6), m, c, 1, true);
   }
   /** z축 방향 원통 (총열·조준경용) */
   tube(x: number, y: number, z: number, r: number, len: number, c: number, seg = 10, r1 = r): this {
