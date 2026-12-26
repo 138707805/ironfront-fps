@@ -1,4 +1,8 @@
-import { mulberry32, noise2 } from './math';
+import type { PointId } from './conquest';
+import type { Bases } from './frontline';
+import { mulberry32, noise2, type Vec3 } from './math';
+import type { Mode } from './mode';
+import type { PillboxDef } from './pillbox';
 import type { Material, RampDir, Solid } from './solids';
 
 /**
@@ -63,7 +67,25 @@ export interface Rect {
   x1: number;
   z1: number;
 }
+export interface PointDef extends Vec3 {
+  id: PointId;
+  name: string;
+  r: number;
+}
+/** 해안 맵에만 있는 것 */
+export interface Coast {
+  /** 전선 단계별 양 팀 스폰 */
+  spawns: readonly Bases[];
+  wires: Rect[];
+  pillboxes: PillboxDef[];
+  /** 절벽 위처럼 높은 평지. 바닥 그림을 이 높이에도 깐다. */
+  terraces: (Rect & { y: number })[];
+}
 export interface Layout {
+  mode: Mode;
+  points: readonly PointDef[];
+  bases: Bases;
+  coast: Coast | null;
   solids: Solid[];
   boxes: VBox[];
   cyls: VCyl[];
@@ -98,19 +120,20 @@ export const YARD: Rect = { x0: -57, z0: -55, x1: -15, z1: -20 };
 export const STREAM: Rect = { x0: 30, z0: 16, x1: 42, z1: 60 };
 export const PLAZA_R = 17;
 
-const CON = {
+export const CON = {
   teal: 0x1f8f8c, orange: 0xdd6a26, blue: 0x2d63b8, red: 0xb93a2d, yellow: 0xdca52a, green: 0x4e8f46,
   white: 0xd9d3c4, navy: 0x2a3d5e,
 };
-const GLASS = 0x2a3b4d;
-const LIT = 0xffc46b;
-const STEEL = 0x4a4f58;
+export const GLASS = 0x2a3b4d;
+export const LIT = 0xffc46b;
+export const STEEL = 0x4a4f58;
 const WOOD = 0x9c6f42;
 
 type Axis = 'x' | 'z';
 
-class Builder {
+export class Builder {
   readonly out: Layout = {
+    mode: 'city', points: POINT_DEFS, bases: BASES, coast: null,
     solids: [], boxes: [], cyls: [], trees: [], rocks: [], covers: [], tufts: [], lamps: [], smokes: [], flags: [],
   };
   readonly rng = mulberry32(20260);
@@ -140,10 +163,10 @@ class Builder {
     return a === 'x' ? this.solid(x + l, y, z + s, len, h, wid, mat) : this.solid(x + s, y, z + l, wid, h, len, mat);
   }
 
-  container(x: number, z: number, level: number, a: Axis, c: number, len = 6, open = false): void {
+  container(x: number, z: number, level: number, a: Axis, c: number, len = 6, open = false, floor = 0): void {
     const H = 2.6;
     const W = 2.44;
-    const y = level * H;
+    const y = floor + level * H;
     const dark = shade(c, 0.62);
     if (open) {
       for (const s of [-1, 1]) {

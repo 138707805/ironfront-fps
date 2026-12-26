@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { HALF_X, HALF_Z, STREAM, type Layout, type Prop } from '../core/layout';
-import type { Point } from '../core/conquest';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { HALF_X, HALF_Z, STREAM, type Layout, type PointDef, type Prop, type Rect } from '../core/layout';
 import type { Sim } from '../core/sim';
 import { DEFAULT_ENV, ENVIRONMENTS, type Environment } from '../core/environment';
 import { damp, noise2, smooth } from '../core/math';
 import { AIR, HAZE_GLSL, makeSky, makeSunGlow, setAir, SUN } from './atmosphere';
 import { addSurface, GeoBuilder, hiddenFaces, NOISE_GLSL, shadowRange, WET } from './build';
+import { CoastView } from './coast';
 import { CoverView } from './covers';
-import { flagAtlas, groundTexture, softDot } from './textures';
+import { coastTexture, flagAtlas, groundTexture, softDot } from './textures';
 import { Weather } from './weather';
 
 export const TEAM_COLOR = { ally: 0x3c9dff, enemy: 0xff4c38, neutral: 0xd2d3d6 } as const;
@@ -95,7 +96,17 @@ function addLeaves(m: THREE.Material): void {
   };
 }
 
-function hills(): THREE.BufferGeometry {
+/** 맵 좌표가 곧 바닥 그림의 좌표인 평지 한 장 */
+function floor({ x0, z0, x1, z1 }: Rect, y: number): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2);
+  const p = g.getAttribute('position');
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / (HALF_X * 2) + 0.5, 0.5 - p.getZ(i) / (HALF_Z * 2));
+  return g;
+}
+
+/** sea: 서쪽 산을 바다 밑으로 가라앉힌다 */
+function hills(sea: boolean): THREE.BufferGeometry {
   // 맵을 두르는 극좌표 지형: 안쪽은 평지와 이어지고 바깥으로 갈수록 산이 된다
   const seg = 84;
   const rings = [1.02, 1.3, 1.65, 2.05, 2.5, 3.0, 3.6, 4.4];
@@ -115,6 +126,7 @@ function hills(): THREE.BufferGeometry {
     const n = noise2(x * 0.018 + 30, z * 0.018 + 11);
     const n2 = noise2(x * 0.06, z * 0.06 + 50);
     const y = k === 0 ? -0.06 : Math.pow((k - 0.3) / (rings.length - 1), 1.5) * (22 + n * 62) + n2 * k * 1.3 - 0.5;
+    if (sea) return new THREE.Vector3(x, y - smooth(-28, -110, x) * 120, z);
     return new THREE.Vector3(x, y, z);
   };
   const c = new THREE.Color();
@@ -206,9 +218,13 @@ function waterMaterial(time: { value: number }): THREE.ShaderMaterial {
   });
 }
 
+/** 맵이 바뀌어도 이어지는 화면 시계 */
+const TIME = { value: 0 };
+
 export class World {
   readonly scene = new THREE.Scene();
-  readonly time = { value: 0 };
+  readonly time = TIME;
+  readonly coast: CoastView | null;
   readonly sun: THREE.DirectionalLight;
   private readonly sky: THREE.Mesh;
   private readonly glow: THREE.Points;
@@ -230,7 +246,7 @@ export class World {
   private readonly posts: { x: number; y: number; z: number; point: number }[];
   private readonly weather: Weather;
 
-  constructor(layout: Layout, points: readonly Point[], mobile: boolean) {
+  constructor(layout: Layout, points: readonly PointDef[], mobile: boolean) {
     const scene = this.scene;
     this.weather = new Weather(this.time, mobile);
     // 색과 밀도는 교체한 fog 청크가 uAir에서 읽는다. 여기서는 안개를 켜기만 한다.
@@ -263,7 +279,8 @@ export class World {
     const chunks = new Map<string, GeoBuilder>();
     const lit = new GeoBuilder();
     const bucket = (x: number, z: number): GeoBuilder => {
-      const k = `${Math.floor(x / CHUNK)},${Math.floor((z + CHUNK_Z) / CHUNK)}`;
+      // 맵 밖 먼 배경은 한 덩어리로 묶는다
+      const k = Math.abs(x) > HALF_X + 4 ? 'far' : `${Math.floor(x / CHUNK)},${Math.floor((z + CHUNK_Z) / CHUNK)}`;
       let g = chunks.get(k);
       if (!g) chunks.set(k, (g = new GeoBuilder(true)));
       return g;
@@ -281,20 +298,27 @@ export class World {
     scene.add(new THREE.Mesh(lit.build(), this.windows));
 
     // --- 바닥 ---
-    const gmat = new THREE.MeshStandardMaterial({ map: groundTexture(), roughness: 0.94, metalness: 0 });
+    const gmat = new THREE.MeshStandardMaterial({ map: layout.coast ? coastTexture() : groundTexture(), roughness: 0.94, metalness: 0 });
     addSurface(gmat, true, !mobile);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(HALF_X * 2, HALF_Z * 2).rotateX(-Math.PI / 2), gmat);
+    const ground = new THREE.Mesh(mergeGeometries([
+      floor({ x0: -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }, 0),
+      ...(layout.coast?.terraces ?? []).map((t) => floor(t, t.y)),
+    ]), gmat);
     ground.receiveShadow = true;
     scene.add(ground);
-    const hillMesh = new THREE.Mesh(hills(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    const hillMesh = new THREE.Mesh(hills(!!layout.coast), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     scene.add(hillMesh);
 
-    const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(STREAM.x1 - STREAM.x0, HALF_Z - STREAM.z0).rotateX(-Math.PI / 2),
-      waterMaterial(this.time),
-    );
-    water.position.set((STREAM.x0 + STREAM.x1) / 2, 0.05, (STREAM.z0 + HALF_Z) / 2);
-    scene.add(water);
+    this.coast = layout.coast && new CoastView(layout.coast, this.time);
+    if (this.coast) scene.add(this.coast.group);
+    else {
+      const water = new THREE.Mesh(
+        new THREE.PlaneGeometry(STREAM.x1 - STREAM.x0, HALF_Z - STREAM.z0).rotateX(-Math.PI / 2),
+        waterMaterial(this.time),
+      );
+      water.position.set((STREAM.x0 + STREAM.x1) / 2, 0.05, (STREAM.z0 + HALF_Z) / 2);
+      scene.add(water);
+    }
 
     // --- 인스턴스 소품 ---
     const propMat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -308,7 +332,7 @@ export class World {
     const near = layout.trees.filter(inside);
     const outer = layout.trees.filter((t) => !inside(t));
     const stand = (p: Prop, o: THREE.Object3D): void => {
-      o.position.y = inside(p) ? 0 : this.outerHeight(p.x, p.z) - 0.4;
+      o.position.y = inside(p) ? (p.y > 1 ? p.y : 0) : this.outerHeight(p.x, p.z) - 0.4;
       o.scale.set(p.s, p.s * (0.9 + ((p.r * 7) % 1) * 0.3), p.s);
     };
     const tint = (p: Prop, c: THREE.Color): void => {
@@ -366,7 +390,7 @@ export class World {
 
   setEnvironment(e: Environment): void {
     this.env = e;
-    setAir(e);
+    setAir(e, !!this.coast);
     this.sun.color.setHex(e.sun.color);
     this.sun.intensity = e.sun.power;
     this.sun.shadow.intensity = e.shadow.depth;
@@ -407,7 +431,7 @@ export class World {
     return Math.max(0, m - 1.12) * 7;
   }
 
-  private addFlags(layout: Layout, points: readonly Point[]): void {
+  private addFlags(layout: Layout, points: readonly PointDef[]): void {
     const cloth = new THREE.PlaneGeometry(3.4, 2.1, 12, 5).translate(1.7, 0, 0);
     const total = points.length + layout.flags.length;
     const mat = new THREE.MeshLambertMaterial({ map: flagAtlas([...points.map((p) => p.id), '']), side: THREE.DoubleSide });
@@ -444,7 +468,7 @@ export class World {
       poles.setMatrixAt(i, at(p.x, p.y, p.z));
       this.flagAt.push({ x: p.x + 0.08, y: p.y + 8, z: p.z, y0: p.y, color: new THREE.Color(TEAM_COLOR.neutral) });
       // 철교는 다리 위와 아래 양쪽에 구역을 표시한다
-      for (let k = p.y > 2 ? 2 : 1; k > 0; k--) this.ringOf.push(i);
+      for (let k = p.y > 2 && !layout.coast ? 2 : 1; k > 0; k--) this.ringOf.push(i);
     });
 
     const ring = new THREE.CylinderGeometry(1, 1, 1, 72, 1, true).translate(0, 0.5, 0);
@@ -474,7 +498,7 @@ export class World {
     this.zones.frustumCulled = false;
     this.ringOf.forEach((i, k) => {
       const p = points[i]!;
-      this.zones.setMatrixAt(k, at(p.x, this.ringOf[k - 1] === i ? p.y + 0.03 : 0.06, p.z, p.r, 1.7));
+      this.zones.setMatrixAt(k, at(p.x, this.ringOf[k - 1] === i || layout.coast ? p.y + 0.06 : 0.06, p.z, p.r, 1.7));
       this.zones.setColorAt(k, tmpColor.set(0xffffff));
     });
     this.scene.add(this.zones);
@@ -520,7 +544,8 @@ export class World {
       this.flags.setColorAt(i, f.color);
       this.ringOf.forEach((q, n) => {
         if (q !== i) return;
-        this.zones.setColorAt(n, f.color);
+        // 아직 열리지 않았거나 이미 끝난 단계의 구역은 희미하게만 남긴다
+        this.zones.setColorAt(n, sim.live.includes(p) ? f.color : tmpColor.copy(f.color).multiplyScalar(0.18));
         state.setXY(n, state.getX(n) + ((p.capturing || p.contested ? 1 : 0) - state.getX(n)) * k, Math.abs(p.value));
       });
     });

@@ -26,13 +26,14 @@
           <g fill="url(#lg)" fill-rule="evenodd" mask="url(#cut)"><path transform="translate(0 0)" d="M0 0H20V80H0Z"/><path transform="translate(27 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(90 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(153 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(224 0)" d="M0 0H48V18H20V32H42V49H20V80H0Z"/><path transform="translate(279 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(342 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(405 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(470 0)" d="M0 0H52V18H36V80H16V18H0Z"/></g>
         </svg>
         <p class="tagline" id="tagline" data-testid="title-subtitle"></p>
+        <div id="modes" class="modes" data-testid="mode-select" role="group" aria-label="모드 선택"></div>
         <button id="play" class="play" data-testid="title-play" type="button"><span>PLAY</span><small>바로 전장 투입</small></button>
         <div class="title-more">
           <button id="briefing-open" class="btn" data-testid="title-briefing" type="button">작전 브리핑</button>
           <button class="btn js-codex" data-testid="title-codex" type="button" aria-haspopup="dialog">작전 기록</button>
           <button class="btn js-loadout" data-testid="title-loadout" type="button" aria-haspopup="dialog">장비 설정</button>
         </div>
-        <p class="brief">분대원 6명과 함께 A·B·C 거점을 점령해 적 티켓 200장을 먼저 0으로 만드세요.</p>
+        <p class="brief" id="brief">분대원 6명과 함께 A·B·C 거점을 점령해 적 티켓 200장을 먼저 0으로 만드세요.</p>
       </div>
       <section class="controls" data-testid="title-controls" aria-label="조작 안내">
         <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>슬라이딩</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>G</kbd><span>수류탄</span></li><li><kbd>X</kbd><span>분대 명령</span></li><li><kbd>V</kbd><span>정찰 드론</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
@@ -59,6 +60,11 @@
       </div>
     </section>
 
+    <section id="landing" data-testid="landing" aria-label="상륙 오프닝">
+      <p class="dawn"><small>해안 상륙작전</small><b>OPERATION DAWN</b></p>
+      <button id="landing-skip" class="btn" data-testid="landing-skip" type="button">건너뛰기 <kbd>Space</kbd></button>
+    </section>
+
     <div id="hud" data-testid="hud">
       <header class="top" data-testid="hud-top">
         <div class="tickets ally">
@@ -81,6 +87,7 @@
           <b data-testid="hud-ticket-enemies" id="tk-enemy">200</b>
         </div>
       </header>
+      <div id="frontline" data-testid="frontline-hud" hidden><p role="status"></p><ol></ol></div>
       <canvas id="minimap" data-testid="minimap" width="300" height="300" aria-label="미니맵"></canvas>
       <div id="cover" data-testid="hud-cover"><span>엄폐물 <b>100%</b></span><div class="bar"><i></i></div><small></small></div>
       <div class="sys">
@@ -102,6 +109,7 @@
         <defs><radialGradient id="hd" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="176"><stop offset=".56" stop-color="#ff3a26" stop-opacity="0"/><stop offset=".84" stop-color="#ff3a26" stop-opacity=".62"/><stop offset="1" stop-color="#ff3a26" stop-opacity="0"/></radialGradient></defs>
       </svg>
       <div id="nadewarn" data-testid="grenade-warning" role="alert"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z"/></svg><b></b><small></small></div>
+      <div id="pillwarn" data-testid="pillbox-warning" role="alert"><i aria-hidden="true"></i><b>토치카<span> 사격권</span></b><small></small></div>
       <div id="streak" data-testid="hud-killstreak" role="status"><div class="combo" aria-hidden="true"></div><b></b><div class="bar"><i></i></div></div>
       <div id="score" data-testid="kill-confirm" aria-hidden="true"></div>
       <div id="drone-hud" data-testid="drone-hud" role="timer"><span></span><div class="bar"><i></i></div></div>

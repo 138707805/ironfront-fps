@@ -2,16 +2,21 @@ import type { CoverKind } from './core/layout';
 import type { WeaponId } from './core/weapons';
 
 type Curve = [time: number, value: number][];
+/** 소리를 켰을 때의 전체 볼륨 */
+const VOLUME = 0.8;
 
 /** 모든 소리를 오실레이터와 노이즈로 실시간 합성한다. 파일을 쓰지 않는다. */
 export class Sound {
   muted = false;
+  readonly volume = VOLUME;
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private bus!: GainNode;
   private verb!: GainNode;
   private noise!: AudioBuffer;
   private voices = 0;
+  /** 파도: 계속 도는 잡음 두 겹. 세기는 waves가 정한다. */
+  private surf: { gain: GainNode; tone: BiquadFilterNode }[] = [];
 
   /** 브라우저 정책상 첫 사용자 입력 안에서 호출해야 한다. */
   start(): void {
@@ -26,7 +31,7 @@ export class Sound {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
     this.master = c.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.8;
+    this.master.gain.value = this.muted ? 0 : VOLUME;
     const comp = c.createDynamicsCompressor();
     comp.threshold.value = -16;
     comp.ratio.value = 5;
@@ -65,11 +70,40 @@ export class Sound {
     wind.connect(f).connect(wg).connect(this.bus);
     wind.start();
     lfo.start();
+
+    // 파도: 낮게 구르는 물소리와 높게 부서지는 거품 소리
+    for (const [type, rate] of [['lowpass', 0.6], ['bandpass', 1]] as const) {
+      const s = c.createBufferSource();
+      s.buffer = this.noise;
+      s.loop = true;
+      s.playbackRate.value = rate;
+      const tone = c.createBiquadFilter();
+      tone.type = type;
+      tone.Q.value = 0.5;
+      const gain = c.createGain();
+      gain.gain.value = 0;
+      s.connect(tone).connect(gain).connect(this.bus);
+      s.start();
+      this.surf.push({ gain, tone });
+    }
+  }
+
+  /** 파도의 세기 0..1. null이면 바다가 없는 맵이라 끈다. near: 물가에 가까운 정도 0..1 */
+  waves(swell: number | null, near = 1): void {
+    if (!this.ctx) return;
+    const at = this.ctx.currentTime;
+    const s = swell ?? 0;
+    const k = swell === null ? 0 : 0.25 + 0.75 * near;
+    const [low, high] = this.surf as [(typeof this.surf)[number], (typeof this.surf)[number]];
+    low.gain.gain.setTargetAtTime(k * (0.05 + 0.12 * s), at, 0.25);
+    low.tone.frequency.setTargetAtTime(260 + 340 * s, at, 0.25);
+    high.gain.gain.setTargetAtTime(k * 0.085 * s * s, at, 0.25);
+    high.tone.frequency.setTargetAtTime(1500 + 1900 * s, at, 0.25);
   }
 
   setMuted(m: boolean): void {
     this.muted = m;
-    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.015);
+    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : VOLUME, this.ctx.currentTime, 0.015);
   }
 
   private out(gain: number, pan: number, wet: number): GainNode {
@@ -296,6 +330,41 @@ export class Sound {
     // 드럼통: 찢어지는 철판과 솟구치는 불길
     for (const [f, d] of [[420, 0.5], [673, 0.36], [1130, 0.24]] as const) this.tone(o, t + 0.01, d, 'square', [[0, f * 1.2], [d, f * 0.7]], 0.16 * dull);
     this.hiss(o, t + 0.08, 1.7, 'bandpass', [[0, 240], [0.4, 720], [1.6, 170]], 1.1, 0.6, 0.16);
+  }
+  /** 멀리서 떨어지는 포탄: 낮은 쿵, 길게 구르는 잔향, 솟았다 쏟아지는 물 */
+  shell(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1.5 / (1 + dist * 0.022), pan, 1);
+    this.tone(o, t, 1.5, 'sine', [[0, 74], [0.3, 31], [1.5, 21]], 1.5, 0.008);
+    this.hiss(o, t, 1.9, 'lowpass', [[0, 620], [0.4, 190], [1.8, 60]], 1.1, 0.5, 0.012);
+    this.hiss(o, t + 0.55, 1.6, 'lowpass', [[0, 130], [1.5, 55]], 0.7, 0.5, 0.3);
+    this.hiss(o, t + 0.25, 1.4, 'bandpass', [[0, 900], [0.5, 2100], [1.4, 1100]], 0.24, 0.6, 0.4);
+  }
+  /** 상륙정 램프: 풀리는 사슬, 유압 소리, 바닥을 치는 철판 */
+  ramp(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.5, 0, 0.35);
+    for (let i = 0; i < 17; i++) {
+      const f = 1500 + Math.random() * 1300;
+      this.tone(o, t + i * 0.068 + Math.random() * 0.02, 0.07, 'triangle', [[0, f], [0.07, f * 0.8]], 0.3, 0.001);
+      this.hiss(o, t + i * 0.068, 0.03, 'bandpass', [[0, 3200], [0.03, 2100]], 0.35, 4);
+    }
+    this.hiss(o, t, 1.25, 'bandpass', [[0, 1900], [1.2, 520]], 0.42, 1.2, 0.08);
+    this.tone(o, t, 1.2, 'sawtooth', [[0, 118], [1.15, 58]], 0.16, 0.1);
+    for (const [f, d] of [[92, 0.6], [231, 0.45], [617, 0.3]] as const) this.tone(o, t + 1.2, d, 'triangle', [[0, f], [d, f * 0.8]], 0.95, 0.002);
+    this.hiss(o, t + 1.2, 0.5, 'lowpass', [[0, 2600], [0.45, 180]], 1.1);
+  }
+  /** 토치카 기관총 한 발. 소총보다 무겁고 짧다. */
+  pillbox(dist: number, pan: number): void {
+    const t = this.now(dist < 40 ? 1 : 0);
+    if (t < 0) return;
+    const o = this.out(0.95 / (1 + dist * 0.045), pan, 0.5);
+    const dull = Math.max(0.25, 1 - dist / 90);
+    this.hiss(o, t, 0.12, 'lowpass', [[0, 5200 * dull], [0.11, 420]], 1.1);
+    this.tone(o, t, 0.12, 'triangle', [[0, 142], [0.11, 40]], 1.25);
+    this.tone(o, t, 0.05, 'square', [[0, 410], [0.05, 230]], 0.16 * dull);
   }
   /** 엄폐물 피탄·파괴 */
   cover(kind: CoverKind, broke: boolean, dist: number, pan: number): void {

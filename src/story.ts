@@ -1,4 +1,5 @@
 import type { PointId } from './core/conquest';
+import { STAGES } from './core/frontline';
 import { POINT_DEFS } from './core/layout';
 import type { Team } from './core/math';
 import { WEAPONS, type WeaponId } from './core/weapons';
@@ -245,6 +246,17 @@ export const RADIO = {
     ['노바', '연승이다. 아무도 너를 못 멈춘다.'],
     ['매', '연승 확인. 적이 너를 피해 다닌다.'],
   ],
+  // 해안 상륙작전
+  ashore: [
+    ['노바', '해변이다! 멈추지 말고 뛰어!'],
+    ['곰', '발 젖는 건 잠깐이다. 따라와!'],
+  ],
+  breachOpen: [['노바', '교두보 확보! 방벽 돌파구로 전진.']],
+  cliffOpen: [['노바', '방벽이 뚫렸다! 절벽 관측소로 전진.']],
+  pillboxDown: [
+    ['노바', '토치카 침묵. 그 틈으로 전진해.'],
+    ['여우', '기관총이 멎었다! 지금이야!'],
+  ],
 } as const satisfies Record<string, readonly (readonly [by: string, line: string])[]>;
 export type RadioKind = keyof typeof RADIO;
 
@@ -259,5 +271,45 @@ export const ENDINGS = {
   lose: {
     headline: '차단파 진입, 블루가드 철수',
     epilogue: '시계탑이 멎었다. 전원 철교 밖으로 물러나. 신호는 끊겨도, 우리는 다시 잇는다.',
+  },
+} as const;
+
+/* ---------- 해안 상륙작전 ---------- */
+/** 해안 모드의 글. 시가전과 같은 자리에 같은 모양으로 쓰인다. */
+export const DAWN = {
+  tagline: '동트기 전의 솔바크 해안. 절벽 위 관측소까지, 전선은 셋.',
+  brief: '상륙정에서 뛰어내려 해변, 방벽, 절벽을 차례로 점령하세요. 절벽 관측소를 잡으면 승리합니다.',
+  overview: '아이언크라운이 솔바크의 바닷길에 방벽을 세웠습니다. 블루가드는 상륙정 세 척으로 해변에 돌아옵니다. 세 전선은 앞에서부터 차례로만 열리고, 하나를 넘을 때마다 양쪽의 증원 지점이 앞으로 옮겨 갑니다.',
+  places: ([
+    { short: '교두보', role: '전선 1', about: '물가에서 이어지는 모래밭입니다. 토치카의 사선이 겹치니 삼각 장애물과 모래주머니를 징검다리로 삼으세요. 철조망에 걸리면 느려집니다.' },
+    { short: '돌파구', role: '전선 2', about: '무너진 방벽 뒤의 보급 진지입니다. 가운데가 막히면 남북의 배수문으로 돌아 들어갈 수 있습니다.' },
+    { short: '관측소', role: '전선 3', about: '바다를 내려다보는 절벽 위의 관측소입니다. 오르는 길은 셋이고, 이곳을 잡으면 작전이 끝납니다.' },
+  ] as const).map((p, i): Place => ({ ...p, id: STAGES[i]!.point, name: STAGES[i]!.place })),
+  briefing: [
+    {
+      title: '솔바크 해안', text: '아이언크라운이 바닷길을 막았다. 우리는 파도를 타고 돌아간다.', sec: 3.2,
+      from: { x: -92, y: 13, z: 30, lx: -40, ly: 4, lz: -2 },
+      to: { x: -80, y: 9, z: 20, lx: -34, ly: 5, lz: -4 },
+    },
+    {
+      title: '전선 1 · 2 · 3', text: '해변 교두보, 방벽 돌파구, 절벽 관측소. 반드시 이 순서다.', sec: 3.5,
+      from: { x: -44, y: 24, z: 40, lx: -8, ly: 2, lz: -4 },
+      to: { x: 8, y: 30, z: 46, lx: 34, ly: 4, lz: -6 },
+    },
+    {
+      title: '상륙', text: '여기는 노바. 램프가 열리면 뛰어라. 블루가드, 상륙 개시.', sec: 3,
+      from: { x: -69, y: 5.4, z: 4.5, lx: -40, ly: 1.5, lz: 0 },
+      to: { x: -66, y: 4.4, z: 1.5, lx: -36, ly: 2, lz: 0 },
+    },
+  ] as readonly Cut[],
+  endings: {
+    win: {
+      headline: '절벽 관측소 점령, 바닷길 개방',
+      epilogue: '해가 떴다. 관측소에 푸른 깃발이 보여. 해변부터 절벽까지, 전부 너희가 열었다.',
+    },
+    lose: {
+      headline: '상륙 저지, 블루가드 철수',
+      epilogue: '파도가 높아진다. 전원 상륙정으로. 길은 이제 눈에 익었다. 다음 새벽에 다시 온다.',
+    },
   },
 } as const;
