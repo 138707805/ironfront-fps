@@ -1,4 +1,4 @@
-import { NOVA, PLACES, RADIO, teamOf, type RadioKind } from '../story';
+import { NOVA, PLACES, RADIO, teamOf, type Place, type RadioKind } from '../story';
 import type { PointId } from './conquest';
 import { BARREL_BLAST } from './explosion';
 import type { Team } from './math';
@@ -37,6 +37,10 @@ export const RULES: Record<RadioKind, { level: 0 | 1 | 2 | 3; gap: number }> = {
   droneUp: { level: 2, gap: 4 },
   droneDown: { level: 0, gap: 4 },
   winstreak: { level: 1, gap: 8 },
+  ashore: { level: 1, gap: Infinity },
+  breachOpen: { level: 3, gap: Infinity },
+  cliffOpen: { level: 3, gap: Infinity },
+  pillboxDown: { level: 2, gap: 6 },
 };
 
 const ORDER_KIND = { follow: 'orderFollow', attack: 'orderAttack', defend: 'orderDefend' } as const;
@@ -62,6 +66,9 @@ export class Radio {
   private readonly line = new Map<RadioKind, number>();
   private readonly fights = new Set<PointId>();
   private blast = { x: 0, z: 0, at: -9 };
+
+  /** places: {p} 자리에 부를 거점 이름 */
+  constructor(private readonly places: readonly Place[] = PLACES) {}
 
   /** 접수되면 true. ready로 지금 말할 수 있는 사람인지 거른다. */
   say(kind: RadioKind, time: number, point?: PointId, ready: (by: string) => boolean = () => true): boolean {
@@ -107,7 +114,13 @@ export class Radio {
   /** 매치 이벤트를 무전거리로 옮긴다 */
   hear(e: GameEvent, sim: Sim): void {
     const say = (kind: RadioKind, point?: PointId): boolean => this.say(kind, sim.time, point, canTalk(sim));
-    if (e.t === 'point') {
+    if (e.t === 'stage') {
+      if (!e.done) say(e.stage === 2 ? 'breachOpen' : 'cliffOpen');
+    } else if (e.t === 'pillbox') {
+      if (e.broke) say('pillboxDown');
+    } else if (e.t === 'point') {
+      // 해안에서 거점을 얻은 소식은 전선 무전이 대신한다
+      if (sim.front && e.ev.kind === 'captured' && e.ev.team === 'ally') return;
       if (e.ev.kind === 'captured') say(e.ev.team === 'ally' ? 'captured' : 'enemyCaptured', e.point.id);
       else if (e.ev.team === 'ally') say('lost', e.point.id);
     } else if (e.t === 'streak') {
@@ -158,7 +171,7 @@ export class Radio {
     const streak = kind === 'double' || kind === 'triple' || kind === 'ace';
     return {
       kind, by, team: teamOf(by), at: time, topic: point ?? (streak ? 'streak' : kind.startsWith('order') ? 'order' : kind),
-      text: line.replace('{p}', PLACES.find((p) => p.id === point)?.short ?? ''),
+      text: line.replace('{p}', this.places.find((p) => p.id === point)?.short ?? ''),
     };
   }
 }

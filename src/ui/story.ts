@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Briefing } from '../core/briefing';
 import type { Report } from '../core/ending';
-import { POINT_DEFS } from '../core/layout';
+import type { Vec3 } from '../core/math';
+import type { Mode } from '../core/mode';
 import type { Toast } from '../core/radio';
 import { WEAPON_ORDER, WEAPONS } from '../core/weapons';
-import { ARMORY, BRIEFING, CODEX_TABS, FACTIONS, NOVA, OVERVIEW, PLACES, SQUADS, weaponSpec, type CodexTab, type Member } from '../story';
+import { ARMORY, BRIEFING, CODEX_TABS, DAWN, FACTIONS, NOVA, OVERVIEW, PLACES, SQUADS, weaponSpec, type CodexTab, type Member, type Place } from '../story';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const v = new THREE.Vector3();
@@ -23,25 +24,32 @@ export class StoryUi {
   constructor() {
     this.box.querySelector('.badge')!.textContent = NOVA.callsign;
     this.box.querySelector('.cuts')!.innerHTML = BRIEFING.map(() => '<i><u></u></i>').join('');
-    $('brief-points').innerHTML = PLACES.map((p) => `<div><b>${p.id}</b>${p.name}</div>`).join('');
+    $('brief-points').innerHTML = PLACES.map(() => '<div></div>').join('');
+    this.setMode('city');
     this.tags = [...$('brief-points').children] as HTMLElement[];
     this.buildCodex();
   }
 
   /* ---------- 브리핑 ---------- */
+  setMode(mode: Mode): void {
+    [...$('brief-points').children].forEach((el, i) => {
+      const p = (mode === 'landing' ? DAWN.places : PLACES)[i]!;
+      el.innerHTML = `<b>${p.id}</b>${p.name}`;
+    });
+  }
   resetBriefing(): void {
     this.cut = -1;
   }
   /** 컷이 바뀌었는지, 글자가 새로 찍혔는지 알려 준다 (소리용) */
-  briefing(b: Briefing, cam: THREE.PerspectiveCamera): { cut: boolean; key: boolean } {
+  briefing(b: Briefing, points: readonly Vec3[], cam: THREE.PerspectiveCamera): { cut: boolean; key: boolean } {
     const { cut, k } = b.at();
     const turned = cut !== this.cut;
     const line = this.box.querySelector<HTMLElement>('[data-testid="briefing-subtitle"]')!;
     if (turned) {
       this.cut = cut;
       this.box.dataset.cut = String(cut + 1);
-      this.box.querySelector('small')!.textContent = BRIEFING[cut]!.title;
-      this.box.querySelector('.sr')!.textContent = `${NOVA.callsign}: ${BRIEFING[cut]!.text}`;
+      this.box.querySelector('small')!.textContent = b.cuts[cut]!.title;
+      this.box.querySelector('.sr')!.textContent = `${NOVA.callsign}: ${b.cuts[cut]!.text}`;
       line.textContent = '';
     }
     const typed = b.typed();
@@ -52,10 +60,13 @@ export class StoryUi {
     });
     // 두 번째 컷: 거점 이름표가 실제 위치 위에 뜬다
     this.tags.forEach((el, i) => {
-      const q = POINT_DEFS[i]!;
+      const q = points[i]!;
       v.set(q.x, q.y + 11, q.z).project(cam);
       el.style.opacity = cut === 1 && v.z < 1 && Math.abs(v.x) < 1.1 ? '1' : '0';
-      el.style.transform = `translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -100%)`;
+      // 좁은 화면에서 이름표가 가장자리에 잘리지 않게 안쪽으로 당긴다
+      const half = el.offsetWidth / 2 + 6;
+      const x = Math.min(innerWidth - half, Math.max(half, (v.x * 0.5 + 0.5) * innerWidth));
+      el.style.transform = `translate(${x.toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -100%)`;
     });
     return { cut: turned, key };
   }
@@ -99,8 +110,10 @@ export class StoryUi {
     const { codex } = this;
     const member = (m: Member, team: string): string =>
       `<li>${badge(m.callsign, team)}<span>${m.elite ? '정예 ' : ''}${m.role}${m.gun ? ` · ${WEAPONS[m.gun].name}` : ''}</span><p>${m.bio}</p></li>`;
+    const cards = (places: readonly Place[]): string =>
+      `<ul class="cards">${places.map((p) => `<li><h4><b>${p.id}</b>${p.name}<small>${p.role}</small></h4><p>${p.about}</p></li>`).join('')}</ul>`;
     const pages: Record<CodexTab, string> = {
-      ops: `${OVERVIEW.map((p) => `<p>${p}</p>`).join('')}<ul class="cards">${PLACES.map((p) => `<li><h4><b>${p.id}</b>${p.name}<small>${p.role}</small></h4><p>${p.about}</p></li>`).join('')}</ul>`,
+      ops: `${OVERVIEW.map((p) => `<p>${p}</p>`).join('')}${cards(PLACES)}<h3 class="dawn">해안 상륙작전 <small>OPERATION DAWN</small></h3><p>${DAWN.overview}</p>${cards(DAWN.places)}`,
       factions: FACTIONS.map((f) => `<section data-team="${f.team}"><h3>${f.name} <small>${f.en}</small></h3><p>${f.about}</p><ul class="roster">${[...(f.lead ? [f.lead] : []), ...SQUADS[f.team]].map((m) => member(m, f.team)).join('')}</ul></section>`).join(''),
       weapons: `<ul class="cards">${WEAPON_ORDER.map((id) => `<li><h4>${WEAPONS[id].name} ${WEAPONS[id].label}<small>${ARMORY[id].role}</small></h4><p class="idea">${ARMORY[id].idea}</p><p>${ARMORY[id].about}</p><p class="spec">${weaponSpec(id)}</p></li>`).join('')}</ul>`,
     };

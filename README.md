@@ -1,6 +1,9 @@
 # IRONFRONT
 
-브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.4.0) 분대원 6명과 함께 적 8명을 상대로 A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
+브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.5.0) 분대원 6명과 함께 적 8명을 상대로 싸우며, 타이틀에서 두 모드 중 하나를 고릅니다.
+
+- **솔바크 시가전** (기본): A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
+- **해안 상륙작전 「OPERATION DAWN」**: 상륙정에서 내려 해변, 방벽, 절벽을 차례로 점령하면 이깁니다.
 
 **라이브**: https://ironfront-fps.pages.dev
 
@@ -15,6 +18,14 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 | A | 컨테이너 야적장 | 전력 |
 | B | 시계탑 광장 | 신호 |
 | C | 철교 | 연결 |
+
+해안 상륙작전은 같은 솔바크의 바닷가가 무대입니다. 아이언크라운이 바닷길에 세운 방벽을 블루가드가 상륙정 세 척으로 뚫습니다.
+
+| 전선 | 거점 | 이름 |
+| --- | --- | --- |
+| 1 | A | 해변 교두보 |
+| 2 | B | 방벽 돌파구 |
+| 3 | C | 절벽 관측소 |
 
 - **블루가드** (아군): 매, 여우, 곰, 늑대, 수달, 까치
 - **아이언크라운** (적군): 정예 코브라·살모사와 전갈, 까마귀, 자칼, 하이에나, 독수리, 들개
@@ -34,6 +45,15 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 - **나무**: 잎 뭉치의 윤곽을 흩뜨리고 잎사귀 결을 넣었습니다.
 
 조작·판정·밸런스·맵 충돌은 그대로입니다.
+
+## 5주차에 추가된 것
+
+- **모드 선택**: 타이틀의 카드 두 장으로 고릅니다. 처음에는 시가전이고, 고른 모드는 브라우저에 저장되어 다시 시작하거나 새로고침해도 남습니다. 배경 전투·브리핑·작전 기록·엔딩도 모드에 맞게 바뀝니다.
+- **상륙정 오프닝**: 상륙정이 해안에 닿고 램프가 내려오면 분대원 6명과 함께 해변으로 뛰어나갑니다. 4.6초 동안 조작이 잠기고, 언제든 건너뛸 수 있습니다.
+- **해안 맵**: 서쪽 바다에서 동쪽으로 젖은 모래밭, 방벽, 절벽이 이어집니다. 물결과 거품은 셰이더로 그리고, 파도 소리와 같은 박자로 밀려왔다 빠집니다. 철조망, 삼각 장애물, 모래주머니와 부서지는 엄폐물 90개가 있습니다.
+- **3단계 전선**: 거점은 A, B, C 순서로만 열립니다. 하나를 점령할 때마다 양 팀의 본부와 분대의 목표가 다음 전선으로 옮겨 갑니다.
+- **기관총 토치카**: 방벽의 2개가 모래밭을, 절벽의 1개가 보급 진지를 점사로 쓸어 냅니다. 사격권에 들어가면 방향과 거리가 경고로 뜨고, 허리 높이 엄폐물 뒤에 서 있기만 해도 안전합니다.
+- **해안의 소리와 연출**: 파도, 먼 포격과 물기둥, 상륙정 램프, 토치카 연사를 모두 합성합니다. 모래밭에는 주기적으로 연막이 피어오릅니다. 시가전에서는 모두 꺼집니다.
 
 ## 4주차에 추가된 것
 
@@ -105,6 +125,8 @@ npm run dev
 | Esc | 일시정지, 작전 기록 닫기 | 일시정지 버튼, 닫기 버튼 |
 | 브리핑 중 Esc · Space | 건너뛰고 타이틀로 | 건너뛰기 버튼 |
 | 브리핑 중 Enter | 바로 전장으로 | PLAY 버튼 |
+| 타이틀의 모드 카드 클릭 | 시가전 · 해안 상륙작전 고르기 | 카드 누르기 |
+| 상륙 오프닝 중 Space · Enter · Esc 또는 클릭 | 건너뛰고 바로 돌격 | 화면 아무 곳이나 누르기, 건너뛰기 버튼 |
 
 분대 명령 패널이 열려 있는 동안에도 계속 움직일 수 있고, 숫자키는 무기 전환 대신 명령을 고릅니다. 명령을 내리면 패널은 저절로 닫힙니다. 버튼을 마우스로 누를 수 있게 그동안 시점은 멈춥니다. 점수판은 일시정지 화면의 「점수판」으로도 열 수 있습니다.
 
@@ -123,6 +145,15 @@ npm run dev
 - **전투 기록**: 명중률은 적을 맞힌 발사 수 ÷ 전체 발사 수이고, 산탄총은 한 번 쏜 것을 한 발로 셉니다. 거점 점령은 원 안에 있을 때 점령된 거점 수, 거점 방어는 아군 거점 안으로 들어온 적을 쓰러뜨린 수입니다.
 - **무전**: 같은 소식은 5~8초 간격을 두고, 티켓 100·50 알림은 팀마다 라운드에 한 번만 나옵니다. 급한 소식이 먼저 나가고, 5초 넘게 밀린 소식은 버립니다. 쓰러진 분대원은 말하지 않습니다.
 - **보급**: 기지나 아군 거점에 머물면 탄약과 수류탄이 채워지고, 잠시 맞지 않으면 체력이 회복됩니다.
+
+### 해안 상륙작전
+
+- **전선**: 열린 거점 하나만 점령할 수 있습니다. 점령 방식은 시가전과 같고, 점령한 단계는 되빼앗기지 않습니다. 절벽 관측소를 점령하면 승리합니다.
+- **티켓**: 거점은 티켓을 깎지 않고, 한 명이 쓰러질 때마다 그 팀 티켓이 1장 줄어듭니다. 아군 티켓이 0이 되면 패배하고, 적 티켓이 0이 되면 적이 더 증원되지 않습니다.
+- **부활**: 본부와 이미 점령한 단계만 고를 수 있습니다. 본부는 해변, 방벽 앞, 절벽 입구로 나아갑니다.
+- **분대 명령**: 어느 거점을 공격하라고 해도 지금 열린 거점으로 갑니다. 방어는 점령한 거점에도 내릴 수 있고, 전선이 넘어가면 공격·방어 명령이 새 거점으로 이어집니다.
+- **토치카**: 사거리 32m, 시야 110도입니다. 1.1초 동안 보이면 7발 점사를 시작합니다. 내구도는 600이고, 총알은 절반만, 폭발은 두 배로 먹힙니다. 방벽의 둘은 전선 2와 3이 열릴 때 하나씩 무력화되고, 절벽의 하나는 부술 때까지 남습니다.
+- **철조망**: 걸리면 이동 속도가 40%로 줄고 0.7초마다 체력이 4씩 깎입니다. 철조망 때문에 쓰러지지는 않습니다.
 
 | 키 | 무기 | 방식 | 탄창 / 예비 | 피해 (몸통 / 헤드샷) | 최소 피해 거리 | 재장전 | 용도 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -162,22 +193,24 @@ src/core/   순수 게임 규칙 (DOM·three.js 없음, 테스트 대상)
             briefing 브리핑 시간표 · radio 무전 대기열 · ending 전투 기록/엔딩 리포트
             squad 분대 명령 · drone 정찰 게이지 · attachments 부착물
             environment 환경 프리셋 · scoreboard 점수판
-src/view/   three.js 렌더링: 월드, 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식
+            mode 모드 선택 · landing 상륙 오프닝 · landmap 해안 맵
+            frontline 3단계 전선 · pillbox 토치카 · ambient 해안 앰비언스
+src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식
 src/ui/     HUD, 분대 명령·점수판·장비 설정, 브리핑·무전·작전 기록·엔딩 화면
 src/story.ts  세계관 글과 브리핑 카메라 (순수 데이터)
 src/input.ts  키보드·마우스·터치    src/audio.ts  사운드 합성
 src/game.ts   루프, 카메라, 화면 상태
-tests/      Vitest 200개 (3주차까지 147 + 4주차 53)
+tests/      Vitest 260개 (4주차까지 200 + 5주차 60)
 ```
 
-`core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 `layout.ts` 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
+`core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 시가전이 `layout.ts`, 해안이 `landmap.ts`이고, 각 파일 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
 
 ## 자동 검증용 훅
 
-주요 버튼과 HUD에는 `data-testid`가 있습니다 (`title-play`, `hud-hp`, `hud-ammo`, `hud-weapon`, `hud-cover`, `hud-killstreak`, `hud-aim-assist`, `hit-direction`, `grenade-warning`, `spawn-select`, `spawn-option-hq/a/b/c`, `spawn-timer`, `spawn-confirm`, `title-aim-assist`, `pause-aim-assist`, `touch-aim-assist-toggle`, `point-a/b/c`, `touch-*` 등). 3주차에는 `title-briefing`, `title-codex`, `pause-codex`, `briefing`, `briefing-title`, `briefing-subtitle`, `briefing-skip`, `briefing-play`, `radio-toast`, `radio-callsign`, `radio-text`, `codex`, `codex-tab-ops/factions/weapons`, `codex-close`, `end-ending`, `end-epilogue`, `end-record`, `end-quit`이 늘었습니다. 4주차에는 `hud-squad`, `squad-panel`, `squad-order-follow/attack-a/attack-b/attack-c/defend`, `touch-squad`, `hud-drone`, `drone-hud`, `touch-drone`, `title-loadout`, `spawn-loadout`, `loadout`, `loadout-tab-rifle/smg/dmr`, `loadout-rifle-none/scope/suppressor/extended`(`smg`·`dmr`도 같은 규칙), `loadout-close`, `env-preset-overcast/dusk/night`, `winstreak`, `scoreboard`, `scoreboard-ally/enemy/points/mine/squad`, `scoreboard-close`, `pause-scoreboard`, `touch-scoreboard`가 늘었습니다.
+주요 버튼과 HUD에는 `data-testid`가 있습니다 (`title-play`, `hud-hp`, `hud-ammo`, `hud-weapon`, `hud-cover`, `hud-killstreak`, `hud-aim-assist`, `hit-direction`, `grenade-warning`, `spawn-select`, `spawn-option-hq/a/b/c`, `spawn-timer`, `spawn-confirm`, `title-aim-assist`, `pause-aim-assist`, `touch-aim-assist-toggle`, `point-a/b/c`, `touch-*` 등). 3주차에는 `title-briefing`, `title-codex`, `pause-codex`, `briefing`, `briefing-title`, `briefing-subtitle`, `briefing-skip`, `briefing-play`, `radio-toast`, `radio-callsign`, `radio-text`, `codex`, `codex-tab-ops/factions/weapons`, `codex-close`, `end-ending`, `end-epilogue`, `end-record`, `end-quit`이 늘었습니다. 4주차에는 `hud-squad`, `squad-panel`, `squad-order-follow/attack-a/attack-b/attack-c/defend`, `touch-squad`, `hud-drone`, `drone-hud`, `touch-drone`, `title-loadout`, `spawn-loadout`, `loadout`, `loadout-tab-rifle/smg/dmr`, `loadout-rifle-none/scope/suppressor/extended`(`smg`·`dmr`도 같은 규칙), `loadout-close`, `env-preset-overcast/dusk/night`, `winstreak`, `scoreboard`, `scoreboard-ally/enemy/points/mine/squad`, `scoreboard-close`, `pause-scoreboard`, `touch-scoreboard`가 늘었습니다. 5주차에는 `mode-select`, `mode-city`, `mode-landing`, `landing`(오프닝 화면), `landing-skip`, `frontline-hud`, `pillbox-warning`이 늘었습니다.
 
 ```js
-window.__IRONFRONT__.startMatch();
+window.__IRONFRONT__.startMatch();             // 'city' 또는 'landing', 비우면 'city'
 window.__IRONFRONT__.getState();
 // { phase: 'title' | 'briefing' | 'playing' | 'paused' | 'ended',
 //   player: { x, y, z, yaw, pitch, hp, ammo, reserve, weapon, weaponName, ads, moving,
@@ -203,6 +236,15 @@ window.__IRONFRONT__.getState();
 //   stealth: { exposed, lastNoiseAt: { x, z, time } | null, noiseRadius },
 //   feel: { hitstopMs, hitstopLeft, shake, recoil },   // hitstopMs는 마지막 값을 1초 남긴다, recoil은 도
 //   environment: { preset: 'overcast' | 'dusk' | 'night', rain, fog },
+//   mode: 'city' | 'landing',
+//   landing: { active, phase: 'idle' | 'ramp' | 'charge' | 'done' | 'skipped',
+//              elapsed, duration, ramp, craft: { x, z } },      // ramp는 0(닫힘)~1(열림)
+//   frontline: { stage: 1 | 2 | 3, name,          // 시가전이면 null
+//                stages: [{ point: 'A' | 'B' | 'C', id: 'beach' | 'breach' | 'cliff', label,
+//                           status: 'locked' | 'open' | 'captured' | 'contested', progress, owner }],
+//                allySpawn: { x, z }, enemySpawn: { x, z } } | null,
+//   pillboxes: [{ id, alive, hp, active, firing, angleDeg, inSight }],   // 시가전이면 []
+//   ambient: { muted, volume, waves, artillery, lastCue: 'wave' | 'shell' | 'ramp' | 'pillbox' | null },
 //   scoreboard: { open, ally, enemy, points, tickets, mine, squad },   // ally·enemy: [{ name, kills, deaths, alive, me }]
 //   story: {
 //     version,
@@ -215,7 +257,7 @@ window.__IRONFRONT__.getState();
 
 각도는 시선 기준이고 0이 정면, +90이 오른쪽입니다. `incoming`은 방금 맞은 방향을 먼저 알려 주고, 없으면 날아오는 적 수류탄을 알려 줍니다.
 
-`window.__IRONFRONT__.debug`는 느린 헤드리스 브라우저에서도 장면을 그대로 재현하기 위한 조작입니다. 브리핑, 작전 기록, `setAttachment`, `setEnvironment`를 뺀 나머지는 매치 중에만 동작하고, 결과는 다음 프레임에 화면과 `getState()`에 나타납니다.
+`window.__IRONFRONT__.debug`는 느린 헤드리스 브라우저에서도 장면을 그대로 재현하기 위한 조작입니다. 브리핑, 작전 기록, `setAttachment`, `setEnvironment`, `setMode`, `startMatch`를 뺀 나머지는 매치 중에만 동작하고, 결과는 다음 프레임에 화면과 `getState()`에 나타납니다.
 
 | 함수 | 하는 일 |
 | --- | --- |
@@ -236,9 +278,19 @@ window.__IRONFRONT__.getState();
 | `launchDrone()` | 게이지가 가득 찼으면 드론을 띄우고 true를 돌려준다 |
 | `setAttachment(weapon, attachment)` | `rifle`·`smg`·`dmr`의 부착물을 바꾼다 (`null`이면 없음). 매치 중이면 지금 든 총에도 바로 달고 탄약을 채운다 |
 | `setEnvironment(preset)` | `overcast`·`dusk`·`night`로 바꾼다. 타이틀에서도 동작한다 |
-| `radio(kind, point?)` | 쿨다운과 대기열을 건너뛰고 무전을 띄운다. kind는 `start` `respawn` `captured` `enemyCaptured` `lost` `contest` `chain` `double` `triple` `ace` `ally100` `ally50` `enemy100` `enemy50` `orderFollow` `orderAttack` `orderDefend` `droneUp` `droneDown` `winstreak` |
+| `radio(kind, point?)` | 쿨다운과 대기열을 건너뛰고 무전을 띄운다. kind는 `start` `respawn` `captured` `enemyCaptured` `lost` `contest` `chain` `double` `triple` `ace` `ally100` `ally50` `enemy100` `enemy50` `orderFollow` `orderAttack` `orderDefend` `droneUp` `droneDown` `winstreak` `ashore` `breachOpen` `cliffOpen` `pillboxDown` |
 | `openCodex(tab?)` / `closeCodex()` | 작전 기록을 연다(전투 중이면 일시정지) / 닫는다 |
 | `showEnding(win)` | 지금까지의 기록으로 승리/패배 리포트를 띄우고 매치를 끝낸다 |
+| `setMode(mode)` | 타이틀에서 `city`·`landing`을 고른다. 타이틀이 아니면 false |
+| `startMatch(mode?)` | 그 모드로 매치를 시작한다. 비우면 `city` |
+| `skipLanding()` | 상륙 오프닝을 건너뛴다 |
+| `triggerShell(x?, z?)` | 해안에 포탄을 떨어뜨려 물기둥과 포격음을 낸다. 자리를 비우면 바다의 아무 곳 |
+| `setPillbox(id, active?)` | 토치카 `P1`·`P2`·`P3`를 켜거나 끈다. active를 비우면 뒤집는다. 부서진 토치카는 되살아나지 않는다 |
+| `destroyPillbox(id?)` | 토치카를 부순다. 비우면 남은 것 중 첫 번째 |
+| `captureStage(n?)` | n단계까지, 비우면 지금 단계를 바로 점령한다 |
+| `placeAtStage(n?)` | 그 단계(비우면 지금 단계)의 거점 가까이로 플레이어를 옮긴다 |
+
+`skipLanding`부터는 해안 모드에서만 동작합니다. `teleport`, `captureStage`, `placeAtStage`는 오프닝이 재생 중이면 먼저 건너뜁니다.
 
 ## 렌더 통계
 
@@ -271,9 +323,31 @@ window.__IRONFRONT__.getState();
 | 황혼 | 81 / 270,636 | 80 / 256,902 |
 | 야간 | 80 / 269,772 | 80 / 256,968 |
 
+5주차에는 여러 자리(시가전 6곳, 해안 7곳)에서 네 방향을 보며 최댓값을 쟀습니다. 목표는 시가전 90 이하, 해안 110 이하입니다.
+
+| 모드 | 화면 | 드로우콜 / 삼각형 최댓값 |
+| --- | --- | --- |
+| 시가전 | PC 1280×720 | 83 / 271,248 |
+| 해안 상륙작전 | PC 1280×720 | 93 / 251,972 |
+| 해안 상륙작전 | 모바일 390×844 | 93 / 248,440 |
+
 ## 스크린샷
 
 장면은 위의 `debug` 함수로 재현했습니다.
+
+### 해안 상륙작전
+
+| PC 1280×720 | 모바일 390×844 |
+| --- | --- |
+| ![해안 타이틀](docs/screenshots/pc-landing-title.jpg) | ![모바일 해안 타이틀](docs/screenshots/mobile-landing-title.jpg) |
+| ![상륙정 오프닝](docs/screenshots/pc-landing-opening.jpg) | ![모바일 상륙정 오프닝](docs/screenshots/mobile-landing-opening.jpg) |
+| ![해변과 토치카 경고](docs/screenshots/pc-landing-beach.jpg) | ![모바일 해변과 토치카 경고](docs/screenshots/mobile-landing-beach.jpg) |
+| ![해안 배치 선택](docs/screenshots/pc-landing-spawn.jpg) | ![모바일 해안 배치 선택](docs/screenshots/mobile-landing-spawn.jpg) |
+| ![방벽 돌파구](docs/screenshots/pc-landing-breach.jpg) | |
+| ![절벽 관측소](docs/screenshots/pc-landing-cliff.jpg) | |
+| ![포격 물기둥](docs/screenshots/pc-landing-shell.jpg) | |
+
+### 솔바크 시가전
 
 | PC 1280×720 | 모바일 390×844 |
 | --- | --- |
@@ -300,12 +374,14 @@ window.__IRONFRONT__.getState();
 ## 알려진 한계
 
 - 멀티플레이, 계정, 결제, 설정 화면(감도·화질)은 없습니다.
-- 주간 흐림·황혼·컨테이너 야적장·야간 스크린샷만 새 그래픽으로 다시 찍었습니다. 나머지 스크린샷은 이전 모습입니다.
+- 시가전 스크린샷은 타이틀·주간 흐림·황혼·컨테이너 야적장·야간만 새 그래픽입니다. 나머지는 이전 모습입니다.
 - 후처리는 끌 수 없습니다. 실제 기기에서 프레임이 모자라면 화질 설정이 필요합니다.
 - 대정전까지 남은 20분은 이야기 속 시간입니다. 승패는 티켓으로만 정해지고 제한 시간은 없습니다.
 - 봇의 길찾기는 엄폐물이 부서져도 그대로여서, 봇은 빈자리를 돌아갑니다.
 - 봇은 날아오는 수류탄을 피하지 않습니다.
 - 비는 처마나 지붕 밑에도 내립니다.
+- 해안의 연막은 화면에만 보입니다. 봇과 토치카의 시야를 가리지 않습니다.
+- 해안에서 플레이어가 돕지 않으면 분대만으로는 대개 전선 2~3에서 집니다.
 - 분대 명령은 분대 전체에 내립니다. 한 명씩 따로 지시할 수는 없습니다.
 - 조준 보조 설정은 저장되지 않아 새로고침하면 기본값(터치 기기에서 켜짐)으로 돌아갑니다.
 - Ctrl(슬라이딩)과 W를 함께 누르면 브라우저가 탭 닫기로 처리할 수 있어 확인창을 띄웁니다. 달리면서 미끄러질 때는 C를 권합니다.

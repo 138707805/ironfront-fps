@@ -20,13 +20,14 @@ const NAMES = Object.keys(COLORS) as (keyof Air)[];
 export const AIR = { value: new Float32Array((NAMES.length + 5) * 3) };
 const cloud = new THREE.Color();
 
-export function setAir(e: Environment): void {
+/** sea: 서쪽이 바다인 맵. 그쪽 하늘의 산줄기를 걷어 수평선을 낸다. */
+export function setAir(e: Environment, sea = false): void {
   SUN.set(0.62, e.sunY, -0.7).normalize();
   // 구름 색도 다른 하늘색처럼 화면(sRGB) 값 그대로 쓴다. 비가 오면 하늘을 거의 다 덮는다.
   cloud.setHex(e.cloud.color, THREE.LinearSRGBColorSpace);
   AIR.value.set([
     ...SUN.toArray(), e.fog, e.lowFog, e.stars, e.disc, e.crater, e.cirrus,
-    ...cloud.toArray(), e.rain ? 0.8 : 0.5, e.cloud.opacity, 0, ...NAMES.flatMap((k) => e.air[k]),
+    ...cloud.toArray(), e.rain ? 0.8 : 0.5, e.cloud.opacity, sea ? 1 : 0, ...NAMES.flatMap((k) => e.air[k]),
   ]);
 }
 setAir(ENVIRONMENTS[DEFAULT_ENV]);
@@ -156,6 +157,7 @@ export function makeSky(time: { value: number }): THREE.Mesh {
         for (int k = 0; k < 3; k++) {
           float fk = float(k);
           float top = 0.235 - fk * 0.045 + ridge(az, 13.0 + fk * 8.0, 3.0 + fk * 11.0) * (0.10 - fk * 0.012) - 0.05;
+          top -= AIR_COVER.z * smoothstep(0.35, -0.25, d.x) * 0.4;
           float edge = smoothstep(0.0, 0.0025, top - d.y);
           vec3 rock = mix(AIR_ROCK_W, AIR_ROCK_E, east);
           // 산 아래쪽은 먼지에 잠긴다

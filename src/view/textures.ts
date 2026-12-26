@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { CLIFF } from '../core/landmap';
 import { grassiness, HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD } from '../core/layout';
-import { mulberry32, noise2 } from '../core/math';
+import { mulberry32, noise2, type Rng } from '../core/math';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -17,6 +18,140 @@ export function canvasTexture(w: number, h: number, draw: (c: Ctx) => void): THR
 
 const mix = (a: number[], b: number[], t: number): number[] => a.map((v, i) => v + (b[i]! - v) * t);
 
+/** 4분의 1 해상도로 칠한 땅 색을 부드럽게 확대해 깐다. S는 1m당 화소 수. */
+function terrain(c: Ctx, S: number, rng: Rng, at: (x: number, z: number) => number[]): void {
+  const [W, H] = [HALF_X * 2 * S, HALF_Z * 2 * S];
+  const lw = W / 4;
+  const lh = H / 4;
+  const small = document.createElement('canvas');
+  small.width = lw;
+  small.height = lh;
+  const sc = small.getContext('2d')!;
+  const img = sc.createImageData(lw, lh);
+  for (let j = 0; j < lh; j++) {
+    for (let i = 0; i < lw; i++) {
+      const col = at(i / (S / 4) - HALF_X, j / (S / 4) - HALF_Z);
+      const v = 0.94 + rng() * 0.12;
+      const k = (j * lw + i) * 4;
+      img.data[k] = col[0]! * v;
+      img.data[k + 1] = col[1]! * v;
+      img.data[k + 2] = col[2]! * v;
+      img.data[k + 3] = 255;
+    }
+  }
+  sc.putImageData(img, 0, 0);
+  c.drawImage(small, 0, 0, W, H);
+}
+
+/** 해안 맵의 바닥: 물밑 모래 → 젖은 모래 → 마른 모래 → 다져진 진지 → 절벽 위 풀밭 */
+export function coastTexture(): THREE.CanvasTexture {
+  const S = 12;
+  const rng = mulberry32(11);
+  return canvasTexture(HALF_X * 2 * S, HALF_Z * 2 * S, (c) => {
+    const [seabed, wet, dry, dry2, dirt, dirt2, grass, grass2] = [
+      [92, 98, 82], [132, 106, 74], [190, 164, 120], [168, 140, 98], [140, 118, 88], [118, 98, 74], [104, 114, 62], [76, 94, 50],
+    ];
+    const step = (a: number, b: number, v: number): number => Math.min(1, Math.max(0, (v - a) / (b - a)));
+    terrain(c, S, rng, (x, z) => {
+      const n = noise2(x * 0.5, z * 0.5);
+      const wob = (noise2(z * 0.13, 4) - 0.5) * 5 + (rng() - 0.5) * 0.7;
+      const sand = mix(dry!, dry2!, n);
+      const shore = mix(mix(seabed!, wet!, step(-60, -53, x + wob)), sand, step(-44.5, -41, x + wob));
+      if (x < -5) return shore;
+      const g = grassiness(x, z) + (rng() - 0.5) * 0.09 + (x > CLIFF.x ? 0.1 : -0.02);
+      const land = mix(mix(dirt!, dirt2!, n), mix(grass!, grass2!, n), step(0.44, 0.52, g));
+      return mix(sand, land, step(-5, 1, x + wob * 0.5));
+    });
+    c.setTransform(S, 0, 0, S, (HALF_X * 2 * S) / 2, (HALF_Z * 2 * S) / 2);
+    const dot = (x: number, z: number, r: number, col: string, a: number): void => {
+      const g = c.createRadialGradient(x, z, 0, x, z, r);
+      g.addColorStop(0, `rgba(${col},${a})`);
+      g.addColorStop(0.6, `rgba(${col},${a * 0.5})`);
+      g.addColorStop(1, `rgba(${col},0)`);
+      c.fillStyle = g;
+      c.fillRect(x - r, z - r, r * 2, r * 2);
+    };
+    const speckle = (x0: number, x1: number, n: number, cols: string[], sz: number): void => {
+      for (let i = 0; i < n; i++) {
+        c.fillStyle = cols[Math.floor(rng() * cols.length)]!;
+        const k = sz * (0.4 + rng());
+        c.fillRect(x0 + rng() * (x1 - x0), (rng() * 2 - 1) * HALF_Z, k, k * (0.5 + rng()));
+      }
+    };
+    // 물이 밀려왔던 자국과 떠밀려 온 해초·조개
+    for (const [x, a] of [[-46.2, 0.2], [-44, 0.15], [-41.6, 0.1]] as const) {
+      c.strokeStyle = `rgba(236,226,200,${a})`;
+      c.lineWidth = 0.09;
+      c.beginPath();
+      for (let z = -HALF_Z; z <= HALF_Z; z += 0.7) c.lineTo(x + Math.sin(z * 0.33 + x) * 0.9 + noise2(z * 0.5, x) * 1.3, z);
+      c.stroke();
+    }
+    speckle(-47, -40, 900, ['rgba(58,62,40,.4)', 'rgba(226,212,184,.45)', 'rgba(70,56,40,.35)'], 0.13);
+    speckle(-41, -5, 900, ['rgba(120,98,66,.28)', 'rgba(235,214,170,.3)', 'rgba(96,82,64,.35)'], 0.4);
+    speckle(-2, HALF_X, 1500, ['rgba(80,66,50,.35)', 'rgba(190,170,138,.28)', 'rgba(60,54,46,.3)'], 0.4);
+    // 돌파구에서 절벽까지 다져진 길과 콘크리트 판
+    const road = (pts: readonly (readonly [number, number])[], w: number): void => {
+      for (const [k, col] of [[1.5, 'rgba(96,80,60,.4)'], [1, 'rgba(152,136,112,.75)']] as const) {
+        c.strokeStyle = col;
+        c.lineWidth = w * k;
+        c.lineJoin = c.lineCap = 'round';
+        c.beginPath();
+        for (const [x, z] of pts) c.lineTo(x, z);
+        c.stroke();
+      }
+    };
+    road([[-9, 0], [24, 0]], 5);
+    road([[18, 0], [29, -20], [36.5, -37]], 4);
+    road([[18, 0], [29, 20], [36.5, 35]], 4);
+    road([[41, 0], [58, 0], [72, 16]], 5);
+    road([[37, -10], [48, -8], [62, -20]], 4);
+    road([[37, 8.6], [48, 8], [58, 0]], 4);
+    for (const [x, z, r] of [[12, 0, 9.4], [58, 0, 8.6]] as const) {
+      c.save();
+      c.beginPath();
+      c.arc(x, z, r, 0, Math.PI * 2);
+      c.clip();
+      for (let i = -r; i < r; i += 2.4) {
+        for (let j = -r; j < r; j += 2.4) {
+          const v = 146 + rng() * 26;
+          c.fillStyle = `rgba(${v},${v * 0.95},${v * 0.86},.85)`;
+          c.fillRect(x + i, z + j, 2.34, 2.34);
+        }
+      }
+      c.restore();
+    }
+    // 폭발 자국과 바퀴 자국
+    for (let i = 0; i < 46; i++) {
+      const [x, z, r] = [-46 + rng() * 118, (rng() * 2 - 1) * 50, 1 + rng() * 2.4];
+      dot(x, z, r * 1.5, x < -5 ? '96,78,54' : '60,50,40', 0.5);
+      dot(x, z, r, '26,20,18', 0.62);
+    }
+    c.strokeStyle = 'rgba(74,58,42,.34)';
+    c.lineWidth = 0.32;
+    for (let i = 0; i < 14; i++) {
+      const z = (rng() * 2 - 1) * 34;
+      const bend = (rng() - 0.5) * 9;
+      for (const o of [0, 1.7]) {
+        c.beginPath();
+        c.moveTo(-49, z + o);
+        c.quadraticCurveTo(-34, z + o, -20 + rng() * 2, z + o + bend);
+        c.stroke();
+      }
+    }
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '900 4.6px "Arial Black", Arial, sans-serif';
+    for (const [t, x, z] of [['B', 12, 4.8], ['C', 58, 5]] as const) {
+      c.save();
+      c.translate(x, z);
+      c.rotate(-Math.PI / 2);
+      c.fillStyle = 'rgba(240,236,222,.55)';
+      c.fillText(t, 0, 0);
+      c.restore();
+    }
+  });
+}
+
 /** 맵 전체를 한 장에 그린 바닥: 모래·풀, 아스팔트 도로와 차선, 광장 타일, 야적장 콘크리트, 개울 바닥 */
 export function groundTexture(): THREE.CanvasTexture {
   const S = 12;
@@ -25,35 +160,16 @@ export function groundTexture(): THREE.CanvasTexture {
   const rng = mulberry32(7);
   return canvasTexture(W, H, (c) => {
     // 1) 저해상도 지형을 부드럽게 확대해 큰 얼룩을 만든다. 잔결은 표면 셰이더가 입힌다.
-    const lw = W / 4;
-    const lh = H / 4;
-    const small = document.createElement('canvas');
-    small.width = lw;
-    small.height = lh;
-    const sc = small.getContext('2d')!;
-    const img = sc.createImageData(lw, lh);
     const sandA = [168, 142, 104];
     const sandB = [138, 112, 80];
     const grassA = [104, 116, 62];
     const grassB = [74, 94, 50];
-    for (let j = 0; j < lh; j++) {
-      for (let i = 0; i < lw; i++) {
-        const x = i / (S / 4) - HALF_X;
-        const z = j / (S / 4) - HALF_Z;
-        const g = grassiness(x, z) + (rng() - 0.5) * 0.09;
-        const n = noise2(x * 0.6, z * 0.6);
-        const t = Math.min(1, Math.max(0, (g - 0.42) * 14));
-        const col = mix(mix(sandA, sandB, n), mix(grassA, grassB, n), t);
-        const v = 0.94 + rng() * 0.12;
-        const k = (j * lw + i) * 4;
-        img.data[k] = col[0]! * v;
-        img.data[k + 1] = col[1]! * v;
-        img.data[k + 2] = col[2]! * v;
-        img.data[k + 3] = 255;
-      }
-    }
-    sc.putImageData(img, 0, 0);
-    c.drawImage(small, 0, 0, W, H);
+    terrain(c, S, rng, (x, z) => {
+      const g = grassiness(x, z) + (rng() - 0.5) * 0.09;
+      const n = noise2(x * 0.6, z * 0.6);
+      const t = Math.min(1, Math.max(0, (g - 0.42) * 14));
+      return mix(mix(sandA, sandB, n), mix(grassA, grassB, n), t);
+    });
 
     // 이후 좌표계는 미터
     c.setTransform(S, 0, 0, S, W / 2, H / 2);

@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { inZone, type Point } from '../core/conquest';
 import { ARC_TIME, bearing, HEAVY_DAMAGE, HitArcs, MAX_ARCS, STREAK_WINDOW, streakLabel } from '../core/feedback';
-import { BASES, HALF_X, HALF_Z, PLAZA_R, POINT_DEFS, ROADS, STREAM, YARD, type Layout } from '../core/layout';
+import { CLIFF, SHORE } from '../core/landmap';
+import { HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD, type Layout } from '../core/layout';
+import { STAGES, type Frontline, type StageStatus } from '../core/frontline';
 import { clamp, type Vec3 } from '../core/math';
+import type { Pillbox } from '../core/pillbox';
 import { MAX_GRENADES, PLAYER_RESPAWN, SPAWN_IDS, type Cause, type Sim, type Soldier, type SpawnId } from '../core/sim';
 import { scoped, spreadOf, WEAPONS } from '../core/weapons';
 
@@ -19,15 +22,17 @@ const ICON: Record<Cause, string> = {
   smg: 'M7 4h16l1-2h2v2h4v3h-5l-1 1h-2v6h-3V8h-3l-1 4h-3l1-4H8v3H6V4Z',
   barrel: 'M12 2h14v2l-1 1 1 1v3l-1 1 1 1v2H12v-2l1-1-1-1V6l1-1-1-1ZM19 4c-2 2-3 3-3 5a3 3 0 0 0 6 0c0-1-1-2-1-2l-1 1c0-2 0-3-1-4Z',
   grenade: 'M15 2h6v2h3l1 4h-2l-1-2h-2v1a4.500 4.500 0 1 1-4 0V6h-1Z',
+  pillbox: 'M4 14V8l4-5h22l4 5v6ZM10 8v2h18V8Z',
 };
 const CAUSE_NAME: Record<Cause, string> = {
-  rifle: WEAPONS.rifle.name, dmr: WEAPONS.dmr.name, shotgun: WEAPONS.shotgun.name, smg: WEAPONS.smg.name, grenade: '수류탄', barrel: '드럼통',
+  rifle: WEAPONS.rifle.name, dmr: WEAPONS.dmr.name, shotgun: WEAPONS.shotgun.name, smg: WEAPONS.smg.name, grenade: '수류탄', barrel: '드럼통', pillbox: '기관총',
 };
 const svg = (id: Cause): string => `<svg viewBox="0 0 38 15"><path fill-rule="evenodd" d="${ICON[id]}"/></svg>`;
 const SPAWN_NAME: Record<SpawnId, string> = { hq: '본부', a: 'A 거점', b: 'B 거점', c: 'C 거점' };
 const LOCK = '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h2v11H5V10Zm2.500 0h5V7a2.500 2.500 0 0 0-5 0Z"/></svg>';
 /** 연속 처치 훈장 한 칸 */
 const PIP = '<svg viewBox="0 0 20 24"><path d="M10 0l9 5v9l-9 10L1 14V5Z" opacity=".35"/><path d="M10 3l6 3.300v7L10 20l-6-6.700v-7Zm0 4L7.500 9.500 8.300 14h3.400l.8-4.500Z" fill-rule="evenodd"/></svg>';
+const STATUS_NAME: Record<StageStatus, string> = { locked: '잠김', open: '진행', captured: '점령', contested: '교전' };
 const MAP_COLOR = { ally: '#4fb0ff', enemy: '#ff5b45', neutral: '#e8e8e8' } as const;
 /** 거점 표시 색 (맵 위 원과 글자판) */
 const MAP_CHIP = { ally: '#1f74c4', enemy: '#c23a28', neutral: '#5e616b' } as const;
@@ -44,7 +49,7 @@ function restart(el: HTMLElement, cls: string): void {
 
 export class Hud {
   private readonly mini = $<HTMLCanvasElement>('minimap').getContext('2d')!;
-  private readonly map: HTMLCanvasElement;
+  private map!: HTMLCanvasElement;
   private readonly points = [...document.querySelectorAll<HTMLElement>('.point')];
   private readonly markers: HTMLElement[];
   private readonly cross = $('crosshair');
@@ -62,19 +67,15 @@ export class Hud {
   private panel = { x: 0, y: 0, key: '' };
 
   constructor(layout: Layout, onSpawn: (id: SpawnId) => void, onConfirm: () => void) {
-    this.map = drawMap(layout);
     // 방향 호: 50° 부채꼴 + 바깥 테두리
     const at = (r: number, deg: number): string => `${(Math.sin((deg * Math.PI) / 180) * r).toFixed(1)} ${(-Math.cos((deg * Math.PI) / 180) * r).toFixed(1)}`;
     $('hitdir').insertAdjacentHTML('beforeend', `<g><path fill="url(#hd)" d="M0 0L${at(176, -27)}A176 176 0 0 1 ${at(176, 27)}Z"/><path class="edge" d="M${at(150, -21)}A150 150 0 0 1 ${at(150, 21)}"/><path class="tip" d="M0 -172l9 13h-18Z"/></g>`.repeat(MAX_ARCS));
     this.fans = [...$('hitdir').querySelectorAll<SVGGElement>(':scope > g')];
     this.spots = Object.fromEntries(SPAWN_IDS.map((id, i) => {
       const el = document.createElement('button');
-      const at = id === 'hq' ? BASES.ally : POINT_DEFS[i - 1]!;
       el.type = 'button';
       el.className = 'spot';
       el.dataset.testid = `spawn-option-${id}`;
-      el.style.setProperty('--x', `${((at.x / HALF_X + 1) * 50).toFixed(1)}%`);
-      el.style.setProperty('--y', `${((at.z / HALF_Z + 1) * 50).toFixed(1)}%`);
       el.innerHTML = `<b>${id.toUpperCase()}${LOCK}</b><small></small><kbd>${i + 1}</kbd>`;
       el.addEventListener('click', () => onSpawn(id));
       $('respawn').querySelector('.deploy-map')!.append(el);
@@ -84,13 +85,32 @@ export class Hud {
       this.confirmed = true;
       onConfirm();
     });
-    this.markers = POINT_DEFS.map((p) => {
+    this.markers = layout.points.map((p) => {
       const m = document.createElement('div');
       m.className = 'marker';
       m.innerHTML = `<b><span>${p.id}</span></b><small></small>`;
       $('markers').append(m);
       return m;
     });
+    $('frontline').querySelector('ol')!.innerHTML = STAGES.map((s) => `<li><i></i><b>${s.point}</b><small></small></li>`).join('');
+    this.setLayout(layout);
+  }
+
+  /** 모드가 바뀌면 지도, 배치 단추, 거점 이름을 새 맵에 맞춘다 */
+  setLayout(l: Layout): void {
+    this.map = drawMap(l);
+    this.pin('hq', l.bases.ally.x, l.bases.ally.z);
+    l.points.forEach((p, i) => {
+      this.pin(SPAWN_IDS[i + 1]!, p.x, p.z);
+      this.points[i]!.setAttribute('aria-label', l.coast ? `${p.id} ${p.name}` : `${p.id} 거점`);
+    });
+    $('frontline').hidden = !l.coast;
+    this.panel.key = '';
+  }
+  private pin(id: SpawnId, x: number, z: number): void {
+    const { style } = this.spots[id];
+    style.setProperty('--x', `${((x / HALF_X + 1) * 50).toFixed(1)}%`);
+    style.setProperty('--y', `${((z / HALF_Z + 1) * 50).toFixed(1)}%`);
   }
 
   reset(): void {
@@ -198,7 +218,9 @@ export class Hud {
     cap.classList.toggle('show', busy);
     if (zone && busy) {
       const pct = Math.round(Math.abs(zone.value) * 100);
-      const msg = zone.contested
+      const msg = !sim.live.includes(zone)
+        ? `${zone.id} 거점 잠김`
+        : zone.contested
         ? `${zone.id} 거점 교전 중`
         : zone.capturing === 'ally'
           ? zone.value < 0
@@ -260,7 +282,9 @@ export class Hud {
     const low = p.alive ? clamp((45 - p.hp) / 45, 0, 1) * (0.62 + Math.sin(sim.time * 6) * 0.13) : 0.4;
     $('vignette').style.opacity = Math.max(this.flash, low).toFixed(2);
 
+    if (sim.front) this.frontline(sim.front);
     this.warnGrenade(sim, W, H);
+    this.warnPillbox(sim);
     this.shouts(sim, cam, W, H);
     const chain = sim.streak.at(sim.time);
     const st = $('streak');
@@ -282,13 +306,15 @@ export class Hud {
   }
 
   killedBy(by: Soldier, cause: Cause): void {
-    const how = cause === 'barrel' ? '드럼통 폭발' : cause === 'grenade' ? '수류탄' : WEAPONS[cause].label;
+    const how = cause === 'barrel' ? '드럼통 폭발' : cause === 'grenade' ? '수류탄' : cause === 'pillbox' ? '기관총' : WEAPONS[cause].label;
     $('deathmsg').innerHTML = by.brain ? `<span class="${by.team}">${by.name}</span>의 ${how}에 쓰러졌습니다` : `자신이 일으킨 ${how}에 쓰러졌습니다`;
   }
 
   /** 배치 화면: 축약 지도, 거점 단추, 원형 타이머 */
   private deployment(sim: Sim): void {
     const options = sim.spawnOptions();
+    // 해안의 본부는 전선을 따라 움직인다. 거점 단추와 겹치지 않게 지도 아래쪽에 세운다.
+    if (sim.front) this.pin('hq', sim.bases.ally.x, 33);
     for (const o of options) {
       const el = this.spots[o.id];
       el.classList.toggle('on', o.selected);
@@ -359,6 +385,32 @@ export class Hud {
     text(el.querySelector('small')!, `${Math.round(g.dist)}m`);
   }
 
+  /** 나를 겨눈 토치카: 방향 화살표와 거리. 수류탄 고리가 닿지 않는 자리에 둔다. */
+  private warnPillbox(sim: Sim): void {
+    const el = $('pillwarn');
+    const p = sim.player;
+    const gap = (b: Pillbox): number => Math.hypot(b.def.x - p.x, b.def.z - p.z);
+    const b = sim.pillboxes.filter((q) => q.inSight).sort((a, c) => gap(a) - gap(c))[0];
+    el.classList.toggle('show', !!b && p.alive);
+    if (!b) return;
+    el.classList.toggle('hot', b.firing);
+    el.style.setProperty('--a', `${bearing(p.yaw, b.def.x - p.x, b.def.z - p.z).toFixed(0)}deg`);
+    text(el.querySelector('small')!, `${Math.round(gap(b))}m`);
+  }
+
+  /** 전선 진행: 지금 단계의 이름과 세 단계의 상태 */
+  private frontline(f: Frontline): void {
+    const el = $('frontline');
+    const stages = f.stages();
+    text(el.querySelector('p')!, `전선 ${f.stage}/3 · ${stages[f.stage - 1]!.label}`);
+    stages.forEach((s, i) => {
+      const li = el.querySelectorAll('li')[i]!;
+      li.dataset.status = s.status;
+      text(li.querySelector('small')!, STATUS_NAME[s.status]);
+      li.querySelector('i')!.style.transform = `scaleX(${s.progress.toFixed(3)})`;
+    });
+  }
+
   private shouts(sim: Sim, cam: THREE.PerspectiveCamera, W: number, H: number): void {
     for (let i = this.callouts.length - 1; i >= 0; i--) {
       const { el, who, until } = this.callouts[i]!;
@@ -388,10 +440,13 @@ export class Hud {
       this.panel = { x: r.right + 26, y: r.bottom + 34, key: `${W}x${H}` };
     }
     const edge: number[] = [];
-    sim.points.forEach((q, i) => {
-      const el = this.markers[i]!;
+    const seen: { x: number; y: number }[] = [];
+    // 전선의 거점은 한 줄로 늘어서 있어, 열린 곳부터 놓고 그 위에 겹치는 표시는 감춘다
+    for (const q of [...sim.points].sort((a, b) => Number(sim.live.includes(b)) - Number(sim.live.includes(a)))) {
+      const el = this.markers[sim.points.indexOf(q)]!;
       const d = Math.hypot(q.x - sim.player.x, q.z - sim.player.z);
-      el.style.opacity = !show || d < q.r ? '0' : '0.9';
+      const live = sim.live.includes(q);
+      el.style.opacity = !show || d < q.r ? '0' : live ? '0.9' : '0.4';
       v.set(q.x, q.y + 10.4, q.z).applyMatrix4(cam.matrixWorldInverse);
       const behind = v.z > -0.1;
       v.applyMatrix4(cam.projectionMatrix);
@@ -403,16 +458,18 @@ export class Hud {
       }
       x = clamp(x, 34, W - 34);
       // 왼쪽 위 미니맵·엄폐물 표시와 겹치지 않게 아래로 민다
-      y = clamp(y, x < this.panel.x ? this.panel.y : 118, H - 210);
+      y = clamp(y, x < this.panel.x ? this.panel.y : sim.front ? 176 : 118, H - 210);
       // 같은 화면 가장자리에 몰린 거점 표시는 세로로 벌린다
       if (x <= 34 || x >= W - 34) {
         while (edge.some((e) => Math.sign(e) === Math.sign(x - W / 2) && Math.abs(Math.abs(e) - y) < 54)) y += 54;
         edge.push(x < W / 2 ? -y : y);
       }
+      if (!live && seen.some((o) => Math.abs(o.x - x) < 44 && Math.abs(o.y - y) < 54)) el.style.opacity = '0';
+      if (el.style.opacity !== '0') seen.push({ x, y });
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
       el.style.setProperty('--c', TEAM_CSS[q.owner]);
       text(el.lastElementChild as HTMLElement, `${Math.round(d)}m`);
-    });
+    }
   }
 
   private minimap(sim: Sim): void {
@@ -470,6 +527,7 @@ export class Hud {
     c.textBaseline = 'middle';
     c.font = '800 21px "Arial", sans-serif';
     for (const q of sim.points) {
+      c.globalAlpha = sim.live.includes(q) || q.owner === 'ally' ? 1 : 0.55;
       let [x, y] = toMap(q.x, q.z);
       x = clamp(x, 18, S - 18);
       y = clamp(y, 18, S - 18);
@@ -483,6 +541,7 @@ export class Hud {
       c.fillStyle = '#fff';
       c.fillText(q.id, x, y + 1);
     }
+    c.globalAlpha = 1;
     // 플레이어와 시야각
     const g = c.createRadialGradient(S / 2, S * 0.58, 4, S / 2, S * 0.58, 96);
     g.addColorStop(0, 'rgba(255,240,200,.42)');
@@ -583,6 +642,21 @@ function drawMap(l: Layout): HTMLCanvasElement {
   c.setTransform(MAP_PX, 0, 0, MAP_PX, el.width / 2, el.height / 2);
   c.fillStyle = '#5b5743';
   c.fillRect(-HALF_X, -HALF_Z, HALF_X * 2, HALF_Z * 2);
+  if (l.coast) {
+    for (const [x0, x1, col] of [[-HALF_X, SHORE, '#2f6079'], [SHORE, SHORE + 7, '#8b7350'], [SHORE + 7, -4, '#b39a6a'], [CLIFF.x, HALF_X, '#77785a']] as const) {
+      c.fillStyle = col;
+      c.fillRect(x0, -HALF_Z, x1 - x0, HALF_Z * 2);
+    }
+    drawSolids(c, l);
+    c.strokeStyle = '#3d2f26';
+    c.lineWidth = 0.7;
+    c.setLineDash([1, 0.8]);
+    for (const w of l.coast.wires) c.strokeRect((w.x0 + w.x1) / 2, w.z0, 0.01, w.z1 - w.z0);
+    c.setLineDash([]);
+    c.fillStyle = '#c23a28';
+    for (const b of l.coast.pillboxes) c.fillRect(b.x - 0.4, b.z - 1.6, 1.4, 3.2);
+    return el;
+  }
   c.fillStyle = '#3f6f86';
   c.fillRect(STREAM.x0, STREAM.z0, STREAM.x1 - STREAM.x0, HALF_Z - STREAM.z0);
   c.fillStyle = '#8a8272';
@@ -590,10 +664,17 @@ function drawMap(l: Layout): HTMLCanvasElement {
   c.beginPath();
   c.arc(0, 0, PLAZA_R, 0, 7);
   c.fill();
+  drawSolids(c, l);
+  return el;
+}
+
+function drawSolids(c: CanvasRenderingContext2D, l: Layout): void {
   c.strokeStyle = 'rgba(20,20,26,.55)';
   c.lineWidth = 0.3;
   for (const s of l.solids) {
     if (s.y1 < 0.6 || s.y1 > 30) continue;
+    // 절벽 고원은 바탕색으로 이미 칠했다
+    if (l.coast && s.x1 - s.x0 > 30 && s.z1 - s.z0 > 100) continue;
     const w = s.x1 - s.x0;
     const d = s.z1 - s.z0;
     c.fillStyle = s.ramp || s.y0 > 2.5 ? '#aaa18e' : s.y1 > 2.2 ? '#e4d9c1' : '#beb39c';
@@ -601,5 +682,4 @@ function drawMap(l: Layout): HTMLCanvasElement {
     c.fillRect(s.x0, s.z0, w, d);
     if (w * d > 8) c.strokeRect(s.x0, s.z0, w, d);
   }
-  return el;
 }

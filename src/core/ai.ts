@@ -167,7 +167,7 @@ function plan(sim: Sim, s: Soldier, b: Brain, area: Area | null): void {
     goal = sim.nav.randomNear(area, area.r * 0.6, sim.rng);
   } else if (goal < 0) {
     let top = -Infinity;
-    for (const p of sim.points) {
+    for (const p of sim.live) {
       const n = sim.soldiers.filter((m) => m !== s && m.alive && m.team === s.team && m.brain?.objective === p).length;
       const score = objectiveScore(p, s.team, Math.hypot(p.x - s.x, p.z - s.z), n) + sim.rng() * 9;
       if (score > top) {
@@ -301,7 +301,7 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
   }
   const running = !fighting && wl > 0.4 && b.path.length > 0;
   const covered = fighting && b.tactic === 'cover' && !b.path.length;
-  stepBody(s, { dirX: wx, dirZ: wz, sprint: running, ads: fighting, jump: b.jump, slide: false, pace: gun.def.pace }, dt, sim.solids);
+  stepBody(s, { dirX: wx, dirZ: wz, sprint: running, ads: fighting, jump: b.jump, slide: false, pace: sim.paceOf(s) }, dt, sim.solids);
   if (covered || (s.hp < 35 && !b.path.length)) s.height = PHYS.height * 0.72;
   b.jump = false;
 

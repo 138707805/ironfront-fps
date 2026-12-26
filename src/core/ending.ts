@@ -1,4 +1,4 @@
-import { ENDINGS, NOVA } from '../story';
+import { DAWN, ENDINGS, NOVA } from '../story';
 import { inZone } from './conquest';
 import type { GameEvent, Sim } from './sim';
 
@@ -38,7 +38,7 @@ export interface Report {
 }
 /** 작전 엔딩 리포트. 승패는 Sim이 이미 정한 것을 받기만 한다. */
 export function makeReport(win: boolean, sim: Sim, r: BattleRecord): Report {
-  const { headline, epilogue } = ENDINGS[win ? 'win' : 'lose'];
+  const { headline, epilogue } = (sim.front ? DAWN.endings : ENDINGS)[win ? 'win' : 'lose'];
   const { player: p, tickets } = sim;
   return {
     win, headline, epilogue: { by: NOVA.callsign, text: epilogue },
