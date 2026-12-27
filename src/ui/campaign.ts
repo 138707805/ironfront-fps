@@ -44,7 +44,7 @@ export class CampaignUi {
   private readonly brief = $<HTMLDialogElement>('campaign-brief');
   private readonly debrief = $<HTMLDialogElement>('debrief');
   private readonly journal = $<HTMLDialogElement>('journal');
-  private readonly overlays = new Overlays([this.brief, this.debrief, this.journal]);
+  private readonly overlays = new Overlays([this.brief, this.debrief, this.journal, $<HTMLDialogElement>('mv-debrief'), $<HTMLDialogElement>('mv-failed')]);
   private readonly talk = $('dialogue');
   private line: Line | null = null;
   private goals = '';
@@ -86,6 +86,10 @@ export class CampaignUi {
     this.title();
   }
 
+  /** 다중 시점의 카드도 뒤로가기를 함께 쓴다. 연 뒤에 부른다. */
+  guard(): void {
+    this.overlays.sync();
+  }
   /** 창을 모두 덮는다 */
   close(): void {
     for (const d of [this.brief, this.debrief, this.journal]) d.close();
@@ -167,9 +171,10 @@ export class CampaignUi {
     dots.innerHTML = scene!.lines.map((_, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('');
     return true;
   }
-  update(sim: Sim): void {
+  /** chapter: 목표 줄의 머리말. 비우면 막 번호다. */
+  update(sim: Sim, chapter = `제${sim.act}막`): void {
     if (!sim.act) return;
-    this.objectives(sim.act, objectives(sim.act, sim));
+    this.objectives(chapter, objectives(sim.act, sim));
     const jam = $('jam');
     jam.hidden = !sim.jam;
     text(jam, `전파 방해 ${sim.jammers.filter((j) => j.alive).length}/${JAMMERS.length}`);
@@ -180,13 +185,13 @@ export class CampaignUi {
     text(up.querySelector('p')!, done ? '지원 요청 송신 완료' : `지원 요청 송신 중 ${Math.round(progress * 100)}%`);
     up.querySelector<HTMLElement>('.bar i')!.style.transform = `scaleX(${progress.toFixed(3)})`;
   }
-  private objectives(act: ActNo, list: Objective[]): void {
+  private objectives(chapter: string, list: Objective[]): void {
     const el = $('objectives');
     const key = list.map((o) => `${o.short}${o.done}${o.progress.toFixed(2)}`).join('|');
     if (key === this.goals) return;
     this.goals = key;
     const next = list.find((o) => !o.done && !o.optional);
-    text(el.querySelector('p')!, `제${act}막 · ${next?.label ?? '목표 달성'}`);
+    text(el.querySelector('p')!, `${chapter} · ${next?.label ?? '목표 달성'}`);
     el.querySelector('ol')!.innerHTML = list.map((o) => `<li data-id="${o.id}" data-status="${o.done ? 'captured' : o === next ? 'open' : 'locked'}"><i style="transform:scaleX(${o.progress.toFixed(2)})"></i><b>${o.short}</b><small>${o.done ? '✓' : o.optional ? '선택' : ''}</small></li>`).join('');
   }
 

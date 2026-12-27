@@ -2133,7 +2133,7 @@ body:not(.touch) .js-assist {
   border: 3px solid currentColor;
   rotate: -7deg;
 }
-#debrief[open] .stamp {
+:is(#debrief, #mv-debrief)[open] .stamp {
   animation: stamp 0.32s 0.18s cubic-bezier(0.3, 0, 0.2, 1) both;
 }
 @keyframes stamp {
@@ -2142,24 +2142,24 @@ body:not(.touch) .js-assist {
     scale: 2.1;
   }
 }
-#debrief {
+:is(#debrief, #mv-debrief) {
   width: min(760px, calc(100vw - 24px));
   height: fit-content;
   max-height: calc(100dvh - 24px);
 }
-#debrief .record {
+:is(#debrief, #mv-debrief) .record {
   width: 100%;
   margin: 16px 0;
   clip-path: none;
   background: rgba(246, 236, 216, 0.07);
 }
-#debrief .stats {
+:is(#debrief, #mv-debrief) .stats {
   grid-template-columns: repeat(5, 1fr);
 }
-#debrief .stats dd {
+:is(#debrief, #mv-debrief) .stats dd {
   font-size: 23px;
 }
-#debrief h3 {
+:is(#debrief, #mv-debrief) h3 {
   margin-bottom: 6px;
   font-size: 16px;
 }
@@ -2280,16 +2280,16 @@ body:has(#debrief[open]) #end {
   .sheet .pages {
     padding-inline: 16px;
   }
-  #debrief .stats {
+  :is(#debrief, #mv-debrief) .stats {
     grid-template-columns: repeat(2, 1fr);
     gap: 5px 12px;
   }
-  #debrief .stats div {
+  :is(#debrief, #mv-debrief) .stats div {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
   }
-  #debrief .stats dd {
+  :is(#debrief, #mv-debrief) .stats dd {
     font-size: 18px;
   }
 }
@@ -2813,10 +2813,11 @@ body:not(.touch) #btn-pause {
 }
 
 /* ---------- 상륙 오프닝 ---------- */
-#landing {
+:is(#landing, #mv-cut) {
   display: none;
 }
-.landing[data-phase="playing"] #landing {
+.landing[data-phase="playing"] #landing,
+:is([data-view="transition"], [data-view="aa-intro"])[data-phase="playing"] #mv-cut {
   position: fixed;
   inset: 0;
   z-index: 3;
@@ -2825,10 +2826,10 @@ body:not(.touch) #btn-pause {
   /* 위아래 검은 띠 */
   background: linear-gradient(#05060a 0 9%, transparent 9% 91%, #05060a 91%);
 }
-.landing :is(#hud, #touch) {
+:is(.landing, [data-view="transition"], [data-view="aa-intro"]) :is(#hud, #touch) {
   visibility: hidden;
 }
-#landing .dawn {
+:is(#landing, #mv-cut) .dawn {
   position: absolute;
   left: calc(5vw + var(--sl));
   bottom: calc(9% + 22px);
@@ -2836,29 +2837,29 @@ body:not(.touch) #btn-pause {
   text-shadow: 0 2px 12px rgba(5, 6, 10, 0.85);
   animation: rise 0.7s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-#landing .dawn small {
+:is(#landing, #mv-cut) .dawn small {
   font-size: 17px;
   font-weight: 700;
 }
-#landing .dawn p:first-child {
+:is(#landing, #mv-cut) .dawn p:first-child {
   display: grid;
 }
-#landing .dawn .line {
+:is(#landing, #mv-cut) .dawn .line {
   min-height: 1.7em;
   margin-top: 8px;
   font-size: 18px;
   font-weight: 700;
 }
-#landing .dawn p:first-child b {
+:is(#landing, #mv-cut) .dawn p:first-child b {
   font: 900 clamp(27px, 5vw, 58px) / 1.1 "Arial Black", var(--num);
 }
-#landing-skip {
+:is(#landing-skip, #mv-skip) {
   position: absolute;
   right: calc(5vw + var(--sr));
   bottom: calc(9% + 22px);
   background: rgba(14, 16, 24, 0.72);
 }
-.touch #landing kbd {
+.touch :is(#landing, #mv-cut) kbd {
   display: none;
 }
 
@@ -3023,7 +3024,7 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
 .dead #dialogue {
   bottom: calc(10px + var(--sb));
 }
-:is(#uplink-btn, #uplink) {
+:is(#uplink-btn, #uplink, #aa-mount) {
   position: absolute;
   top: calc(124px + var(--st));
   left: 50%;
@@ -3031,7 +3032,8 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
   width: 270px;
   text-align: center;
 }
-#uplink-btn {
+#uplink-btn,
+#aa-mount {
   min-height: 48px;
   padding: 6px 18px;
   text-shadow: none;
@@ -3095,7 +3097,7 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
     filter: brightness(1.35);
   }
 }
-.dead :is(#frontline, #objectives, #pillwarn, #uplink-btn, #uplink, #lamp, #jam) {
+.dead :is(#frontline, #objectives, #pillwarn, #uplink-btn, #uplink, #aa-mount, #lamp, #jam) {
   visibility: hidden;
 }
 .ops .dawn {
@@ -3226,7 +3228,7 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
     padding: 8px 26px;
     font-size: 19px;
   }
-  #landing .dawn {
+  :is(#landing, #mv-cut) .dawn {
     bottom: calc(9% + 88px);
   }
   .modes {
@@ -3423,14 +3425,14 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
   body:has(#dialogue.show).touch.dead #radio {
     bottom: calc(72px + var(--sb));
   }
-  :is(#uplink-btn, #uplink) {
+  :is(#uplink-btn, #uplink, #aa-mount) {
     top: calc(162px + var(--st));
     left: auto;
     right: 10px;
     translate: none;
     width: min(242px, calc(100vw - 148px));
   }
-  #landing .dawn {
+  :is(#landing, #mv-cut) .dawn {
     right: 22px;
     left: 22px;
   }
@@ -3679,10 +3681,10 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
     max-width: 214px;
   }
   /* 송신 표시가 배너 자리까지 내려온다 */
-  body:has(#uplink-btn:not([hidden]), #uplink:not([hidden])) #banner {
+  body:has(#uplink-btn:not([hidden]), #uplink:not([hidden]), #aa-mount:not([hidden])) #banner {
     top: 58%;
   }
-  :is(#uplink-btn, #uplink) {
+  :is(#uplink-btn, #uplink, #aa-mount) {
     top: calc(118px + var(--st));
   }
   :is([data-mode="landing"], .campaign) #banner {
@@ -3800,6 +3802,618 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
   }
   body:has(#streak.show, #nadewarn.show) #banner {
     top: 68%;
+  }
+}
+/* ---------- 다중 시점 상륙전 ---------- */
+.tide {
+  width: min(100%, 560px);
+  margin-top: 12px;
+  padding: 12px 56px 13px 20px;
+  color: var(--cream);
+  background: linear-gradient(100deg, rgba(24, 84, 92, 0.94), rgba(18, 38, 58, 0.92) 60%, rgba(96, 40, 30, 0.9));
+}
+.tide::after {
+  right: 22px;
+  width: 16px;
+  height: 20px;
+  background: var(--cream);
+}
+.tide span {
+  font: inherit;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.tide em {
+  font-size: 14.5px;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--amber);
+}
+:is(#mv-hud, #naval-hud, #aa-hud) {
+  display: none;
+}
+[data-view] #mv-hud,
+[data-view="naval"] #naval-hud,
+[data-view="aa"] #aa-hud {
+  display: block;
+}
+/* 함포와 대공포에 앉은 동안에는 병사의 화면을 걷는다 */
+[data-view="naval"] #hud > :not(#mv-hud, #naval-hud, .sys, #banner, #dialogue),
+[data-view="aa"] #hud > :not(#mv-hud, #aa-hud, .top, .sys, #banner, #dialogue),
+:is([data-view="naval"], [data-view="aa"]) .sys :is(.js-score, .js-assist),
+:is([data-view="naval"], [data-view="aa"]) #touch > :not(#look, #t-fire, #t-zoom),
+body:not([data-view="naval"]) #t-zoom,
+body[data-view] #end {
+  display: none !important;
+}
+#mv-hud {
+  position: absolute;
+  top: calc(14px + var(--st));
+  left: calc(16px + var(--sl));
+  padding: 5px 14px;
+  font-size: 15px;
+  background: var(--panel);
+  border-left: 3px solid var(--amber);
+}
+/* 보병 시점에서는 미니맵과 무전 표시등 아래에 둔다 */
+:is([data-view="assault"], [data-view="aa-prompt"]) #mv-hud {
+  top: calc(66px + var(--st));
+  left: calc(206px + var(--sl));
+}
+#naval-scope {
+  --r: min(46vw, 44vh);
+  position: fixed;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+  background: radial-gradient(circle at center, transparent 0 var(--r), rgba(5, 6, 10, 0.965) calc(var(--r) + 2px));
+}
+[data-view="naval"]:is([data-phase="playing"], [data-phase="paused"]) #naval-scope {
+  display: block;
+}
+#naval-scope i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
+  translate: -50% -50%;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 3px #0a0b10, inset 0 0 60px 18px rgba(0, 0, 0, 0.5), 0 0 0 7px #1b2228, 0 0 0 9px #46525a;
+}
+#naval-scope svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
+  translate: -50% -50%;
+}
+#naval-scope path {
+  fill: none;
+  stroke: #0a0b10;
+  stroke-width: 0.34;
+}
+#naval-scope .halo {
+  stroke: rgba(255, 248, 230, 0.6);
+  stroke-width: 0.85;
+}
+#naval-scope circle {
+  fill: none;
+  stroke: #ff3a22;
+  stroke-width: 0.5;
+}
+#naval-scope text {
+  font: 800 3px var(--num);
+  dominant-baseline: central;
+  fill: #0a0b10;
+  stroke: rgba(255, 248, 230, 0.7);
+  stroke-width: 0.6;
+  paint-order: stroke;
+}
+#naval-scope b {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  padding: 2px 11px;
+  font: 800 15px var(--num);
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(8, 10, 16, 0.66);
+}
+#naval-scope .brg {
+  top: calc(50% - var(--r) + 14px);
+}
+#naval-scope .rng {
+  top: calc(50% + 58px);
+  margin-left: -13px;
+  translate: -100% 0;
+}
+:is(#naval-hud, #aa-hud) .card {
+  position: absolute;
+  width: 178px;
+  padding: 10px 14px 12px;
+  background: var(--panel);
+}
+#naval-hud .card {
+  bottom: calc(26px + var(--sb));
+}
+:is(#naval-hud, #aa-hud) .left {
+  left: calc(16px + var(--sl));
+}
+#naval-hud .right {
+  right: calc(16px + var(--sr));
+}
+#naval-hud .card b {
+  font-size: 17px;
+}
+:is(#naval-hud .card, #aa-heat) .bar {
+  height: 6px;
+  margin-top: 4px;
+}
+#naval-hud li .bar {
+  margin-top: 0;
+}
+#naval-hud li {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 8px;
+  align-items: center;
+  color: var(--enemy);
+}
+#naval-hud li b {
+  font: 800 14px/1.7 var(--num);
+  color: var(--cream);
+}
+#naval-hud li.down {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+#naval-hud .right p {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+#naval-hud [data-testid="naval-reload"] {
+  font-weight: 700;
+  color: var(--amber);
+}
+#naval-hud [data-testid="naval-reload"].ready {
+  color: #8fe08a;
+}
+#naval-marks .mark,
+#naval-fall,
+#aa-lead,
+#aa-focus {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+#naval-marks .mark {
+  color: var(--enemy);
+}
+#naval-marks .mark > i {
+  position: absolute;
+  left: -9px;
+  top: -20px;
+  width: 18px;
+  height: 14px;
+  background: var(--enemy);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+#naval-marks .mark > b {
+  position: absolute;
+  bottom: 22px;
+  left: 0;
+  translate: -50% 0;
+  padding: 0 7px;
+  font: 800 14px/1.5 var(--num);
+  color: #fff;
+  background: rgba(150, 30, 18, 0.86);
+}
+#naval-marks .bar {
+  position: absolute;
+  left: -20px;
+  bottom: 46px;
+  width: 40px;
+  height: 4px;
+}
+#naval-marks .off > i {
+  left: -7px;
+  top: -9px;
+  width: 16px;
+  height: 18px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  rotate: var(--a);
+}
+#naval-marks .off > b {
+  bottom: auto;
+  top: 12px;
+}
+#naval-marks .off .bar {
+  display: none;
+}
+#naval-marks .down {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+#naval-marks .down.off {
+  display: none;
+}
+#naval-marks .hit > * {
+  animation: struck 0.45s linear;
+}
+@keyframes struck {
+  20% {
+    margin-left: -9px;
+  }
+  45% {
+    margin-left: 8px;
+  }
+  70% {
+    margin-left: -5px;
+  }
+}
+/* 떨어질 자리: 남은 시간만큼 줄어드는 고리 */
+#naval-fall::before {
+  content: "";
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  margin: -17px;
+  border: 2px dashed #ffd27c;
+  border-radius: 50%;
+  scale: calc(0.5 + var(--k, 1) * 1.6);
+}
+:is(#naval-fall, #aa-lead, #aa-focus):not(.show) {
+  visibility: hidden;
+}
+#naval-timer {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 26px);
+  margin-left: -13px;
+  translate: -100% 0;
+  padding: 1px 9px;
+  font-size: 14.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgba(8, 10, 16, 0.6);
+}
+#naval-timer.live {
+  color: #1b1206;
+  background: var(--amber);
+}
+:is(#naval-hud, #aa-hud) .msg {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 4px 16px;
+  font-size: 17px;
+  font-weight: 800;
+  text-align: center;
+  background: rgba(10, 12, 18, 0.74);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+:is(#naval-hud, #aa-hud) .msg.show:not(:empty) {
+  opacity: 1;
+}
+#naval-hud .msg {
+  top: calc(50% + min(46vw, 44vh) * 0.52);
+}
+:is([data-view="naval"], [data-view="aa"]) #dialogue {
+  bottom: calc(22px + var(--sb));
+  max-width: min(540px, calc(100vw - 430px));
+}
+[data-view="naval"] #banner {
+  top: 24%;
+}
+#t-zoom {
+  --x: 116px;
+  --y: 96px;
+}
+#t-zoom b {
+  font: 800 18px var(--num);
+}
+
+/* 대공포 */
+#aa-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 132px;
+  height: 132px;
+  translate: -50% -50%;
+  overflow: visible;
+  fill: none;
+  stroke: rgba(255, 246, 224, 0.92);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 2px rgba(6, 8, 14, 0.9));
+}
+#aa-reticle .dot {
+  fill: #ff3a22;
+  stroke: none;
+}
+#aa-lead::before {
+  content: "";
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  margin: -15px;
+  border: 3px solid var(--amber);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(8, 10, 16, 0.75), inset 0 0 0 1.5px rgba(8, 10, 16, 0.75);
+}
+#aa-lead::after {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+#aa-focus::before {
+  content: "";
+  position: absolute;
+  width: var(--s, 36px);
+  height: var(--s, 36px);
+  translate: -50% -50%;
+  --c: rgba(255, 110, 84, 0.95);
+  background:
+    linear-gradient(var(--c) 0 0) 0 0 / 9px 2px, linear-gradient(var(--c) 0 0) 0 0 / 2px 9px,
+    linear-gradient(var(--c) 0 0) 100% 0 / 9px 2px, linear-gradient(var(--c) 0 0) 100% 0 / 2px 9px,
+    linear-gradient(var(--c) 0 0) 0 100% / 9px 2px, linear-gradient(var(--c) 0 0) 0 100% / 2px 9px,
+    linear-gradient(var(--c) 0 0) 100% 100% / 9px 2px, linear-gradient(var(--c) 0 0) 100% 100% / 2px 9px;
+  background-repeat: no-repeat;
+}
+#aa-focus.off::before {
+  width: 26px;
+  height: 30px;
+  background: var(--enemy);
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%);
+  rotate: var(--a);
+}
+#aa-focus.dive::before {
+  animation: call 0.25s linear infinite alternate;
+}
+#aa-warn {
+  position: absolute;
+  left: 50%;
+  top: max(34%, calc(19% + 106px));
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 18px;
+  font-size: 19px;
+  white-space: nowrap;
+  background: rgba(156, 28, 14, 0.88);
+  visibility: hidden;
+}
+#aa-warn.show {
+  visibility: visible;
+  animation: call 0.3s linear infinite alternate;
+}
+#aa-warn i {
+  width: 18px;
+  height: 16px;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  rotate: var(--a);
+}
+#aa-hud .card {
+  top: calc(62px + var(--st));
+  display: grid;
+  gap: 1px;
+}
+#aa-hud .card span {
+  font-weight: 700;
+}
+#aa-hud .card strong {
+  font: 800 26px/1.2 var(--num);
+  color: var(--amber);
+}
+#aa-heat {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 92px);
+  translate: -50% 0;
+  width: 210px;
+  font-size: 14.5px;
+  font-weight: 700;
+  text-align: center;
+  text-shadow: 0 1px 6px rgba(5, 6, 10, 0.9);
+}
+#aa-heat[data-level="hot"] {
+  color: var(--amber);
+}
+#aa-heat[data-level="lock"] {
+  color: #ff6a4d;
+}
+#aa-hud .msg {
+  top: calc(50% + 142px);
+}
+.total {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 0 4px 10px;
+}
+.total b {
+  font: 800 38px/1 var(--num);
+  color: var(--amber);
+}
+.total small {
+  font-size: 15px;
+  font-weight: 700;
+}
+#mv-debrief .stats {
+  grid-template-columns: repeat(4, 1fr);
+}
+#mv-debrief .stats dd {
+  font-size: 19px;
+}
+#mv-failed {
+  width: min(520px, calc(100vw - 24px));
+  height: fit-content;
+}
+@media (max-width: 760px) {
+  .tide {
+    margin-top: 8px;
+    padding: 9px 36px 9px 16px;
+  }
+  .tide::after {
+    right: 14px;
+  }
+  .tide span {
+    font-size: 15.5px;
+    letter-spacing: -0.03em;
+  }
+  #mv-hud {
+    top: calc(62px + var(--st));
+    left: calc(10px + var(--sl));
+    padding: 4px 11px;
+    font-size: 14px;
+  }
+  [data-view="naval"] #mv-hud {
+    top: calc(12px + var(--st));
+  }
+  [data-view="naval"] .sys {
+    top: calc(10px + var(--st));
+  }
+  :is([data-view="assault"], [data-view="aa-prompt"]) #mv-hud {
+    top: calc(232px + var(--st));
+    left: calc(10px + var(--sl));
+    padding: 3px 8px;
+    font-size: 13px;
+  }
+  #naval-hud .card {
+    top: calc(64px + var(--st));
+    bottom: auto;
+    width: calc(50vw - 15px);
+    padding: 7px 11px 9px;
+  }
+  :is(#naval-hud, #aa-hud) .left {
+    left: calc(10px + var(--sl));
+  }
+  #naval-hud .right {
+    right: calc(10px + var(--sr));
+  }
+  #naval-hud .card b {
+    font-size: 15.5px;
+  }
+  #naval-hud li b {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  #naval-hud .msg {
+    top: calc(50% + 46vw + 8px);
+  }
+  :is([data-view="naval"], [data-view="aa"]) #dialogue {
+    max-width: none;
+  }
+  .touch[data-view="naval"] #dialogue {
+    bottom: calc(10px + var(--sb));
+  }
+  [data-view="naval"] #banner {
+    top: calc(50% - 32vw);
+  }
+  #aa-hud .card {
+    top: calc(98px + var(--st));
+    width: 128px;
+    padding: 6px 11px 8px;
+    font-size: 15px;
+  }
+  #aa-hud .card strong {
+    font-size: 21px;
+  }
+  .touch[data-view="aa"] #dialogue {
+    bottom: calc(216px + var(--sb));
+  }
+  #aa-warn {
+    top: calc(50% - 156px);
+    font-size: 17px;
+  }
+  [data-view="aa"] #banner {
+    top: calc(218px + var(--st));
+  }
+  #aa-heat {
+    top: calc(50% + 78px);
+    width: 180px;
+  }
+  #aa-hud .msg {
+    top: calc(50% + 124px);
+    font-size: 15.5px;
+  }
+  #mv-debrief .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* 낮은 PC 화면: 카드가 한 줄 늘어난 타이틀을 스크롤 없이 담는다 */
+@media (min-width: 761px) and (max-height: 780px) {
+  [data-phase="title"] #title {
+    padding-block: calc(26px + var(--st)) calc(18px + var(--sb));
+  }
+  .tagline {
+    margin: 12px 0 18px;
+  }
+}
+/* 카드가 한 줄 늘어난 타이틀을 휴대폰 한 화면에 담는다 */
+@media (max-width: 760px) and (min-height: 801px) and (max-height: 900px) {
+  .tagline {
+    margin: 8px 0 12px;
+    font-size: 17px;
+  }
+  .tide {
+    padding-block: 7px;
+  }
+}
+/* 가로로 눕힌 휴대폰: 조준경 양옆에 카드와 단추를 나눠 놓는다 */
+@media (max-height: 480px) {
+  [data-view="naval"] #mv-hud,
+  [data-view="aa"] #mv-hud {
+    top: calc(12px + var(--st));
+  }
+  #naval-hud .card {
+    top: calc(58px + var(--st));
+    bottom: auto;
+    width: 150px;
+    padding: 7px 11px 9px;
+  }
+  .touch[data-view="naval"] #naval-hud .right {
+    top: calc(58px + var(--st));
+  }
+  #aa-hud .card {
+    top: calc(58px + var(--st));
+    width: 132px;
+  }
+  :is([data-view="assault"], [data-view="aa-prompt"]) #mv-hud {
+    top: calc(160px + var(--st));
+    left: calc(10px + var(--sl));
+    width: auto;
+    font-size: 13px;
+  }
+  .touch:is([data-view="naval"], [data-view="aa"]) #dialogue {
+    bottom: calc(10px + var(--sb));
+    max-width: calc(100vw - 420px);
+    min-width: 0;
+  }
+  #aa-warn {
+    top: calc(50% - 104px);
+  }
+  #aa-heat {
+    top: calc(50% + 72px);
+  }
+  #aa-hud .msg {
+    top: calc(50% + 110px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

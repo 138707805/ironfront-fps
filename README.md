@@ -1,8 +1,9 @@
 # IRONFRONT
 
-브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.6.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인이나 두 자유 모드 중 하나를 고릅니다.
+브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.7.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
 
 - **작전 캠페인 「최후의 불빛 (OPERATION LAST LIGHT)」**: 해안, 시가지, 절벽을 잇는 3막짜리 이야기입니다. 진행이 저장됩니다.
+- **다중 시점 상륙전 「쇠물결 (OPERATION IRON TIDE)」**: 같은 새벽을 구축함의 함포, 해변의 보병, 해안 대공포 세 자리에서 이어서 치릅니다.
 - **솔바크 시가전** (기본): A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
 - **해안 상륙작전 「OPERATION DAWN」**: 상륙정에서 내려 해변, 방벽, 절벽을 차례로 점령하면 이깁니다.
 
@@ -46,6 +47,24 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 - **나무**: 잎 뭉치의 윤곽을 흩뜨리고 잎사귀 결을 넣었습니다.
 
 조작·판정·밸런스·맵 충돌은 그대로입니다.
+
+## 7주차에 추가된 것: 다중 시점 상륙전
+
+타이틀의 「다중 시점 상륙전」을 누르면 카드 없이 바로 시작합니다. 한 자리에서 한 일이 다음 자리의 전장에 그대로 남습니다.
+
+| 시점 | 하는 일 | 다음으로 넘어가는 때 |
+| --- | --- | --- |
+| 1. 해군 함포 | 해안에서 140m 떨어진 구축함에서 토치카 P1·P2·P3를 포격 | 셋을 모두 부수면 5초 컷신 뒤 상륙정으로 |
+| 2. 상륙 보병 | 캠페인 1막과 같은 규칙으로 교두보 A, 돌파구 B 점령 | B를 점령하면 공습 경보와 「대공포 탑승」 단추 |
+| 3. 대공포 사수 | 2연장 대공포로 적 공격기 세 편대(4·5·6기) 격추 | 15기를 모두 떨어뜨리면 완료 카드 |
+
+- **함포**: 재장전 3.2초, 비행 시간은 거리에 따라 1.2~2.0초입니다. 토치카의 내구도는 100이고 4.5m 안의 직격은 60, 9m 안의 근접은 30을 깎아 직격 두 발이면 무너집니다. 조준경에는 방위, 거리, 탄착 예정 시간이 나오고, 빗나가면 어느 쪽으로 몇 m 벗어났는지 알려 줍니다. 배율은 1배와 3배입니다.
+- **함포가 남긴 것**: 부순 토치카는 보병 시점에서 처음부터 꺼져 있습니다. 무너진 콘크리트와 연기, 포탄이 떨어진 자리의 구덩이와 그을음이 남고, 내리자마자 분대원이 조용한 토치카 이야기를 합니다.
+- **대공포**: 초당 10발을 두 총열이 번갈아 쏘고, 탄속은 초속 190m입니다. 계속 쏘면 4초 남짓에 과열되어 2.5초 동안 쏠 수 없습니다. 노란 고리는 지금 쏘면 맞는 자리이고, 붉은 꺾쇠는 고른 기체입니다.
+- **급강하**: 경고가 뜨고 폭탄이 떨어질 땅에 붉은 고리가 생깁니다. 맞으면 아군 티켓이 10~15장 줄고, 떨어뜨리기 전에 격추하면 막을 수 있습니다. 모두 맞아도 150장이라 200장으로 앉으면 지지 않습니다. 티켓이 0이 되면 「다시 방어」로 그 시점만 다시 합니다.
+- **완료 카드**: 세 시점의 기록과 총점, 분대의 뒷이야기가 나옵니다. 최고 점수는 브라우저의 `ironfront.multiview`에 저장되고 캠페인 진행과 섞이지 않습니다.
+
+구축함, 공격기, 대공포, 구덩이는 모두 코드로 만든 도형이고, 함포음·사이렌·급강하음·대공포음은 Web Audio로 합성합니다.
 
 ## 6주차에 추가된 것: 스토리 캠페인
 
@@ -158,6 +177,19 @@ npm run dev
 | 타이틀의 모드 카드 클릭 | 시가전 · 해안 상륙작전 고르기 | 카드 누르기 |
 | 상륙 오프닝 중 Space · Enter · Esc 또는 클릭 | 건너뛰고 바로 돌격 | 화면 아무 곳이나 누르기, 건너뛰기 버튼 |
 
+다중 시점 상륙전에서만 쓰는 조작입니다. 시점 2는 위의 표와 같습니다.
+
+| 시점 | PC | 동작 | 모바일 |
+| --- | --- | --- | --- |
+| 1. 함포 | 마우스 | 조준 (잠기지 않아도 됨) | 화면 드래그 |
+| 1. 함포 | 좌클릭, Space | 한 발 발사 (눌러도 한 발씩) | 빨간 버튼 |
+| 1. 함포 | 우클릭 | 배율 1배 · 3배 | 배율 버튼 |
+| 경보 뒤 | F 또는 단추 클릭 | 대공포 탑승 | 「대공포 탑승」 단추 |
+| 3. 대공포 | 마우스 | 조준 (좌우 한 바퀴, 위아래 5~85도) | 화면 드래그 |
+| 3. 대공포 | 좌클릭, Space 누르고 있기 | 연사 | 빨간 버튼 누르고 있기 |
+| 컷신 | Space · Enter · Esc | 건너뛰기 (0.6초 뒤부터) | 건너뛰기 버튼 |
+| 완료 · 실패 카드 | Esc | 타이틀로 | 뒤로가기, 「타이틀로」 버튼 |
+
 분대 명령 패널이 열려 있는 동안에도 계속 움직일 수 있고, 숫자키는 무기 전환 대신 명령을 고릅니다. 명령을 내리면 패널은 저절로 닫힙니다. 버튼을 마우스로 누를 수 있게 그동안 시점은 멈춥니다. 점수판은 일시정지 화면의 「점수판」으로도 열 수 있습니다.
 
 마우스 잠금을 브라우저가 거부해도 게임은 그대로 진행됩니다.
@@ -227,12 +259,14 @@ src/core/   순수 게임 규칙 (DOM·three.js 없음, 테스트 대상)
             frontline 3단계 전선 · pillbox 토치카 · ambient 해안 앰비언스
             campaign 막·목표·진행 저장·장면 조건 · dialogue 대화 재생
             jammer 차단 중계기 · uplink 지원 요청 · assault 상륙 저항과 보호
-src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식, 중계기
+            multiview 세 시점의 순서·컷신·점수 저장 · naval 함포 · aa 대공포와 적 공격기
+src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식, 중계기, 구축함·잔해·구덩이(naval), 대공포·공격기(aa)
 src/ui/     HUD, 분대 명령·점수판·장비 설정, 브리핑·무전·작전 기록·엔딩 화면
             campaign 캠페인 화면 · briefmap 전술 지도 SVG · overlays 뒤로가기로 창 닫기 · tabs 탭
+            multiview 다중 시점의 조준경·대공포 HUD와 완료 카드
 src/story.ts  세계관·캠페인·일지 글과 브리핑 카메라 (순수 데이터)
 src/input.ts  키보드·마우스·터치    src/audio.ts  사운드 합성
-src/game.ts   루프, 카메라, 화면 상태
+src/game.ts   루프, 카메라, 화면 상태    src/multiview.ts  다중 시점 상륙전의 진행
 tests/      Vitest 365개 (5주차까지 260 + 6주차 105)
 ```
 
@@ -252,6 +286,17 @@ tests/      Vitest 365개 (5주차까지 260 + 6주차 105)
 | 디브리프 | `debrief`, `debrief-title`, `debrief-stamp`, `debrief-scroll`, `debrief-lines`, `debrief-record`, `debrief-journal`, `debrief-teaser`, `debrief-next`, `debrief-quit` |
 | 최종 리포트 | `end-review`, `end-next` |
 | 작전 일지 | `journal`, `journal-count`, `journal-tab-log/radio/squad`, `journal-log/radio/squad`, `journal-scroll`, `journal-close` |
+
+7주차 다중 시점 상륙전에서 늘어난 것은 다음과 같습니다.
+
+| 화면 | `data-testid` |
+| --- | --- |
+| 타이틀 | `title-multiview` |
+| 공통 | `multiview-hud`, `multiview-phase`, `multiview-cut`, `multiview-skip` |
+| 함포 | `naval-scope`, `naval-hud`, `naval-marker`(표적마다 하나, 3개), `naval-reload`, `naval-targets`, `naval-impact-timer`, `naval-zoom`, `naval-msg`, `touch-naval-zoom` |
+| 대공포 | `aa-mount-btn`, `aa-hud`, `aa-heat`, `aa-score`, `aa-kills`, `aa-wave`, `aa-lead`, `aa-warn`, `aa-reticle`, `aa-msg` |
+| 완료 카드 | `multiview-debrief`, `multiview-stats`, `multiview-again`, `multiview-quit` |
+| 실패 카드 | `multiview-failed`, `multiview-retry`, `multiview-failed-quit` |
 
 ```js
 window.__IRONFRONT__.startMatch();             // 'city' 또는 'landing', 비우면 'city'
@@ -310,7 +355,23 @@ window.__IRONFRONT__.getState();
 //     journal: { unlocked, total, ids, open, tab: 'log' | 'radio' | 'squad' },
 //     brief: { open, act }, debrief: { open, unlocked: [이번 막에 열린 일지 id] } },
 //   assault: { time,                                // 매치가 시작되고 지난 시간(초)
-//              surging, sheltered, garrison, pinnedAgo } }   // pinnedAgo는 마지막 화력 집중 경고 뒤 지난 시간 | null
+//              surging, sheltered, garrison, pinnedAgo },   // pinnedAgo는 마지막 화력 집중 경고 뒤 지난 시간 | null
+//   multiview: {
+//     active, view: 0 | 1 | 2 | 3,                // 0은 다중 시점이 아닐 때
+//     phase: 'idle' | 'naval' | 'transition' | 'assault' | 'aa-prompt' | 'aa-intro' | 'aa' | 'debrief' | 'failed',
+//     elapsed, time,                              // 이 단계의 시간, 매치 전체 시간(초)
+//     cut: 'transition' | 'aa-intro' | null, record: { reached, clears, best, sec },   // record는 저장된 기록
+//     naval: { aim: { yaw, pitch, x, y, z, ground, dist, sec }, zoom: 1 | 3, reload, ready,
+//              shells: [{ x, z, left }],
+//              targets: [{ id, hp, destroyed, hits, x, z, sx, sy, on }],     // sx·sy는 화면 좌표(px)
+//              corridorOpen, fired, hits, craters } | null,                 // craters는 개수
+//     wrecks: [{ id, destroyed, x, z }], craters: [{ x, z, r, kind: 'sand' | 'dirt' | 'concrete' }],
+//     assault: { points, kills, deaths },
+//     aa: { mounted, yaw, pitch, heat, overheated, firing, score, kills, total, wave, waves, streak, accuracy,
+//           tickets, lost, shots, bombs: [{ x, z, left }],
+//           planes: [{ id, alive, hp, kind: 'raider' | 'heavy' | 'diver', diving, x, y, z, sx, sy, on, dist,
+//                      lead: { x, y, z, t, sx, sy, on } | null }] } | null,
+//     debrief: { open, stats }, failed: { open, at: 'assault' | 'aa' | null } } }
 ```
 
 각도는 시선 기준이고 0이 정면, +90이 오른쪽입니다. `incoming`은 방금 맞은 방향을 먼저 알려 주고, 없으면 날아오는 적 수류탄을 알려 줍니다.
@@ -365,6 +426,24 @@ window.__IRONFRONT__.getState();
 | `unlockAllJournal()` | 일지와 무전 기록을 모두 연다. 열린 일지 수를 돌려준다 |
 | `resetCampaign()` | 저장된 진행을 지운다 |
 
+다중 시점 상륙전 함수입니다. `startMultiview` 말고는 그 단계에서만 동작하고, 아니면 `false`(`spawnPlane`은 `null`, `killPlane`은 `0`)를 돌려줍니다.
+
+| 함수 | 하는 일 |
+| --- | --- |
+| `startMultiview(phase?)` | 그 단계부터 시작한다. 비우면 `naval`. 앞 단계는 모두 끝낸 것으로 친다. `failed`는 대공포 실패 카드를 띄운다 |
+| `exitMultiview()` | 타이틀로 나간다 |
+| `navalAim(yaw?, pitch?)` | 함포를 겨눈다(라디안, 동쪽이 −π/2). 비우면 남은 첫 토치카를 겨눈다 |
+| `navalZoom(on?)` | 3배율을 켜고 끈다. 비우면 뒤집는다 |
+| `navalFire(x?, z?)` | 한 발 쏜다. 자리를 비우면 조준점에 떨어진다. 장전 중이면 `false` |
+| `completeNaval()` | 남은 토치카를 직격으로 모두 부수고 컷신으로 넘어간다 |
+| `mountAA()` | 경보가 울린 뒤 대공포에 오른다 |
+| `setAAFiring(on)` | 방아쇠를 누르거나 놓는다 |
+| `spawnPlane(kind?)` | 적 공격기 한 기를 더 띄우고 id를 돌려준다. `raider`(기본) · `heavy` · `diver` |
+| `killPlane(n?)` | 살아 있는 기체를 n기(기본 1) 떨어뜨리고 떨어뜨린 수를 돌려준다 |
+| `completeAA()` | 남은 편대를 모두 격추하고 완료 카드로 넘어간다 |
+| `skipMultiviewCut()` | 전환 컷신을 건너뛴다 |
+| `multiviewAgain()` | 완료 카드에서는 처음부터, 실패 카드에서는 그 시점부터 다시 한다 |
+
 ## 렌더 통계
 
 1280×720에서 같은 위치·같은 방향으로 잰 프레임당 최댓값입니다 (그림자를 다시 그리는 프레임 포함).
@@ -415,9 +494,37 @@ window.__IRONFRONT__.getState();
 
 실제로 뛰며 교전한 해안 네 판의 드로우콜 최댓값은 99였습니다.
 
+7주차에는 다중 시점 상륙전을 처음부터 끝까지 진행하며 단계마다 최댓값을 쟀습니다. 구축함, 공격기, 탄, 잔해, 구덩이는 병합하거나 인스턴스로 그리고 해당 시점에서만 켭니다. 목표는 110 이하입니다.
+
+| 단계 | PC 1280×720 | 모바일 390×844 |
+| --- | --- | --- |
+| 시점 1 함포 | 85 / 214,500 | 82 / 209,920 |
+| 전환 컷신 | 82 / 209,700 | 79 / 205,056 |
+| 시점 2 상륙 보병 | 98 / 271,576 | 97 / 267,458 |
+| 공습 경보·탑승 컷신 | 98 / 269,108 | 98 / 265,466 |
+| 시점 3 대공포 | 84 / 208,018 | 82 / 203,184 |
+
+같은 방식으로 다시 잰 시가전은 80 / 267,752, 자유 해안은 92 / 267,488입니다.
+
 ## 스크린샷
 
 장면은 위의 `debug` 함수로 재현했습니다.
+
+### 다중 시점 상륙전
+
+| PC 1280×720 | 모바일 390×844 |
+| --- | --- |
+| ![타이틀의 다중 시점 상륙전 카드](docs/screenshots/pc-tide-title.jpg) | ![모바일 타이틀](docs/screenshots/mobile-tide-title.jpg) |
+| ![함포 조준경과 토치카 표식](docs/screenshots/pc-tide-naval.jpg) | ![모바일 함포 조준경](docs/screenshots/mobile-tide-naval.jpg) |
+| ![3배율로 본 직격 순간과 재장전](docs/screenshots/pc-tide-impact.jpg) | ![모바일 직격](docs/screenshots/mobile-tide-impact.jpg) |
+| ![함포에서 상륙정으로 넘어가는 컷신](docs/screenshots/pc-tide-cut.jpg) | ![모바일 전환 컷신](docs/screenshots/mobile-tide-cut.jpg) |
+| ![보병 시점에 남은 토치카 잔해와 구덩이](docs/screenshots/pc-tide-wreck.jpg) | ![모바일 토치카 잔해](docs/screenshots/mobile-tide-wreck.jpg) |
+| ![공습 경보와 대공포 탑승 단추](docs/screenshots/pc-tide-alarm.jpg) | ![모바일 공습 경보](docs/screenshots/mobile-tide-alarm.jpg) |
+| ![대공포와 첫 편대, 리드 표시](docs/screenshots/pc-tide-aa.jpg) | ![모바일 대공포](docs/screenshots/mobile-tide-aa.jpg) |
+| ![급강하 경고와 격추](docs/screenshots/pc-tide-fire.jpg) | ![모바일 격추](docs/screenshots/mobile-tide-kill.jpg) |
+| ![과열로 잠긴 대공포](docs/screenshots/pc-tide-overheat.jpg) | ![모바일 과열](docs/screenshots/mobile-tide-overheat.jpg) |
+| ![격추된 적 공격기](docs/screenshots/pc-tide-kill.jpg) | |
+| ![완료 카드](docs/screenshots/pc-tide-debrief.jpg) | ![모바일 완료 카드](docs/screenshots/mobile-tide-debrief.jpg) |
 
 ### 스토리 캠페인
 
@@ -471,6 +578,9 @@ window.__IRONFRONT__.getState();
 ## 알려진 한계
 
 - 멀티플레이, 계정, 결제, 설정 화면(감도·화질)은 없습니다.
+- 다중 시점 상륙전은 시점 도중에 저장되지 않습니다. 새로고침하면 시점 1부터 다시 시작합니다.
+- 대공포에 앉은 동안 해변의 보병은 멈춰 있고 그려지지 않습니다.
+- 함포가 남긴 구덩이는 보이기만 합니다. 봇과 플레이어의 발이 빠지거나 몸을 숨겨 주지 않습니다.
 - 해안의 해변·배치·방벽·절벽·물기둥 스크린샷은 5주차 모습입니다.
 - 시가전 스크린샷은 타이틀·주간 흐림·황혼·컨테이너 야적장·야간만 새 그래픽입니다. 나머지는 이전 모습입니다.
 - 후처리는 끌 수 없습니다. 실제 기기에서 프레임이 모자라면 화질 설정이 필요합니다.
