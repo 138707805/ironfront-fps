@@ -241,12 +241,13 @@ export class CoastView {
     (this.splash.geometry.getAttribute('aLife') as THREE.InstancedBufferAttribute).setY(i, sand ? 1 : 0);
   }
 
-  update(dt: number, sim: Sim, landing: Landing, swell: number, time: number): void {
+  /** away: 상륙정이 램프를 올린 채 바다에서 기다리는 거리. 비우면 상륙 연출을 따른다. */
+  update(dt: number, sim: Sim, landing: Landing, swell: number, time: number, away?: number): void {
     this.swell.value = swell;
     // 타이틀에서는 이미 닿아 램프를 내린 모습이다
     const waiting = landing.phase === 'idle';
-    const off = waiting ? 0 : landing.offshore;
-    const down = lerp(Math.PI * 0.5, -Math.atan2(CRAFT.deck, CRAFT.ramp), waiting ? 1 : landing.ramp);
+    const off = away ?? (waiting ? 0 : landing.offshore);
+    const down = lerp(Math.PI * 0.5, -Math.atan2(CRAFT.deck, CRAFT.ramp), away !== undefined ? 0 : waiting ? 1 : landing.ramp);
     CRAFTS.forEach((c, i) => {
       const bob = Math.sin(time * 1.3 + i * 2) * 0.05 * clamp(off, 0, 1);
       this.hulls.setMatrixAt(i, at(c.x - off, bob, c.z, 0, 0, bob * 0.4));

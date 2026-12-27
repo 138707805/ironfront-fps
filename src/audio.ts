@@ -341,6 +341,61 @@ export class Sound {
     this.hiss(o, t + 0.55, 1.6, 'lowpass', [[0, 130], [1.5, 55]], 0.7, 0.5, 0.3);
     this.hiss(o, t + 0.25, 1.4, 'bandpass', [[0, 900], [0.5, 2100], [1.4, 1100]], 0.24, 0.6, 0.4);
   }
+  /** 구축함 주포: 가슴을 치는 저역 펀치, 찢어지는 포구, 바다 위로 길게 구르는 꼬리 */
+  naval(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1.5, 0, 1);
+    this.tone(o, t, 0.5, 'sine', [[0, 150], [0.12, 46], [0.5, 27]], 2, 0.002);
+    this.tone(o, t + 0.02, 2.6, 'sine', [[0, 44], [2.6, 19]], 0.9, 0.03);
+    this.hiss(o, t, 0.16, 'highpass', [[0, 1900], [0.15, 700]], 0.9);
+    this.hiss(o, t, 0.75, 'lowpass', [[0, 5200], [0.18, 900], [0.75, 120]], 1.7);
+    this.hiss(o, t + 0.12, 3.4, 'lowpass', [[0, 420], [1, 170], [3.4, 50]], 0.85, 0.5, 0.2);
+    // 뒤로 밀렸다 돌아오는 포신과 떨어지는 탄피
+    for (const [d, f] of [[0.3, 210], [0.92, 165], [1.5, 640]] as const) this.tone(o, t + d, 0.3, 'triangle', [[0, f], [0.3, f * 0.7]], 0.26);
+  }
+  /** 다음 포탄이 물렸다: 묵직한 폐쇄기 */
+  breech(): void {
+    const t = this.now();
+    if (t < 0) return;
+    this.click(t, 900, 0.5);
+    this.click(t + 0.09, 1500, 0.45);
+    this.tone(this.out(0.4, 0, 0.1), t + 0.09, 0.18, 'triangle', [[0, 190], [0.18, 90]], 1);
+  }
+  /** 공습 경보: 느리게 두 번 오르내리는 사이렌 (3.8초) */
+  siren(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.3, 0.2, 0.8);
+    for (const at of [0, 1.9]) {
+      this.tone(o, t + at, 1.95, 'sawtooth', [[0, 210], [0.85, 640], [1.95, 230]], 0.42, 0.16);
+      this.tone(o, t + at, 1.95, 'square', [[0, 213], [0.85, 648], [1.95, 232]], 0.16, 0.16);
+    }
+  }
+  /** 급강하: 짧고 높게 치솟는 경고와 내리꽂는 바람 소리 */
+  dive(pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.34, pan, 0.5);
+    this.tone(o, t, 1.5, 'sawtooth', [[0, 380], [1.4, 1180]], 0.4, 0.08);
+    this.hiss(o, t, 1.6, 'bandpass', [[0, 700], [1.5, 2300]], 0.6, 2.2, 0.2);
+  }
+  /** 대공포 한 발. 좌우 총열이 번갈아 울린다. */
+  flak(side: number): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.62, side * 0.22, 0.4);
+    this.tone(o, t, 0.13, 'triangle', [[0, 170], [0.12, 38]], 1.4);
+    this.hiss(o, t, 0.12, 'lowpass', [[0, 5600], [0.11, 420]], 1);
+    this.hiss(o, t + 0.045, 0.035, 'bandpass', [[0, 2100], [0.035, 1500]], 0.24, 5);
+  }
+  /** 과열: 김이 빠지며 노리쇠가 물러난다 */
+  overheat(): void {
+    const t = this.now();
+    if (t < 0) return;
+    this.hiss(this.out(0.5, 0, 0.1), t, 1.7, 'highpass', [[0, 5200], [1.6, 2400]], 0.7, 0.8, 0.05);
+    this.click(t, 700, 0.5);
+  }
   /** 상륙정 램프: 풀리는 사슬, 유압 소리, 바닥을 치는 철판 */
   ramp(): void {
     const t = this.now();

@@ -35,6 +35,8 @@ export class Input {
   readonly state: PlayerInput = idleInput();
   /** 이번 프레임의 시점 이동량 (무기 스웨이용) */
   readonly look = { x: 0, y: 0 };
+  /** 누른 순간. 한 번 눌러 한 발인 함포가 쓰고 나서 지운다. */
+  readonly pressed = { fire: false, ads: false };
   touch = matchMedia('(pointer: coarse)').matches;
   private readonly keys = new Set<string>();
   private stick = { x: 0, y: 0 };
@@ -62,10 +64,15 @@ export class Input {
     this.look.y += dy;
   }
 
+  held(code: string): boolean {
+    return this.keys.has(code);
+  }
+
   clear(): void {
     const { yaw, pitch } = this.state;
     Object.assign(this.state, idleInput(), { yaw, pitch });
     this.keys.clear();
+    this.pressed.fire = this.pressed.ads = false;
     this.stick = { x: 0, y: 0 };
     document.querySelectorAll('#touch .down').forEach((b) => b.classList.remove('down'));
     document.getElementById('t-ads')!.setAttribute('aria-pressed', 'false');
@@ -107,7 +114,7 @@ export class Input {
       }
       this.keys.add(e.code);
       if (!e.repeat) {
-        if (e.code === 'Space') s.jump = true;
+        if (e.code === 'Space') s.jump = this.pressed.fire = true;
         else if (e.code === 'KeyC' || e.code === 'ControlLeft') s.slide = true;
         else if (e.code === 'KeyR') s.reload = true;
         else if (e.code === 'KeyG') s.grenade = true;
@@ -151,8 +158,8 @@ export class Input {
       // 패널을 닫으려고 누른 클릭으로 총이 나가지 않게 한다
       if (this.hooks.ordering()) return this.hooks.panel(false);
       this.lock();
-      if (e.button === 0) s.fire = true;
-      if (e.button === 2) s.ads = true;
+      if (e.button === 0) s.fire = this.pressed.fire = true;
+      if (e.button === 2) s.ads = this.pressed.ads = true;
     });
     addEventListener('mouseup', (e) => {
       if (this.touch) return;
@@ -248,7 +255,7 @@ export class Input {
         up();
       });
     };
-    button('t-fire', () => (s.fire = true), () => (s.fire = false));
+    button('t-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
     button('t-ads', () => {
       s.ads = !s.ads;
       document.getElementById('t-ads')!.setAttribute('aria-pressed', String(s.ads));
