@@ -41,6 +41,7 @@ export const RULES: Record<RadioKind, { level: 0 | 1 | 2 | 3; gap: number }> = {
   breachOpen: { level: 3, gap: Infinity },
   cliffOpen: { level: 3, gap: Infinity },
   pillboxDown: { level: 2, gap: 6 },
+  pinned: { level: 3, gap: 8 },
 };
 
 const ORDER_KIND = { follow: 'orderFollow', attack: 'orderAttack', defend: 'orderDefend' } as const;
@@ -93,8 +94,8 @@ export class Radio {
     return this.air(this.compose(kind, time, point, () => true), time);
   }
 
-  /** 매 프레임 호출. 새로 뜬 무전이 있으면 돌려준다. */
-  update(time: number): Toast | null {
+  /** 매 프레임 호출. 새로 뜬 무전이 있으면 돌려준다. floor보다 덜 급한 소식은 기다린다. */
+  update(time: number, floor = 0): Toast | null {
     const { current } = this;
     if (current && time - current.at >= HOLD) {
       this.current = null;
@@ -102,7 +103,7 @@ export class Radio {
     }
     this.queue = this.queue.filter((q) => RULES[q.kind].gap === Infinity || time - q.at < STALE);
     const next = this.queue[0];
-    if (!next) return null;
+    if (!next || RULES[next.kind].level < floor) return null;
     const free = this.current
       ? RULES[next.kind].level > RULES[this.current.kind].level && time - this.current.at >= MIN_SHOW
       : time >= this.freeAt;
@@ -115,9 +116,16 @@ export class Radio {
   hear(e: GameEvent, sim: Sim): void {
     const say = (kind: RadioKind, point?: PointId): boolean => this.say(kind, sim.time, point, canTalk(sim));
     if (e.t === 'stage') {
-      if (!e.done) say(e.stage === 2 ? 'breachOpen' : 'cliffOpen');
+      // 캠페인에서는 대화 장면이 전선 소식을 대신한다
+      if (!e.done && !sim.act) say(e.stage === 2 ? 'breachOpen' : 'cliffOpen');
     } else if (e.t === 'pillbox') {
       if (e.broke) say('pillboxDown');
+    } else if (e.t === 'pinned') {
+      // 늦으면 소용없는 경고라, 떠 있던 말을 끊고 바로 내보낸다
+      if (say('pinned') && this.current) {
+        this.current = null;
+        this.freeAt = sim.time;
+      }
     } else if (e.t === 'point') {
       // 해안에서 거점을 얻은 소식은 전선 무전이 대신한다
       if (sim.front && e.ev.kind === 'captured' && e.ev.team === 'ally') return;
@@ -146,6 +154,7 @@ export class Radio {
         this.say('contest', sim.time, p.id, canTalk(sim));
       }
     }
+    if (sim.act) return;
     for (const t of ['ally', 'enemy'] as const) {
       const left = sim.tickets[t];
       if (left <= 50) {

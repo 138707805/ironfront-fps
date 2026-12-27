@@ -113,6 +113,7 @@ function look(sim: Sim, s: Soldier, b: Brain): void {
     // 정면 220도 시야, 가까우면 전방위 감지
     if (d > 9 && Math.abs(wrapAngle(yawTo(dx, dz) - s.yaw)) > 1.92 && sim.time - s.hurtAt > 2) continue;
     if (e === b.target) d *= 0.7;
+    if (!e.brain && sim.sheltered) d *= 2.5;
     if (d < bd && !blocked(eye, { x: e.x, y: e.y + e.height * 0.7, z: e.z }, sim.solids)) {
       bd = d;
       best = e;

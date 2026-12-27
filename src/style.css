@@ -152,10 +152,59 @@ svg {
 .play:active {
   transform: translateY(2px);
 }
+.launch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.camp {
+  position: relative;
+  display: grid;
+}
+.launch .play {
+  width: 100%;
+}
+.camp .play {
+  align-content: center;
+  padding: 12px 46px 12px 20px;
+  color: var(--cream);
+  background: linear-gradient(100deg, rgba(34, 88, 140, 0.92), rgba(20, 44, 74, 0.9));
+}
+.camp .play::after {
+  right: 18px;
+  width: 16px;
+  height: 20px;
+  background: var(--cream);
+}
+.camp .play span {
+  font: inherit;
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.camp .play small {
+  color: var(--amber);
+}
+#campaign-reset {
+  position: absolute;
+  right: 44px;
+  bottom: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dim);
+  background: none;
+  text-decoration: underline;
+}
+#campaign-reset:hover {
+  color: var(--cream);
+}
 .title-more {
   display: flex;
   gap: 10px;
-  width: min(100%, 330px);
+  width: min(100%, 470px);
   margin-top: 10px;
 }
 .title-more .btn {
@@ -1677,16 +1726,16 @@ body:not(.touch) .js-assist {
   font-size: 15px;
   color: var(--dim);
 }
-#end-stats {
+.stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px 12px;
 }
-#end-stats dt {
+.stats dt {
   font-size: 14px;
   color: var(--dim);
 }
-#end-stats dd {
+.stats dd {
   margin: 0;
   font: 800 27px/1.15 var(--num);
   font-variant-numeric: tabular-nums;
@@ -1841,6 +1890,408 @@ body:not(.touch) .js-assist {
 }
 .roster p {
   margin-top: 3px;
+}
+
+/* ---------- 캠페인 카드: 브리핑, 디브리프, 일지 ---------- */
+.sheet[open]:has(footer) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.sheet .kicker {
+  font-size: 14px;
+}
+.sheet footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 22px calc(16px + var(--sb));
+  border-top: 2px solid rgba(246, 236, 216, 0.16);
+}
+#campaign-brief {
+  width: min(1060px, calc(100vw - 24px));
+  height: min(690px, calc(100dvh - 24px));
+}
+#campaign-brief header {
+  padding-bottom: 12px;
+}
+.facts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 26px;
+  font-size: 14.5px;
+}
+.facts div {
+  display: flex;
+  gap: 8px;
+}
+.facts dt {
+  color: var(--dim);
+}
+.facts dd {
+  margin: 0;
+  font-weight: 700;
+}
+#campaign-brief .pages {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 24px;
+  align-content: start;
+  padding-top: 0;
+}
+#campaign-brief .pages p {
+  margin: 0 0 8px;
+}
+.brief-map svg {
+  display: block;
+  width: 100%;
+  fill: none;
+  color: #a5301c;
+  background: #d9c9a0;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.brief-map .paper {
+  fill: #d9c9a0;
+}
+.brief-map .sea {
+  fill: #9fb4ae;
+}
+.brief-map .wave {
+  stroke: #5f7f82;
+  stroke-width: 0.5;
+}
+.brief-map .cliff {
+  stroke: #6b5238;
+  stroke-width: 0.9;
+}
+.brief-map .road {
+  fill: #e9ddbd;
+}
+.brief-map .wall {
+  fill: #b49f74;
+  stroke: #5a4830;
+  stroke-width: 0.4;
+}
+.brief-map .wire {
+  stroke: #4c3d2b;
+  stroke-width: 1;
+  stroke-dasharray: 0.4 1.8;
+}
+.brief-map .goal circle {
+  stroke: #4c3d2b;
+  stroke-width: 0.6;
+  stroke-dasharray: 2 2;
+}
+.brief-map .goal.on circle {
+  fill: rgba(31, 90, 160, 0.16);
+}
+.brief-map .goal .mark {
+  stroke: #1f5aa0;
+  stroke-width: 1.2;
+}
+.brief-map text {
+  fill: #4c3d2b;
+  font: 900 9.5px "Arial Black", sans-serif;
+  text-anchor: middle;
+}
+.brief-map .goal.on text {
+  fill: #1f5aa0;
+}
+.brief-map .foe {
+  stroke: #a5301c;
+  stroke-width: 1.5;
+}
+.brief-map .gun {
+  fill: #a5301c;
+}
+.brief-map .relay {
+  stroke: #a5301c;
+  stroke-width: 1.3;
+}
+.brief-map .route {
+  stroke: #1f5aa0;
+  stroke-width: 2.1;
+}
+.brief-map .flank {
+  stroke: #1f5aa0;
+  stroke-width: 1.1;
+  stroke-dasharray: 3 2.4;
+}
+.brief-map marker path {
+  fill: #1f5aa0;
+}
+.brief-map .start {
+  fill: #1f5aa0;
+}
+.brief-map .grid {
+  stroke: rgba(76, 61, 43, 0.22);
+  stroke-width: 0.25;
+}
+.brief-map .compass circle {
+  stroke: #4c3d2b;
+  stroke-width: 0.5;
+}
+.brief-map .compass path {
+  fill: #4c3d2b;
+}
+.brief-map .compass text {
+  font-size: 5.5px;
+}
+.forces {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+  font-size: 15px;
+}
+.forces div {
+  display: flex;
+  gap: 10px;
+}
+.forces dt {
+  flex: none;
+  width: 44px;
+  text-align: center;
+  font-weight: 800;
+  color: #fff;
+  background: #1f74c4;
+}
+.forces [data-team="enemy"] dt {
+  background: #c23a28;
+}
+.forces dd {
+  margin: 0;
+}
+.stakes {
+  padding-left: 10px;
+  font-weight: 700;
+  color: #ffd9a6;
+  border-left: 3px solid var(--amber);
+}
+.now {
+  color: var(--dim);
+}
+#campaign-brief h3 {
+  margin: 12px 0 6px;
+  font-size: 16px;
+}
+.checks {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 14px;
+}
+.checks li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 700;
+}
+.checks i {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--amber);
+}
+.checks small {
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--dim);
+  background: rgba(246, 236, 216, 0.12);
+}
+.order {
+  font-size: 16.5px;
+  font-weight: 700;
+}
+.order .badge,
+.says .badge {
+  min-width: 46px;
+  margin-right: 9px;
+  text-align: center;
+}
+.says {
+  display: grid;
+  gap: 6px;
+}
+.says li {
+  display: flex;
+  align-items: baseline;
+}
+.says .badge {
+  flex: none;
+}
+#campaign-brief .says {
+  gap: 3px;
+  font-size: 14.5px;
+}
+.stamp {
+  align-self: center;
+  padding: 2px 16px;
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  color: #ff7a5c;
+  border: 3px solid currentColor;
+  rotate: -7deg;
+}
+#debrief[open] .stamp {
+  animation: stamp 0.32s 0.18s cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 2.1;
+  }
+}
+#debrief {
+  width: min(760px, calc(100vw - 24px));
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+}
+#debrief .record {
+  width: 100%;
+  margin: 16px 0;
+  clip-path: none;
+  background: rgba(246, 236, 216, 0.07);
+}
+#debrief .stats {
+  grid-template-columns: repeat(5, 1fr);
+}
+#debrief .stats dd {
+  font-size: 23px;
+}
+#debrief h3 {
+  margin-bottom: 6px;
+  font-size: 16px;
+}
+.opened {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.opened li {
+  padding: 2px 10px;
+  font-size: 14.5px;
+  background: rgba(255, 178, 74, 0.18);
+}
+.next {
+  margin-top: 14px;
+  padding: 9px 14px;
+  text-align: left;
+  background: rgba(31, 116, 196, 0.24);
+  border-left: 3px solid var(--ally);
+}
+.next small {
+  margin-right: 10px;
+  color: var(--ally);
+  font-weight: 700;
+}
+body:has(#debrief[open]) #end {
+  display: none;
+}
+#end-review {
+  max-width: 38em;
+  text-wrap: balance;
+}
+#end-next:not([hidden]) {
+  display: grid;
+  gap: 2px;
+  width: min(620px, 100%);
+  margin: 0;
+}
+#journal h2 small {
+  margin-left: 8px;
+  font: 700 15px var(--num);
+  color: var(--dim);
+}
+#journal section + section {
+  margin-top: 24px;
+}
+#journal h3 {
+  margin-bottom: 8px;
+  font-size: 18px;
+}
+#journal h3 small {
+  margin-left: 6px;
+  font-size: 14px;
+  color: var(--amber);
+}
+.notes {
+  display: grid;
+  gap: 8px;
+}
+.notes > li {
+  padding: 11px 16px 12px;
+  background: rgba(246, 236, 216, 0.07);
+}
+.notes > li[data-locked] {
+  background: rgba(246, 236, 216, 0.03);
+}
+.notes h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 4px;
+  font-size: 16px;
+}
+.notes h4 small {
+  font-size: 13px;
+  color: var(--dim);
+}
+#journal .notes p {
+  margin: 0 0 4px;
+}
+.locked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  color: var(--dim);
+}
+.locked svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+@media (max-width: 760px) {
+  .launch {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .camp .play {
+    padding-block: 10px;
+  }
+  .title-more {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .sheet header,
+  .sheet footer {
+    padding-inline: 16px;
+  }
+  .sheet footer .btn {
+    flex: 1;
+    padding-inline: 10px;
+  }
+  #campaign-brief .pages {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .sheet .pages {
+    padding-inline: 16px;
+  }
+  #debrief .stats {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 5px 12px;
+  }
+  #debrief .stats div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  #debrief .stats dd {
+    font-size: 18px;
+  }
 }
 
 /* ---------- 장비 설정 ---------- */
@@ -2389,7 +2840,16 @@ body:not(.touch) #btn-pause {
   font-size: 17px;
   font-weight: 700;
 }
-#landing .dawn b {
+#landing .dawn p:first-child {
+  display: grid;
+}
+#landing .dawn .line {
+  min-height: 1.7em;
+  margin-top: 8px;
+  font-size: 18px;
+  font-weight: 700;
+}
+#landing .dawn p:first-child b {
   font: 900 clamp(27px, 5vw, 58px) / 1.1 "Arial Black", var(--num);
 }
 #landing-skip {
@@ -2403,7 +2863,7 @@ body:not(.touch) #btn-pause {
 }
 
 /* ---------- 전선 진행 · 토치카 경고 ---------- */
-#frontline {
+:is(#frontline, #objectives) {
   position: absolute;
   top: calc(66px + var(--st));
   left: 50%;
@@ -2413,18 +2873,18 @@ body:not(.touch) #btn-pause {
   text-align: center;
   background: var(--panel);
 }
-#frontline p {
+:is(#frontline, #objectives) p {
   font-size: 15px;
   font-weight: 800;
   line-height: 1.35;
 }
-#frontline ol {
+:is(#frontline, #objectives) ol {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   margin-top: 3px;
 }
-#frontline li {
+:is(#frontline, #objectives) li {
   position: relative;
   display: flex;
   justify-content: center;
@@ -2435,34 +2895,165 @@ body:not(.touch) #btn-pause {
   line-height: 18px;
   background: rgba(10, 12, 18, 0.6);
 }
-#frontline :is(b, small) {
+:is(#frontline, #objectives) :is(b, small) {
   position: relative;
   font-size: 12px;
 }
-#frontline li i {
+:is(#frontline, #objectives) li i {
   position: absolute;
   inset: 0;
   transform-origin: 0 50%;
   background: #1f74c4;
 }
-#frontline li[data-status="open"] {
+:is(#frontline, #objectives) li[data-status="open"] {
   box-shadow: inset 0 0 0 1.5px var(--cream);
 }
-#frontline li[data-status="contested"] {
+:is(#frontline, #objectives) li[data-status="contested"] {
   box-shadow: inset 0 0 0 1.5px var(--amber);
   color: var(--amber);
 }
-#frontline li[data-status="locked"] {
+:is(#frontline, #objectives) li[data-status="locked"] {
   color: var(--dim);
 }
-[data-mode="landing"] #capture {
+:is([data-mode="landing"], .campaign) #capture {
   top: calc(124px + var(--st));
 }
-[data-mode="landing"] #drone-hud {
+:is([data-mode="landing"], .campaign) #drone-hud {
   top: calc(172px + var(--st));
 }
-[data-mode="landing"] #banner {
+:is([data-mode="landing"], .campaign) #banner {
   top: calc(19% + 40px);
+}
+body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
+.campaign #frontline {
+  display: none;
+}
+/* 무전 표시등: 말하는 동안 켜지고, 적의 목소리면 붉다 */
+#lamp {
+  position: absolute;
+  top: calc(14px + var(--st));
+  left: calc(206px + var(--sl));
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px 3px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dim);
+  background: var(--panel);
+}
+#lamp i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgba(246, 236, 216, 0.25);
+}
+#lamp.on {
+  --c: var(--ally);
+  color: var(--cream);
+}
+#lamp.on[data-team="enemy"] {
+  --c: var(--enemy);
+}
+#lamp.on i {
+  background: var(--c);
+  box-shadow: 0 0 9px 2px var(--c);
+  animation: lamp 0.34s steps(2, jump-none) infinite alternate;
+}
+@keyframes lamp {
+  from {
+    opacity: 0.45;
+  }
+}
+#jam {
+  position: absolute;
+  top: calc(64px + var(--st));
+  left: calc(206px + var(--sl));
+  padding: 0 10px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 22px;
+  color: #ffd2c8;
+  background: rgba(74, 16, 10, 0.82);
+}
+/* 대화 자막: 조준선 아래, 무전 토스트와 단추 위 */
+#dialogue {
+  position: absolute;
+  left: 50%;
+  bottom: calc(148px + var(--sb));
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(540px, calc(100vw - 720px));
+  min-width: 340px;
+  padding: 8px 16px 14px 10px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+  background: rgba(10, 12, 18, 0.78);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s, visibility 0.2s;
+}
+#dialogue.show {
+  opacity: 1;
+  visibility: visible;
+}
+#dialogue .badge {
+  margin-right: 10px;
+}
+#dialogue em {
+  position: absolute;
+  right: 14px;
+  bottom: 6px;
+  display: flex;
+  gap: 4px;
+}
+#dialogue em i {
+  width: 14px;
+  height: 3px;
+  background: rgba(246, 236, 216, 0.26);
+}
+#dialogue em i.on {
+  background: var(--amber);
+}
+.ordering #dialogue {
+  bottom: calc(236px + var(--sb));
+}
+.dead #dialogue {
+  bottom: calc(10px + var(--sb));
+}
+:is(#uplink-btn, #uplink) {
+  position: absolute;
+  top: calc(124px + var(--st));
+  left: 50%;
+  translate: -50% 0;
+  width: 270px;
+  text-align: center;
+}
+#uplink-btn {
+  min-height: 48px;
+  padding: 6px 18px;
+  text-shadow: none;
+  animation: call 0.8s ease-in-out infinite alternate;
+}
+@keyframes call {
+  to {
+    filter: brightness(1.18);
+  }
+}
+#uplink {
+  padding: 5px 12px 9px;
+  background: var(--panel);
+}
+#uplink p {
+  font-size: 15px;
+  font-weight: 800;
+}
+#uplink .bar {
+  height: 9px;
+  margin-top: 4px;
+  color: var(--ally);
 }
 #pillwarn {
   position: absolute;
@@ -2504,7 +3095,7 @@ body:not(.touch) #btn-pause {
     filter: brightness(1.35);
   }
 }
-.dead :is(#frontline, #pillwarn) {
+.dead :is(#frontline, #objectives, #pillwarn, #uplink-btn, #uplink, #lamp, #jam) {
   visibility: hidden;
 }
 .ops .dawn {
@@ -2657,7 +3248,7 @@ body:not(.touch) #btn-pause {
     font-size: 12px;
   }
   /* 해안: 위쪽 단추 줄 아래에 전선, 점령, 토치카 경고, 처치 기록이 차례로 온다. 수류탄 고리가 닿지 않는 높이다. */
-  #frontline {
+  :is(#frontline, #objectives) {
     top: calc(112px + var(--st));
     left: auto;
     right: 10px;
@@ -2665,30 +3256,30 @@ body:not(.touch) #btn-pause {
     width: min(242px, calc(100vw - 148px));
     padding: 3px 7px 6px;
   }
-  #frontline p {
+  :is(#frontline, #objectives) p {
     font-size: 13px;
     white-space: nowrap;
   }
-  #frontline ol {
+  :is(#frontline, #objectives) ol {
     gap: 4px;
   }
-  [data-mode="landing"] #capture {
+  :is([data-mode="landing"], .campaign) #capture {
     top: calc(162px + var(--st));
     left: auto;
     right: 10px;
     translate: none;
     width: min(242px, calc(100vw - 148px));
   }
-  [data-mode="landing"] #killfeed {
+  :is([data-mode="landing"], .campaign) #killfeed {
     top: calc(224px + var(--st));
   }
-  [data-mode="landing"] #killfeed li:nth-child(n + 4) {
+  :is([data-mode="landing"], .campaign) #killfeed li:nth-child(n + 4) {
     display: none;
   }
-  .touch[data-mode="landing"] #drone-hud {
+  .touch:is([data-mode="landing"], .campaign) #drone-hud {
     top: calc(226px + var(--st));
   }
-  [data-mode="landing"] #banner {
+  :is([data-mode="landing"], .campaign) #banner {
     top: calc(312px + var(--st));
   }
   #pillwarn {
@@ -2732,10 +3323,10 @@ body:not(.touch) #btn-pause {
   .record {
     padding-inline: 8px;
   }
-  #end-stats dt {
+  .stats dt {
     font-size: 13px;
   }
-  #end-stats dd {
+  .stats dd {
     font-size: 23px;
   }
   .sheet {
@@ -2791,6 +3382,57 @@ body:not(.touch) #btn-pause {
   }
   #scoreboard ul {
     grid-template-columns: repeat(3, 1fr);
+  }
+  #lamp {
+    top: calc(62px + var(--st));
+    left: 134px;
+    padding: 9px;
+  }
+  #lamp span {
+    display: none;
+  }
+  #jam {
+    top: calc(194px + var(--st));
+    left: auto;
+    right: 10px;
+    width: min(242px, calc(100vw - 148px));
+  }
+  #dialogue {
+    left: 10px;
+    right: 10px;
+    bottom: calc(288px + var(--sb));
+    translate: none;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 5px 10px 11px 6px;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  /* 자막이 뜨면 상황 무전은 그 위로 비켜 준다 */
+  body:has(#dialogue.show).touch:not(.ordering, .dead) #radio {
+    bottom: calc(350px + var(--sb));
+    max-width: 168px;
+  }
+  .ordering #dialogue {
+    bottom: calc(364px + var(--sb));
+  }
+  body:has(#dialogue.show).touch.ordering #radio {
+    bottom: calc(426px + var(--sb));
+  }
+  body:has(#dialogue.show).touch.dead #radio {
+    bottom: calc(72px + var(--sb));
+  }
+  :is(#uplink-btn, #uplink) {
+    top: calc(162px + var(--st));
+    left: auto;
+    right: 10px;
+    translate: none;
+    width: min(242px, calc(100vw - 148px));
+  }
+  #landing .dawn {
+    right: 22px;
+    left: 22px;
   }
 }
 /* 아주 좁은 화면: 스틱이 슬라이딩·무기 전환 단추를 덮지 않게 줄인다 */
@@ -2907,11 +3549,11 @@ body:not(.touch) #btn-pause {
   .record h4 {
     display: none;
   }
-  #end-stats {
+  .stats {
     grid-template-columns: repeat(5, 1fr);
     gap: 4px 10px;
   }
-  #end-stats dd {
+  .stats dd {
     font-size: 20px;
   }
   [data-phase="title"] #title {
@@ -3000,7 +3642,50 @@ body:not(.touch) #btn-pause {
   .toggle {
     min-height: 38px;
   }
-  [data-mode="landing"] #banner {
+  .touch #lamp {
+    top: calc(14px + var(--st));
+    left: calc(126px + var(--sl));
+    padding: 9px;
+  }
+  .touch #lamp span {
+    display: none;
+  }
+  .touch #jam {
+    top: calc(118px + var(--st));
+    left: calc(126px + var(--sl));
+    width: 242px;
+  }
+  .touch #dialogue,
+  .touch.dead #dialogue {
+    left: calc(172px + var(--sl));
+    right: auto;
+    bottom: calc(12px + var(--sb));
+    translate: none;
+    min-width: 0;
+    max-width: calc(100vw - 440px);
+    padding: 4px 12px 10px 6px;
+    font-size: 14.5px;
+  }
+  .touch.dead #dialogue {
+    left: calc(234px + var(--sl));
+  }
+  body:has(#dialogue.show).touch:not(.dead) #radio {
+    left: calc(212px + var(--sl));
+    bottom: calc(62px + var(--sb));
+    max-width: calc(100vw - 460px);
+  }
+  body:has(#dialogue.show).touch.dead #radio {
+    bottom: calc(12px + var(--sb));
+    max-width: 214px;
+  }
+  /* 송신 표시가 배너 자리까지 내려온다 */
+  body:has(#uplink-btn:not([hidden]), #uplink:not([hidden])) #banner {
+    top: 58%;
+  }
+  :is(#uplink-btn, #uplink) {
+    top: calc(118px + var(--st));
+  }
+  :is([data-mode="landing"], .campaign) #banner {
     top: 37%;
   }
   /* 미니맵과 전선 표시 사이. 수류탄 고리가 아래쪽까지 내려온다. */
@@ -3097,20 +3782,20 @@ body:not(.touch) #btn-pause {
   #banner {
     top: 26%;
   }
-  [data-mode="landing"] #frontline {
+  :is([data-mode="landing"], .campaign) :is(#frontline, #objectives) {
     top: calc(66px + var(--st));
     left: calc(213px + var(--sl));
     right: auto;
   }
-  [data-mode="landing"] #capture {
+  :is([data-mode="landing"], .campaign) #capture {
     top: calc(116px + var(--st));
     left: calc(213px + var(--sl));
     right: auto;
   }
-  [data-mode="landing"] #killfeed {
+  :is([data-mode="landing"], .campaign) #killfeed {
     top: calc(114px + var(--st));
   }
-  .touch[data-mode="landing"] #drone-hud {
+  .touch:is([data-mode="landing"], .campaign) #drone-hud {
     top: calc(97px + var(--st));
   }
   body:has(#streak.show, #nadewarn.show) #banner {

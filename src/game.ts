@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { version } from '../package.json';
 import { Briefing } from './core/briefing';
 import { Ambient } from './core/ambient';
+import { ACTS, actOf, clearAct, freshProgress, hearScene, JOURNAL, nextScene, objectives, readProgress, SCENES, unlockAll, type Progress } from './core/campaign';
+import { Dialogue } from './core/dialogue';
 import { STAGES } from './core/frontline';
-import { Landing } from './core/landing';
+import { JAMMERS } from './core/jammer';
+import { Landing, LANDING_SEC } from './core/landing';
 import { buildLanding, CLIFF, SHORE } from './core/landmap';
 import { buildLayout, type Layout } from './core/layout';
 import { MODES, readMode, type Mode } from './core/mode';
@@ -28,13 +31,15 @@ import { squadOf, type OrderType } from './core/squad';
 import { recoilKick } from './core/weapons';
 import { Sound } from './audio';
 import { Input } from './input';
-import { BRIEFING, DAWN, PLACES, RADIO, TAGLINE, type CodexTab, type RadioKind } from './story';
+import { BRIEFING, DAWN, PLACES, RADIO, TAGLINE, type ActNo, type CodexTab, type RadioKind } from './story';
+import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import { Hud } from './ui/hud';
 import { Panels } from './ui/panels';
 import { StoryUi } from './ui/story';
 import { installFog, makeSky, SUN } from './view/atmosphere';
 import { LOOKS, Post } from './view/post';
 import { Fx } from './view/fx';
+import { JammerView, LAMP_Y } from './view/jammers';
 import { gearColors, SoldierView } from './view/soldiers';
 import { Tactics } from './view/tactics';
 import { ViewModel } from './view/viewmodel';
@@ -51,8 +56,10 @@ const MIN_ASPECT = 0.62;
 const BURST_GAP = 0.35;
 /** 장비 설정을 만지는 동안 부활을 붙잡아 두는 남은 시간(초) */
 const HOLD_RESPAWN = 0.6;
+/** 대화 장면이 도는 동안에는 이보다 덜 급한 상황 무전을 미룬다 */
+const URGENT_LEVEL = 2;
 
-const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode' } as const;
+const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign' } as const;
 // 저장소가 막힌 환경(사생활 보호 모드 등)에서도 선택은 이번 접속 동안 유지된다
 const load = (key: string): string | null => {
   try {
@@ -96,6 +103,8 @@ export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 700);
   private mode: Mode = readMode(load(KEY.mode));
+  /** 타이틀에서 고른 자유 모드. 캠페인은 mode만 잠시 바꾸고 이것과 저장값은 건드리지 않는다. */
+  private free = this.mode;
   private readonly fields = new Map<Mode, Field>();
   private readonly mobile = matchMedia('(pointer: coarse)').matches;
   private readonly landing = new Landing();
@@ -110,6 +119,15 @@ export class Game {
   private readonly input: Input;
   private readonly sound = new Sound();
   private readonly story = new StoryUi();
+  private progress: Progress = readProgress(load(KEY.campaign));
+  private readonly campaign: CampaignUi;
+  private readonly relays = new JammerView();
+  private talk = new Dialogue();
+  /** 이번 막에서 새로 열린 일지 */
+  private opened: string[] = [];
+  /** 디브리프를 덮기 전까지 */
+  private debriefing = false;
+  private dinT = 0;
   private readonly panels: Panels;
   private readonly tactics: Tactics;
   /** 고른 부착물. Sim과 함께 보므로 바꾸면 다음 스폰부터 달린다. */
@@ -195,6 +213,17 @@ export class Game {
         this.setEnvironment(id);
       },
     });
+    this.campaign = new CampaignUi(() => this.progress, {
+      tap: () => {
+        this.sound.start();
+        this.sound.ui();
+      },
+      brief: () => this.openBrief(),
+      start: (act, opening) => this.startAct(act, opening),
+      leave: (next) => this.leaveDebrief(next),
+      reset: () => this.resetCampaign(),
+      support: () => this.support(),
+    });
     $('modes').innerHTML = MODES.map((m) => `<button type="button" class="mode" data-mode="${m.id}" data-testid="mode-${m.id}" aria-pressed="false"><b>${m.name}</b>${m.badge ? `<em>${m.badge}</em>` : ''}<small>${m.about}</small></button>`).join('');
     this.enter();
 
@@ -211,6 +240,7 @@ export class Game {
       panel: (open) => this.showOrders(open),
       order: (o) => this.command(o.type, o.point),
       drone: () => this.callDrone(),
+      support: () => this.support(),
       scoreboard: (open) => this.showBoard(open),
     });
     this.dpr = Math.min(devicePixelRatio, MAX_DPR);
@@ -247,7 +277,7 @@ export class Game {
   private enter(): void {
     const dawn = this.mode === 'landing';
     document.body.dataset.mode = this.mode;
-    this.world.scene.add(this.fx.group, this.troops.group, this.nades, this.tactics.mesh);
+    this.world.scene.add(this.fx.group, this.troops.group, this.nades, this.tactics.mesh, this.relays.mesh);
     this.hud.setLayout(this.layout);
     this.story.setMode(this.mode);
     this.briefing = new Briefing(dawn ? DAWN.briefing : BRIEFING);
@@ -260,10 +290,14 @@ export class Game {
     document.querySelectorAll<HTMLElement>('#modes button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === this.mode)));
     this.setEnvironment(this.envId);
   }
-  private use(mode: Mode): void {
+  /** keep: 자유 모드로 고른 것이라 기억해 둘지 */
+  private use(mode: Mode, keep = true): void {
+    if (keep && mode !== this.free) {
+      this.free = mode;
+      save(KEY.mode, mode);
+    }
     if (mode === this.mode) return;
     this.mode = mode;
-    save(KEY.mode, mode);
     this.enter();
   }
   /** 타이틀에서 모드를 고른다. 배경 전투도 그 맵으로 바뀐다. */
@@ -298,7 +332,13 @@ export class Game {
       if (this.landing.elapsed > 0) this.skipLanding();
     });
     on('play', () => this.startMatch());
-    on('again', () => this.startMatch());
+    on('again', () => {
+      const { act } = this.sim;
+      if (!act) return this.startMatch();
+      if (!this.report!.win) return this.startAct(act, true);
+      this.toTitle();
+      this.openBrief(1);
+    });
     on('resume', () => this.resume());
     on('quit', () => this.toTitle());
     on('end-quit', () => this.toTitle());
@@ -429,6 +469,7 @@ export class Game {
     this.phase = p;
     document.body.dataset.phase = p;
     this.story.closeCodex();
+    this.campaign.close();
     this.panels.closeLoadout();
     this.showOrders(false);
     this.showBoard(false);
@@ -443,28 +484,87 @@ export class Game {
     this.view();
   }
 
-  startMatch(mode: Mode = this.mode): void {
-    this.use(mode);
+  /** act: 캠페인의 막. opening: 해안에서 상륙 연출을 보고 시작할지 */
+  startMatch(mode: Mode = this.mode, act: ActNo | 0 = 0, opening = true): void {
+    this.use(mode, !act);
     this.briefing.skip();
-    this.sim = new Sim(this.layout, this.nav, Date.now(), false, this.fitting);
+    // 중계기가 길을 막는 2막은 길찾기를 따로 굽는다
+    const nav = act === 2 ? makeNav(this.layout, JAMMERS.map((j) => j.solid)) : this.nav;
+    this.sim = new Sim(this.layout, nav, Date.now(), false, this.fitting, act);
     this.record = new BattleRecord();
     const dawn = this.mode === 'landing';
     this.radio = new Radio(dawn ? DAWN.places : PLACES);
-    this.radio.say(dawn ? 'ashore' : 'start', 0);
+    if (!act) this.radio.say(dawn ? 'ashore' : 'start', 0);
+    document.body.classList.toggle('campaign', !!act);
+    this.talk = new Dialogue();
+    this.opened = [];
+    this.campaign.reset();
+    this.landing.reset();
     this.hud.reset();
     this.trauma = this.punch = this.recover = this.roll = this.tilt = 0;
     this.aim = null;
     this.setPhase('playing');
     this.placePlayer();
     (document.activeElement as HTMLElement | null)?.blur();
-    if (dawn) return this.openLanding();
+    // 3막은 이미 뭍에 올라와 있다
+    if (dawn && act !== 3) {
+      this.openLanding();
+      if (!opening) this.skipLanding();
+      return;
+    }
+    this.shore.use(this.mode);
     this.input.lock();
-    this.hud.banner('A · B · C 거점을 점령하세요', 'ally');
+    this.hud.banner(act ? `제${act}막 · ${actOf(act).title}` : 'A · B · C 거점을 점령하세요', 'ally');
+  }
+
+  /* ---------- 캠페인 ---------- */
+  private saveProgress(): void {
+    save(KEY.campaign, JSON.stringify(this.progress));
+  }
+  /** 타이틀 위에 작전 브리핑 카드를 편다. 맵은 출격할 때 바뀐다. */
+  private openBrief(act: ActNo = this.progress.act): void {
+    const { mode } = actOf(act);
+    this.campaign.openBrief(act, this.fields.get(mode)?.layout ?? (mode === 'landing' ? buildLanding() : buildLayout()));
+    // 멀리서 들리는 전투
+    this.sound.farGun(-0.5);
+    this.sound.shell(70, 0.4);
+  }
+  private startAct(act: ActNo, opening: boolean): void {
+    this.progress.act = act;
+    this.saveProgress();
+    this.startMatch(actOf(act).mode, act, opening);
+  }
+  private support(): void {
+    if (this.phase === 'playing' && this.sim.player.alive) this.sim.startUplink();
+  }
+  private hear(id: string): void {
+    this.opened.push(...hearScene(this.progress, id));
+    this.saveProgress();
+  }
+  /** 디브리프를 덮는다. 다음 막의 브리핑이나 최종 리포트로 넘어가고, 그냥 덮었으면 타이틀이다. */
+  private leaveDebrief(next: boolean): void {
+    if (!this.debriefing) return;
+    this.debriefing = false;
+    const { act } = this.sim;
+    if (act === 3) {
+      this.campaign.close();
+      this.report = makeReport(true, this.sim, this.record);
+      this.story.ending(this.report);
+      return;
+    }
+    this.toTitle();
+    if (next) this.openBrief();
+  }
+  private resetCampaign(): void {
+    this.progress = freshProgress();
+    this.saveProgress();
+    this.campaign.title();
   }
 
   /** 상륙 연출: 매치는 멈춰 둔 채 분대만 배에서 스폰 자리로 뛰게 한다 */
   private openLanding(): void {
     this.shore.use(this.mode);
+    this.dinT = 0.35;
     const { player, soldiers } = this.sim;
     const team = [...soldiers.filter((s) => s.brain && s.team === 'ally'), player];
     this.squadAt = team.map(({ x, y, z }) => ({ x, y, z }));
@@ -486,7 +586,19 @@ export class Game {
       this.sound.ramp();
     }
     this.poseSquad();
+    this.din(dt);
+    const { opening } = DAWN;
+    if (this.story.caption(opening[Math.min(opening.length - 1, Math.floor((this.landing.elapsed / LANDING_SEC) * opening.length))]!)) this.sound.squelch();
     if (ended) this.beginAssault();
+  }
+  /** 해변의 첫 파도: 멀리서 이어지는 기관총과 잦은 포격. 포탄은 플레이어를 피해 떨어진다. */
+  private din(dt: number): void {
+    if ((this.dinT -= dt) > 0) return;
+    this.dinT = 1 + this.rng() * 1.5;
+    this.sound.farGun(this.rng() * 1.6 - 0.8);
+    const x = -74 + this.rng() * 42;
+    const z = (this.rng() * 2 - 1) * 48;
+    if (this.rng() < 0.6 && Math.hypot(x - this.camera.position.x, z - this.camera.position.z) > 14) this.shell(x, z);
   }
   private skipLanding(): boolean {
     if (this.phase !== 'playing' || !this.landing.skip()) return false;
@@ -510,8 +622,13 @@ export class Game {
   }
   private toTitle(): void {
     this.landing.reset();
+    // 캠페인이 바꿔 둔 맵을 고른 모드로 되돌린다
+    this.use(this.free);
+    document.body.classList.remove('campaign');
+    this.debriefing = false;
     this.sim = this.demo();
     this.setPhase('title');
+    this.campaign.title();
   }
 
   /** 타이틀에서만 시작한다. 배경에는 아직 출격하지 않은 두 진영이 기지에 서 있다. */
@@ -644,6 +761,7 @@ export class Game {
     this.fx.update(dt, this.camera, h);
     this.troops.update(sim, dt, this.camera);
     this.tactics.update(sim);
+    this.relays.update(sim.jammers);
     sim.grenades.forEach((g, i) => this.nades.setMatrixAt(i, new THREE.Matrix4().makeTranslation(g.x, g.y, g.z)));
     this.nades.count = Math.min(16, sim.grenades.length);
     this.nades.visible = this.nades.count > 0;
@@ -663,6 +781,7 @@ export class Game {
       }
       this.hud.update(sim, dt, this.camera, { ...this.sight(), assist: !!this.aim });
       this.panels.update(sim);
+      this.campaign.update(sim);
       this.boardT += dt;
       if (this.panels.scoring && this.boardT > 0.4) {
         this.boardT = 0;
@@ -694,10 +813,17 @@ export class Game {
 
   /** 상황 무전: 화면 한쪽에 한 번에 하나씩만 뜬다 */
   private transmit(): void {
-    this.radio.watch(this.sim);
-    const t = this.radio.update(this.sim.time);
+    const { sim, talk } = this;
+    if (sim.act) {
+      talk.update(sim.time);
+      const next = nextScene(sim.act, sim, talk);
+      if (next && talk.play(next, sim.time)) this.hear(next.id);
+    }
+    this.radio.watch(sim);
+    const t = this.radio.update(sim.time, talk.scene ? URGENT_LEVEL : 0);
     if (t) this.sound.radio(t.team === 'enemy');
     this.story.toast(this.radio.current);
+    if (this.campaign.speak(talk, this.radio.current?.team ?? null)) this.sound.squelch(talk.team === 'enemy', sim.jam);
   }
 
   private landingCamera(): void {
@@ -713,12 +839,14 @@ export class Game {
   private stepShore(dt: number): void {
     const hit = this.shore.step(dt, this.rng);
     if (hit) this.shell(hit.x, hit.z);
+    if (this.phase === 'playing' && this.sim.surging && !this.landing.active) this.din(dt);
   }
   /** 물기둥(뭍이면 모래기둥)과 포격음. 아무도 다치지 않는다. */
   private shell(x: number, z: number): void {
     const y = x > CLIFF.x ? CLIFF.y : 0;
     const sand = x > SHORE + 3;
     this.world.coast!.shell(x, y, z, sand);
+    this.fx.muzzle(v1.set(x, y + 1, z), 4.5, 30);
     this.sound.shell(...this.distPan(x, y + 4, z));
     this.trauma = Math.max(this.trauma, clamp(0.5 - Math.hypot(x - this.camera.position.x, z - this.camera.position.z) / 50, 0, 0.4));
     const rnd = (a: number): number => (Math.random() * 2 - 1) * a;
@@ -879,6 +1007,11 @@ export class Game {
     this.sound.waves(dawn ? this.shore.swell : null, 1 - smooth(10, 90, c.x - SHORE));
     if (dawn) this.haze(rnd);
     const { rain, mist } = ENVIRONMENTS[this.envId];
+    // 중계기: 깜빡이는 붉은 등, 부서지면 연기
+    for (const { alive, def: j } of this.sim.jammers) {
+      if (!alive) this.fx.emit({ x: j.x + rnd(0.4), y: 0.9, z: j.z + rnd(0.4), vx: 0.2, vy: 1.4, vz: rnd(0.2), life: 3, size: 0.6, grow: 1.4, color: 0x3c3638, alpha: 0.35 });
+      else if (this.sim.time % 1.2 < 0.7) this.fx.emit({ x: j.x, y: LAMP_Y, z: j.z, life: 0.24, size: 0.75, color: 0xff2a18, add: 1 });
+    }
     // 비가 오면 먼지가 가라앉는다
     for (let i = 0; i < (rain ? 0 : 2); i++) {
       this.fx.emit({ x: c.x + rnd(11), y: Math.max(0.3, c.y + rnd(4)), z: c.z + rnd(11), vx: 0.5 + rnd(0.3), vy: rnd(0.16), vz: rnd(0.3), life: 4 + Math.random() * 2, size: 0.045, color: 0xffd08a, alpha: mist ? 0.2 : 0.55, add: 1 });
@@ -1002,9 +1135,12 @@ export class Game {
         break;
       }
       case 'stage':
-        if (!e.done) hud.banner(`${STAGES[e.stage - 2]!.place} 확보! ${STAGES[e.stage - 1]!.place}로 전진`, 'ally');
+        if (e.done) break;
+        hud.banner(sim.goalMet ? `${STAGES[e.stage - 2]!.place} 확보!` : `${STAGES[e.stage - 2]!.place} 확보! ${STAGES[e.stage - 1]!.place}로 전진`, 'ally');
         break;
+      case 'suppress':
       case 'pillshot': {
+        if (e.t === 'suppress') this.splat(e.impact);
         const { x, y, z } = e.box.def;
         const [d, pan] = this.distPan(x, y, z);
         this.shore.cue('pillbox');
@@ -1027,6 +1163,26 @@ export class Game {
         hud.banner('토치카 파괴!', 'ally');
         break;
       }
+      case 'pinned':
+        this.trauma = Math.max(this.trauma, 0.3);
+        break;
+      case 'jammer': {
+        const { x, z } = e.jammer.def;
+        if (e.by === me) hud.hit(false, e.broke);
+        if (!e.broke) break;
+        fx.explosion(x, 1.4, z, true, false);
+        const [d, pan] = this.distPan(x, 1.4, z);
+        sound.explosion(d, pan);
+        this.trauma = Math.min(1, this.trauma + clamp(1 - d / 38, 0, 1));
+        const left = sim.jammers.filter((j) => j.alive).length;
+        hud.banner(left ? `차단 중계기 파괴! 남은 ${left}기` : '전파 방해가 걷혔습니다', 'ally');
+        break;
+      }
+      case 'uplink':
+        hud.banner(e.done ? '지원 요청 송신 완료!' : '송신 시작. 관측소를 지키세요', 'ally');
+        if (e.done) sound.captured();
+        else sound.order();
+        break;
       case 'wire':
         sound.land();
         this.trauma = Math.max(this.trauma, 0.25);
@@ -1078,6 +1234,16 @@ export class Game {
     }
   }
 
+  /** 빗나간 기관총탄: 물에서는 물방울, 모래에서는 모래가 튄다 */
+  private splat({ x, y, z }: Vec3): void {
+    const water = x < SHORE;
+    const rnd = (a: number): number => (Math.random() * 2 - 1) * a;
+    for (let i = 0; i < 6; i++) {
+      this.fx.emit({ x: x + rnd(0.1), y: y + 0.05, z: z + rnd(0.1), vx: rnd(0.7), vy: 2.6 + Math.random() * 3.4, vz: rnd(0.7), life: 0.55 + Math.random() * 0.25, size: 0.09 + Math.random() * 0.09, grow: 0.6, color: water ? 0xe8f2f4 : 0xc6a873, alpha: 0.8, gravity: 11 });
+    }
+    if (!this.sim.demo) this.sound.splat(water, ...this.distPan(x, y, z));
+  }
+
   /** 가까운 폭발: 렌즈 번짐 + 눈앞에 쏟아지는 흙먼지 */
   private shower(k: number): void {
     if (k <= 0) return;
@@ -1126,9 +1292,18 @@ export class Game {
   }
 
   private finish(win: boolean): void {
+    const { sim } = this;
     this.setPhase('ended');
-    this.report = makeReport(win, this.sim, this.record);
-    this.story.ending(this.report);
+    this.report = makeReport(win, sim, this.record);
+    $('again').textContent = !sim.act ? '다시 시작' : win ? '제1막부터 다시' : '이 막 다시 시작';
+    if (win && sim.act) {
+      this.opened.push(...clearAct(this.progress, sim.act));
+      this.saveProgress();
+      this.debriefing = true;
+      this.campaign.openDebrief(sim.act, this.report, sim.time, this.opened);
+      // 최종 리포트는 디브리프를 덮은 뒤에 나온다
+      this.report = null;
+    } else this.story.ending(this.report);
     if (win) this.sound.win();
     else this.sound.lose();
   }
@@ -1207,6 +1382,27 @@ export class Game {
       },
       fps: Math.round(this.fps),
       story: this.storyState(),
+      campaign: this.campaignState(),
+      assault: { time: sim.time, surging: sim.surging, sheltered: sim.sheltered, garrison: bots.filter((s) => s.garrison && s.alive).length, pinnedAgo: sim.time - sim.pinnedAt < 99 ? sim.time - sim.pinnedAt : null },
+    };
+  }
+  /** 전투 밖에서는 이어서 할 막의 정보다 */
+  private campaignState() {
+    const { sim, progress: p, campaign: ui } = this;
+    const act = sim.act || p.act;
+    const { id, title } = actOf(act);
+    return {
+      active: !!sim.act, act, actId: id, title,
+      objectives: objectives(act, sim.act ? sim : null).map((o) => ({ id: o.id, label: o.label, done: o.done, progress: o.progress, ...(o.optional && { optional: true }) })),
+      dialogue: this.talk.state(),
+      jammers: sim.jammers.map((j) => ({ id: j.def.id, alive: j.alive, hp: Math.ceil(j.hp), destroyed: !j.alive, x: j.def.x, z: j.def.z })),
+      jamming: sim.jam,
+      uplink: sim.uplink.state(),
+      cleared: [...p.cleared],
+      scenes: [...p.scenes],
+      journal: { unlocked: p.journal.length, total: JOURNAL.length, ids: [...p.journal], open: ui.journalOpen, tab: ui.tab },
+      brief: { open: ui.briefOpen, act: ui.act },
+      debrief: { open: ui.debriefOpen, unlocked: [...this.opened] },
     };
   }
   private storyState() {
@@ -1280,7 +1476,7 @@ export class Game {
       if (this.phase !== 'playing' || !p.alive) return false;
       this.skipLanding();
       const d = dirFromAngles(p.yaw - (angleDeg * Math.PI) / 180, 0);
-      p.spawnAt = -9; // 부활 직후 무적 시간을 건너뛴다
+      p.spawnAt = -99; // 부활 직후 무적 시간을 건너뛴다
       sim.damage(p, dmg / BOT_VS_PLAYER, sim.soldiers.find((s) => s.team === 'enemy')!, false, 'rifle', { x: p.x + d.x * 10, y: p.y + 1.2, z: p.z + d.z * 10 });
       return true;
     },
@@ -1388,6 +1584,73 @@ export class Game {
       this.finish(win);
       return true;
     },
+    /** 브리핑 카드를 건너뛰고 그 막을 바로 시작한다. 비우면 저장된 막이다. */
+    startCampaign: (act: ActNo = this.progress.act): boolean => {
+      if (!ACTS.some((a) => a.no === act)) return false;
+      this.startAct(act, true);
+      return true;
+    },
+    /** 작전 브리핑 카드를 편다. 매치 중이면 타이틀로 나간 뒤 편다. */
+    openBrief: (act: ActNo = this.progress.act): boolean => {
+      if (!ACTS.some((a) => a.no === act)) return false;
+      if (this.phase !== 'title') this.toTitle();
+      this.openBrief(act);
+      return true;
+    },
+    closeBrief: (): void => this.campaign.closeBrief(),
+    /** 이번 막의 대화 장면을 바로 튼다. id를 비우면 아직 안 나온 첫 장면이다. 튼 장면의 id, 없으면 null. */
+    triggerScene: (id?: string): string | null => {
+      const { sim, talk } = this;
+      const s = SCENES.find((q) => q.act === sim.act && (id ? q.id === id : !talk.played.includes(q.id)));
+      if (this.phase !== 'playing' || !s) return null;
+      this.skipLanding();
+      talk.force(s, sim.time);
+      this.hear(s.id);
+      return s.id;
+    },
+    /** 차단 중계기를 부순다. id를 비우면 살아 있는 첫 중계기다. */
+    destroyJammer: (id?: string): boolean => {
+      const j = this.sim.jammers.find((q) => q.alive && (!id || q.def.id === id));
+      if (this.phase !== 'playing' || !j) return false;
+      this.sim.damageJammer(j, j.hp, this.sim.player, j.def);
+      return true;
+    },
+    /** 이번 막의 목표를 모두 이루고 디브리프로 넘어간다 */
+    completeAct: (): boolean => {
+      if (this.phase !== 'playing' || !this.sim.act) return false;
+      this.skipLanding();
+      this.sim.completeAct();
+      return true;
+    },
+    /** 지금 막을 끝내고 디브리프와 브리핑 없이 다음 막을 바로 시작한다. 3막이면 최종 리포트가 뜬다. */
+    advanceAct: (): boolean => {
+      const { act } = this.sim;
+      if (!act || (this.phase === 'ended' && !this.debriefing)) return false;
+      if (!this.debriefing) this.finish(true);
+      if (act === 3) this.leaveDebrief(true);
+      else {
+        this.debriefing = false;
+        this.startAct(this.progress.act, true);
+      }
+      return true;
+    },
+    /** 관측소를 점령한 뒤에만 된다 */
+    startUplink: (): boolean => this.phase === 'playing' && this.sim.startUplink(),
+    /** 전투 중이면 일시정지하고 연다 */
+    openJournal: (tab?: JournalTab): boolean => {
+      if (this.phase === 'briefing' || (tab && !JOURNAL_TABS.some((t) => t.id === tab))) return false;
+      this.pause();
+      this.campaign.openJournal(tab);
+      return true;
+    },
+    unlockAllJournal: (): number => {
+      unlockAll(this.progress);
+      this.saveProgress();
+      this.campaign.title();
+      return this.progress.journal.length;
+    },
+    /** 저장된 캠페인 진행을 지운다. 진행 중인 매치는 그대로다. */
+    resetCampaign: (): void => this.resetCampaign(),
     /** 봇 AI를 멈춘다 (피격·부활은 계속된다) */
     freezeBots: (on: boolean): void => {
       this.sim.frozen = on;

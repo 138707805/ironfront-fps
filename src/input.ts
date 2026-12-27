@@ -25,6 +25,8 @@ export interface InputHooks {
   panel(open: boolean): void;
   order(o: (typeof ORDERS)[number]): void;
   drone(): void;
+  /** 캠페인: 지원 요청 */
+  support(): void;
   scoreboard(open: boolean): void;
 }
 
@@ -111,6 +113,7 @@ export class Input {
         else if (e.code === 'KeyG') s.grenade = true;
         else if (e.code === 'KeyX') this.hooks.panel(!this.hooks.ordering());
         else if (e.code === 'KeyV') this.hooks.drone();
+        else if (e.code === 'KeyF') this.hooks.support();
         else if (e.code === 'Tab') this.hooks.scoreboard(true);
         else if (this.hooks.ordering() && orderOfKey(e.code)) this.hooks.order(orderOfKey(e.code)!);
         else if (slotOfKey(e.code) >= 0) {

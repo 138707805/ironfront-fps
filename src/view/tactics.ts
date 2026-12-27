@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ASSAULT } from '../core/assault';
 import { ENEMY_BOTS, type Sim } from '../core/sim';
 
 /** 셰이더가 부위마다 다르게 움직인다 */
@@ -32,7 +33,7 @@ export class Tactics {
   private readonly kind: THREE.InstancedBufferAttribute;
 
   constructor(time: { value: number }) {
-    const max = ENEMY_BOTS + 1;
+    const max = ENEMY_BOTS + ASSAULT.garrison + 1;
     const ring = (inner: number): THREE.BufferGeometry => new THREE.RingGeometry(inner, 1, 40).rotateX(-Math.PI / 2);
     const flag = new THREE.BufferGeometry();
     flag.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1.9, 0.62, 0, 0, 1.24, 0], 3));

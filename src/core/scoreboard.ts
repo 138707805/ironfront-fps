@@ -24,7 +24,8 @@ export interface Scoreboard {
 export function makeScoreboard(sim: Sim, r: BattleRecord): Scoreboard {
   const rows = (t: Team): Row[] =>
     sim.soldiers
-      .filter((s) => s.team === t)
+      // 이름 없는 수비병은 명단에 올리지 않는다
+      .filter((s) => s.team === t && !s.garrison)
       .map((s) => ({ name: s.name, kills: s.kills, deaths: s.deaths, alive: s.alive, me: s === sim.player }))
       .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
   const { player: p, tickets } = sim;
