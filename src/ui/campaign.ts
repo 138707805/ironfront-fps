@@ -1,23 +1,31 @@
-import { actOf, ACTS, isFresh, JOURNAL, lockHint, objectives, progressLabel, SCENES, type Objective, type Progress } from '../core/campaign';
+import { actOf, ACTS, JOURNAL, lockHint, objectives, SCENES, type Objective, type Progress } from '../core/campaign';
 import type { Dialogue } from '../core/dialogue';
 import type { Report } from '../core/ending';
 import type { Layout } from '../core/layout';
 import { JAMMERS } from '../core/jammer';
 import type { Team } from '../core/math';
 import type { Sim } from '../core/sim';
-import { CAMPAIGN, DIARIES, LOGS, NOVA, SQUADS, teamOf, type ActNo, type Line } from '../story';
-import { briefMap } from './briefmap';
+import { stageName } from '../core/campaign6';
+import { CAMPAIGN, CAMPAIGN6, DIARIES, LOGS, NOVA, SQUADS, teamOf, type ActNo, type Line, type StageNo } from '../story';
+import { briefMap, frontMap } from './briefmap';
 import { Overlays } from './overlays';
 import { showTab, wireTabs } from './tabs';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const badge = (by: string): string => `<b class="badge" data-team="${teamOf(by)}">${by}</b>`;
-const said = (lines: readonly Line[]): string => lines.map(([by, text]) => `<li>${badge(by)}${text}</li>`).join('');
+export const said = (lines: readonly Line[]): string => lines.map(([by, text]) => `<li>${badge(by)}${text}</li>`).join('');
 const text = (el: Element, s: string): void => {
   if (el.textContent !== s) el.textContent = s;
 };
 const clock = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h2v11H5V10Zm2.500 0h5V7a2.500 2.500 0 0 0-5 0Z"/></svg>';
+export const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h2v11H5V10Zm2.500 0h5V7a2.500 2.500 0 0 0-5 0Z"/></svg>';
+/** 새로 열린 일지의 이름들. 없으면 빈 글이다. */
+export const openedList = (opened: readonly string[], id = 'debrief-journal'): string => {
+  const names = LOGS.filter((l) => opened.includes(l.id)).map((l) => l.title);
+  const diaries = DIARIES.filter((d) => opened.includes(d.id)).length;
+  if (diaries) names.push(`분대 기록 ${diaries}편`);
+  return names.length ? `<section data-testid="${id}"><h3>새로 열린 일지</h3><ul class="opened">${names.map((n) => `<li>${n}</li>`).join('')}</ul></section>` : '';
+};
 /** "처음부터"를 한 번 누른 뒤 다시 눌러 확정할 수 있는 시간(ms) */
 const CONFIRM_MS = 4000;
 
@@ -27,9 +35,12 @@ export type JournalTab = (typeof JOURNAL_TABS)[number]['id'];
 export interface CampaignHooks {
   /** 단추를 누른 소리와 오디오 깨우기 */
   tap(): void;
-  brief(): void;
+  /** 막을 고르는 시트를 연다 */
+  select(): void;
   /** opening: 상륙 연출을 보고 시작할지 */
   start(act: ActNo, opening: boolean): void;
+  /** 통합 캠페인의 막으로 출격한다 */
+  launch(stage: StageNo, opening: boolean): void;
   /** 디브리프를 덮었다. next가 아니면 타이틀로 나간다. */
   leave(next: boolean): void;
   reset(): void;
@@ -40,11 +51,13 @@ export interface CampaignHooks {
 export class CampaignUi {
   /** 브리핑 카드에 펼친 막 */
   act: ActNo = 1;
+  /** 통합 캠페인의 막을 펼쳤다면 그 번호 */
+  private stage: StageNo | null = null;
   tab: JournalTab = 'log';
   private readonly brief = $<HTMLDialogElement>('campaign-brief');
   private readonly debrief = $<HTMLDialogElement>('debrief');
   private readonly journal = $<HTMLDialogElement>('journal');
-  private readonly overlays = new Overlays([this.brief, this.debrief, this.journal, $<HTMLDialogElement>('mv-debrief'), $<HTMLDialogElement>('mv-failed')]);
+  private readonly overlays = new Overlays(['campaign-select', 'campaign-brief', 'debrief', 'mv-debrief', 'mv-failed', 'campaign6-debrief', 'campaign6-failed', 'campaign6-ending', 'journal'].map((id) => $<HTMLDialogElement>(id)));
   private readonly talk = $('dialogue');
   private line: Line | null = null;
   private goals = '';
@@ -55,10 +68,11 @@ export class CampaignUi {
       hooks.tap();
       f();
     });
-    on($('campaign-open'), () => hooks.brief());
+    const go = (opening: boolean): void => (this.stage === null ? hooks.start(this.act, opening) : hooks.launch(this.stage, opening));
+    on($('campaign-open'), () => hooks.select());
     on($('campaign-reset'), () => this.confirmReset(hooks));
-    on($('campaign-brief-start'), () => hooks.start(this.act, true));
-    on($('campaign-brief-skip'), () => hooks.start(this.act, false));
+    on($('campaign-brief-start'), () => go(true));
+    on($('campaign-brief-skip'), () => go(false));
     on($('campaign-brief-close'), () => this.brief.close());
     on($('debrief-next'), () => hooks.leave(true));
     on($('debrief-quit'), () => this.debrief.close());
@@ -78,7 +92,7 @@ export class CampaignUi {
       else if (!(e.target as Element).closest('button')) {
         e.preventDefault();
         hooks.tap();
-        hooks.start(this.act, true);
+        go(true);
       }
     });
     this.journal.querySelector('.tabs')!.innerHTML = JOURNAL_TABS.map((t) => `<button type="button" role="tab" id="journal-tab-${t.id}" data-tab="${t.id}" data-testid="journal-tab-${t.id}" aria-controls="journal-${t.id}">${t.label}</button>`).join('');
@@ -92,7 +106,7 @@ export class CampaignUi {
   }
   /** 창을 모두 덮는다 */
   close(): void {
-    for (const d of [this.brief, this.debrief, this.journal]) d.close();
+    for (const d of [$<HTMLDialogElement>('campaign-select'), this.brief, this.debrief, this.journal]) d.close();
   }
   private show(d: HTMLDialogElement): void {
     if (!d.open) d.showModal();
@@ -101,10 +115,8 @@ export class CampaignUi {
   }
 
   /* ---------- 타이틀 ---------- */
+  /** "처음부터"를 누르기 전의 모습으로. 진행 문구는 ui/campaign6이 채운다. */
   title(): void {
-    const p = this.progress();
-    $('campaign-progress').textContent = progressLabel(p);
-    $('campaign-reset').hidden = isFresh(p);
     this.disarm();
   }
   private disarm(): void {
@@ -122,23 +134,30 @@ export class CampaignUi {
   get briefOpen(): boolean {
     return this.brief.open;
   }
-  openBrief(act: ActNo, layout: Layout): void {
+  /** stage: 통합 캠페인의 막으로 펼칠 때의 번호. 새로 생긴 막은 글이 따로 있다. */
+  openBrief(act: ActNo, layout: Layout, stage: StageNo | null = null): void {
     this.act = act;
-    const a = actOf(act);
+    this.stage = stage;
+    const own = stage === 0 || stage === 2 || stage === 3 ? CAMPAIGN6.briefs[stage] : null;
+    const a = own ?? actOf(act);
+    const goals = own ? own.goals.map((g) => ({ label: g.replace('*', ''), optional: g.endsWith('*') })) : objectives(act, null);
     const el = this.brief;
-    el.querySelector('.kicker')!.textContent = `${CAMPAIGN.name} · ${CAMPAIGN.code}`;
-    $('campaign-brief-title').textContent = `제${act}막 ${a.title}`;
+    const { name, code } = stage === null ? CAMPAIGN : CAMPAIGN6;
+    el.querySelector('.kicker')!.textContent = `${name} · ${code}`;
+    $('campaign-brief-title').textContent = stage === null ? `제${act}막 ${a.title}` : stageName(stage);
     el.querySelector('.facts')!.innerHTML = [['코드네임', a.code], ['시각', a.time], ['장소', a.place]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
     el.querySelector('.pages')!.innerHTML = `
-      <div class="plan"><div class="brief-map" data-testid="brief-map">${briefMap(layout, act)}</div>
+      <div class="plan"><div class="brief-map" data-testid="brief-map">${stage === 3 ? frontMap() : briefMap(layout, act, stage)}</div>
         <dl class="forces"><div><dt>아군</dt><dd>${a.forces.ally}</dd></div><div data-team="enemy"><dt>적</dt><dd>${a.forces.enemy}</dd></div></dl></div>
       <div class="orders">
         <p>${a.story}</p><p class="stakes" data-testid="campaign-brief-stakes">${a.stakes}</p><p class="now">${a.now}</p>
         <h3>목표</h3>
-        <ul class="checks" data-testid="campaign-brief-objectives">${objectives(act, null).map((o) => `<li><i></i>${o.label}${o.optional ? '<small>선택</small>' : ''}</li>`).join('')}</ul>
+        <ul class="checks" data-testid="campaign-brief-objectives">${goals.map((o) => `<li><i></i>${o.label}${o.optional ? '<small>선택</small>' : ''}</li>`).join('')}</ul>
         <p class="order" data-testid="campaign-brief-order">${badge(NOVA.callsign)}${a.order}</p>
         <ul class="says">${said(a.squad)}</ul>
       </div>`;
+    // 건너뛸 연출이 없는 막에서는 단추를 감춘다
+    $('campaign-brief-skip').hidden = stage !== null && ![1, 2, 3].includes(stage);
     this.show(el);
   }
   closeBrief(): void {
@@ -202,13 +221,10 @@ export class CampaignUi {
   openDebrief(act: ActNo, r: Report, sec: number, opened: readonly string[]): void {
     const a = actOf(act);
     $('debrief-title').textContent = `제${act}막 ${a.title}`;
-    const names = LOGS.filter((l) => opened.includes(l.id)).map((l) => l.title);
-    const diaries = DIARIES.filter((d) => opened.includes(d.id)).length;
-    if (diaries) names.push(`분대 기록 ${diaries}편`);
     this.debrief.querySelector('.pages')!.innerHTML = `
       <ul class="says" data-testid="debrief-lines">${said(a.debrief.lines)}</ul>
       <section class="record" data-testid="debrief-record"><h4>전투 기록</h4><dl class="stats">${[['작전 시간', clock(sec)], ...r.stats].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></section>
-      ${names.length ? `<section data-testid="debrief-journal"><h3>새로 열린 일지</h3><ul class="opened">${names.map((n) => `<li>${n}</li>`).join('')}</ul></section>` : ''}
+      ${openedList(opened)}
       <p class="next" data-testid="debrief-teaser"><small>${act === 3 ? '최종 보고' : '다음 막'}</small>${a.debrief.next}</p>`;
     $('debrief-next').textContent = act === 3 ? '작전 완료' : '다음 막으로';
     this.show(this.debrief);

@@ -1,8 +1,8 @@
 # IRONFRONT
 
-브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.7.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
+브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.8.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
 
-- **작전 캠페인 「최후의 불빛 (OPERATION LAST LIGHT)」**: 해안, 시가지, 절벽을 잇는 3막짜리 이야기입니다. 진행이 저장됩니다.
+- **작전 캠페인 「최후의 불빛 (OPERATION LAST LIGHT)」**: 함포, 상륙, 대공포, 전차, 시가지, 절벽을 하루로 잇는 6단계 캠페인입니다. 막을 끝낼 때마다 저장됩니다.
 - **다중 시점 상륙전 「쇠물결 (OPERATION IRON TIDE)」**: 같은 새벽을 구축함의 함포, 해변의 보병, 해안 대공포 세 자리에서 이어서 치릅니다.
 - **솔바크 시가전** (기본): A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
 - **해안 상륙작전 「OPERATION DAWN」**: 상륙정에서 내려 해변, 방벽, 절벽을 차례로 점령하면 이깁니다.
@@ -48,6 +48,35 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 
 조작·판정·밸런스·맵 충돌은 그대로입니다.
 
+## 8주차에 추가된 것: 통합 캠페인
+
+타이틀의 「작전 캠페인」을 누르면 캠페인 시트가 열립니다. 이어 하기, 열린 막 고르기, 작전 일지, 처음부터가 모두 여기에 있습니다. 앞 막의 결과는 다음 막에 이어지고, 막을 깨는 순간 체크포인트가 저장됩니다.
+
+| 막 | 자리 | 이겨야 하는 것 | 다음 막으로 |
+| --- | --- | --- | --- |
+| 서막 · 함포 지원 | 구축함 함포 | 토치카 3기 파괴 | 전환 컷신. 잔해와 구덩이가 해변에 남는다 |
+| 제1막 · 새벽 상륙 | 보병 | 교두보 A, 돌파구 B 점령 | 공습 경보와 「대공포 탑승」 |
+| 제2막 · 대공포 방어 | 2연장 대공포 | 적 공격기 15기 격추 | 완료 카드 → 19초 전차 컷신 |
+| **제3막 · 전차 돌파 (신규)** | 아군 전차 | 바리케이드 4곳, 적 차량·진지 9곳, 전선 관문 | 완료 카드 → 시가지 |
+| 제4막 · 꺼진 시계탑 | 보병 | 시계탑 B 점령, 중계기 3기 파괴 | 완료 카드 → 절벽 |
+| 제5막 · 마지막 신호 | 보병 | 관측소 C 점령, 지원 요청 6초 송신 | 통합 엔딩 |
+
+- **체크포인트**: 진행, 막별 기록, 최고 총점은 `ironfront.campaign6`에 저장됩니다. 망가진 값은 칸마다 기본값으로 읽습니다. 3막 캠페인(`ironfront.campaign`)과 다중 시점(`ironfront.multiview`)의 저장은 따로입니다. 제1·4·5막을 끝내면 작전 일지도 지금처럼 열립니다.
+- **실패**: 그 막만 처음부터 다시 합니다. 앞 막의 기록과 체크포인트는 그대로입니다.
+- **통합 엔딩**: 총점, 막별 기록 카드 6장, 분대의 뒷이야기, 최고 기록 갱신 여부가 나옵니다. 총점은 여섯 막의 점수에 30분 안에 마친 만큼의 시간 점수를 더합니다.
+
+### 제3막 전차 돌파
+
+출발선에서 전선 관문 한가운데까지 282m입니다. 해변, 방벽 틈, 밭과 마을, 능선의 고갯길, 골짜기를 차례로 지납니다. 아군 전차 2대와 분대원 6명이 함께 밀고 갑니다.
+
+- **주포**: 재장전 2.6초, 포탄은 초속 150m로 날며 떨어집니다. 조준선을 적 가까이에 두면 사통 장치가 거리와 앞지름을 맞춥니다. 직격은 100, 4.8m 안의 폭발은 거리에 따라 최대 46을 깎습니다. 포탄은 40발이고, 바리케이드를 부술 때마다 12발과 내구도 18을 채웁니다.
+- **적**: 경전차 4대(내구 160), 장갑차 2대(100), 대전차 진지 3곳(90)과 보병 12명입니다. 바리케이드는 내구 200으로 두 발이면 무너집니다. 적은 쏘기 1.8초 전부터 겨누며, 그동안 경고와 방향이 뜹니다. 한꺼번에 플레이어를 노리는 적은 대체로 둘까지입니다.
+- **아군**: 전차 2대는 옆에서 따라오며 스스로 쏘고, 적의 포격도 나눠 받습니다. 분대원은 전차 뒤에 붙어 적 보병과 싸웁니다.
+- **부서지는 것**: 돌담, 모래주머니, 울타리, 나무는 밀고 지나갈 수 있습니다. 집과 철골은 포탄으로만 부서지고, 드럼통은 터지며 둘레를 함께 부숩니다. 부순 전차는 불타며 연기 기둥을 남깁니다.
+- **관문**: 바리케이드와 적을 모두 부수면 열리고, 안에서 7초를 버티면 확보합니다. 실제 규칙으로 도는 봇은 65~68초에 끝냈습니다.
+
+전차, 전선 지형, 포성, 궤도 소리는 모두 코드로 만든 도형과 Web Audio 합성입니다.
+
 ## 7주차에 추가된 것: 다중 시점 상륙전
 
 타이틀의 「다중 시점 상륙전」을 누르면 카드 없이 바로 시작합니다. 한 자리에서 한 일이 다음 자리의 전장에 그대로 남습니다.
@@ -68,6 +97,8 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 
 ## 6주차에 추가된 것: 스토리 캠페인
 
+지금은 통합 캠페인의 제1막, 제4막, 제5막으로 들어가 있습니다. 규칙과 이야기는 그대로입니다.
+
 첫 차단파가 솔바크의 불을 껐습니다. 남은 불빛은 절벽 관측소의 등 하나이고, 해가 지면 둘째 차단파가 옵니다. 바깥에 지원을 부를 송신기는 그 관측소에만 있습니다.
 
 | 막 | 맵 | 이겨야 하는 것 | 대화 장면 |
@@ -82,7 +113,7 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 - **지원 요청**: 관측소를 점령하면 단추가 뜹니다. F나 단추를 누르면 6초 동안 송신하고, 그동안 남은 적이 모두 몰려옵니다.
 - **디브리프와 엔딩**: 막을 끝내면 전투 기록, 분대의 뒷이야기, 새로 열린 일지, 다음 막 예고가 나옵니다. 3막 뒤에는 총평과 다음 작전 예고가 붙은 최종 리포트가 뜹니다.
 - **작전 일지**: 작전 일지 11편, 들은 무전 다시 보기, 분대원 6명과 노바의 막별 기록 21편을 모읍니다. 잠긴 글에는 여는 방법이 적혀 있습니다. 타이틀과 일시정지에서 엽니다.
-- **저장**: 진행은 브라우저에 저장되고, 새로고침하면 하던 막부터 이어집니다. 타이틀의 「처음부터」를 두 번 누르면 지워집니다. 자유 모드의 선택과 규칙은 캠페인과 섞이지 않습니다.
+- **저장**: 진행은 브라우저에 저장되고, 새로고침하면 하던 막부터 이어집니다. 캠페인 시트의 「처음부터」를 두 번 누르면 지워집니다. 자유 모드의 선택과 규칙은 캠페인과 섞이지 않습니다.
 
 ### 상륙의 저항
 
@@ -168,7 +199,7 @@ npm run dev
 | 타이틀·배치 선택의 「장비 설정」 | 부착물과 전장 환경 고르기 | 같은 버튼 |
 | 쓰러졌을 때 1 · 2 · 3 · 4 또는 클릭 | 본부 · A · B · C 배치 선택 | 지도에서 누르기 |
 | (없음) | 조준 보조 켜기/끄기 | 조준 보조 버튼 |
-| F | 지원 요청 (캠페인 3막에서 관측소를 점령한 뒤) | 지원 요청 단추 |
+| F | 지원 요청 (제5막에서 관측소를 점령한 뒤) | 지원 요청 단추 |
 | M | 음소거 | 스피커 버튼 |
 | Esc | 일시정지, 작전 기록·일지 닫기 | 일시정지 버튼, 닫기 버튼. 캠페인 카드와 일지는 뒤로가기로도 닫힘 |
 | 작전 브리핑 카드에서 Enter · Esc | 출격 · 닫기 | 출격 · 건너뛰기(상륙 연출 없이 시작) · 닫기 버튼 |
@@ -189,6 +220,19 @@ npm run dev
 | 3. 대공포 | 좌클릭, Space 누르고 있기 | 연사 | 빨간 버튼 누르고 있기 |
 | 컷신 | Space · Enter · Esc | 건너뛰기 (0.6초 뒤부터) | 건너뛰기 버튼 |
 | 완료 · 실패 카드 | Esc | 타이틀로 | 뒤로가기, 「타이틀로」 버튼 |
+
+제3막 전차 돌파에서만 쓰는 조작입니다.
+
+| PC | 동작 | 모바일 |
+| --- | --- | --- |
+| W · S | 전진 · 후진 | 왼쪽 스틱 위아래 |
+| A · D | 차체를 왼쪽 · 오른쪽으로 돌리기 | 왼쪽 스틱 좌우 |
+| 마우스 | 포탑과 포신 조준 (잠기지 않아도 됨) | 오른쪽 화면 드래그 |
+| 좌클릭, Space | 주포 발사 | 빨간 버튼 |
+| 우클릭 누르고 있기 | 3배 망원 조준 + 기관총 연사 | 1x/3x 버튼으로 망원 켜기/끄기 |
+| E 누르고 있기 | 망원 없이 기관총만 연사 | 기관총 버튼 누르고 있기 |
+| 컷신에서 Space · Enter · Esc | 건너뛰기 (0.6초 뒤부터) | 건너뛰기 버튼 |
+| Esc | 일시정지, 카드에서는 타이틀로 | 일시정지 버튼, 뒤로가기 |
 
 분대 명령 패널이 열려 있는 동안에도 계속 움직일 수 있고, 숫자키는 무기 전환 대신 명령을 고릅니다. 명령을 내리면 패널은 저절로 닫힙니다. 버튼을 마우스로 누를 수 있게 그동안 시점은 멈춥니다. 점수판은 일시정지 화면의 「점수판」으로도 열 수 있습니다.
 
@@ -260,14 +304,17 @@ src/core/   순수 게임 규칙 (DOM·three.js 없음, 테스트 대상)
             campaign 막·목표·진행 저장·장면 조건 · dialogue 대화 재생
             jammer 차단 중계기 · uplink 지원 요청 · assault 상륙 저항과 보호
             multiview 세 시점의 순서·컷신·점수 저장 · naval 함포 · aa 대공포와 적 공격기
-src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식, 중계기, 구축함·잔해·구덩이(naval), 대공포·공격기(aa)
+            campaign6 여섯 막의 순서·체크포인트·기록·총점 · tank 전차전 규칙과 탄도 · front 전차 전선 맵
+src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식, 중계기, 구축함·잔해·구덩이(naval), 대공포·공격기(aa), 전차와 추격 카메라(tank), 전차 전선(front)
 src/ui/     HUD, 분대 명령·점수판·장비 설정, 브리핑·무전·작전 기록·엔딩 화면
             campaign 캠페인 화면 · briefmap 전술 지도 SVG · overlays 뒤로가기로 창 닫기 · tabs 탭
             multiview 다중 시점의 조준경·대공포 HUD와 완료 카드
+            campaign6 캠페인 시트·컷신·막 카드·통합 엔딩 · tank 전차 HUD
 src/story.ts  세계관·캠페인·일지 글과 브리핑 카메라 (순수 데이터)
 src/input.ts  키보드·마우스·터치    src/audio.ts  사운드 합성
 src/game.ts   루프, 카메라, 화면 상태    src/multiview.ts  다중 시점 상륙전의 진행
-tests/      Vitest 365개 (5주차까지 260 + 6주차 105)
+src/campaign6.ts  통합 캠페인의 진행과 저장    src/tankfront.ts  전차 막의 진행(규칙과 화면·소리 잇기)
+tests/      Vitest 569개 (7주차까지 457 + 8주차 112: tank 60 · campaign6 52)
 ```
 
 `core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 시가전이 `layout.ts`, 해안이 `landmap.ts`이고, 각 파일 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
@@ -286,6 +333,18 @@ tests/      Vitest 365개 (5주차까지 260 + 6주차 105)
 | 디브리프 | `debrief`, `debrief-title`, `debrief-stamp`, `debrief-scroll`, `debrief-lines`, `debrief-record`, `debrief-journal`, `debrief-teaser`, `debrief-next`, `debrief-quit` |
 | 최종 리포트 | `end-review`, `end-next` |
 | 작전 일지 | `journal`, `journal-count`, `journal-tab-log/radio/squad`, `journal-log/radio/squad`, `journal-scroll`, `journal-close` |
+
+8주차 통합 캠페인에서 늘어난 것은 다음과 같습니다. `title-campaign`은 이제 캠페인 시트를 엽니다.
+
+| 화면 | `data-testid` |
+| --- | --- |
+| 캠페인 시트 | `campaign-select`, `campaign-stage-0`~`campaign-stage-5`, `campaign-continue`, `campaign-journal`, `campaign-reset`, `campaign-best`, `campaign-select-scroll`, `campaign-select-close` |
+| 전차 컷신 | `campaign6-cut`, `campaign6-cut-line`, `campaign6-cut-skip` |
+| 전차 HUD | `tank-hud`, `tank-objective`, `tank-targets`, `tank-armor`, `tank-ammo`, `tank-reload`, `tank-zoom`, `tank-reticle`, `tank-range`, `tank-hit`, `tank-msg`, `tank-warn` |
+| 전차 터치 | `tank-stick`, `touch-tank-fire`, `touch-tank-zoom`, `touch-tank-mg` |
+| 막 완료 카드 | `campaign6-debrief`, `campaign6-debrief-title`, `campaign6-debrief-lines`, `campaign6-debrief-record`, `campaign6-debrief-teaser`, `campaign6-continue`, `campaign6-quit` |
+| 실패 카드 | `campaign6-failed`, `campaign6-retry`, `campaign6-failed-quit` |
+| 통합 엔딩 | `campaign6-ending`, `campaign6-ending-title`, `campaign6-ending-score`, `campaign6-ending-best`, `campaign6-record-0`~`campaign6-record-5`, `campaign6-ending-lines`, `campaign6-ending-scroll`, `campaign6-ending-again`, `campaign6-ending-quit` |
 
 7주차 다중 시점 상륙전에서 늘어난 것은 다음과 같습니다.
 
@@ -376,6 +435,21 @@ window.__IRONFRONT__.getState();
 
 각도는 시선 기준이고 0이 정면, +90이 오른쪽입니다. `incoming`은 방금 맞은 방향을 먼저 알려 주고, 없으면 날아오는 적 수류탄을 알려 줍니다.
 
+통합 캠페인의 상태는 `getState().campaign6`입니다.
+
+```js
+// { active, phase: 'idle' | 'naval' | 'assault' | 'aa' | 'tank-intro' | 'tank' | 'city' | 'cliff' | 'card' | 'failed' | 'ending',
+//   stage: 0..5 | null, title, elapsed,
+//   next, cleared, unlocked, label,               // 저장된 진행. label은 타이틀의 이어 하기 문구
+//   records, scores, total, best: { score, sec }, final,   // records는 막별 기록 여섯 칸(없으면 null)
+//   cut: { active, elapsed, sec }, open,          // open: 열린 카드 'card' | 'failed' | 'ending' | 'select' | null
+//   tank: { active, x, z, heading, turretYaw, pitch, speed, reload, ready, zoom, hp, alive, shells,
+//           barricades: [{ id: 'R1'..'R4', hp, destroyed, x, z }],
+//           enemies: [{ id, kind: 'light' | 'car' | 'gun', hp, destroyed, awake, x, z, sx, sy }],   // sx·sy는 화면 좌표(px)
+//           gate: { progress, secured, open, x, z }, mg, shots, hits, kills, sec,
+//           assists, score, aim: { x, z, dist, lock }, mates: [{ id, hp, alive, x, z }], squad, goal: { kind, id } } }
+```
+
 `window.__IRONFRONT__.debug`는 느린 헤드리스 브라우저에서도 장면을 그대로 재현하기 위한 조작입니다. 브리핑, 작전 기록, 캠페인의 카드·일지·초기화, `setAttachment`, `setEnvironment`, `setMode`, `startMatch`를 뺀 나머지는 매치 중에만 동작하고, 결과는 다음 프레임에 화면과 `getState()`에 나타납니다.
 
 | 함수 | 하는 일 |
@@ -444,6 +518,26 @@ window.__IRONFRONT__.getState();
 | `skipMultiviewCut()` | 전환 컷신을 건너뛴다 |
 | `multiviewAgain()` | 완료 카드에서는 처음부터, 실패 카드에서는 그 시점부터 다시 한다 |
 
+통합 캠페인 함수입니다. `tank`로 시작하거나 끝나는 함수와 `destroyBarricade`는 전차 막에서만 동작하고, 아니면 `false`나 `0`을 돌려줍니다.
+
+| 함수 | 하는 일 |
+| --- | --- |
+| `startCampaign6(stage?)` | 카드를 건너뛰고 그 막(0~5)을 시작한다. 비우면 서막. 잠긴 막도 된다 |
+| `campaign6Continue()` | 완료 카드에서는 다음 막으로, 아니면 저장된 막부터 시작한다 |
+| `selectCampaign6Stage(n)` | 캠페인 시트를 열고 그 막의 브리핑 카드를 편다. 잠긴 막이면 `false` |
+| `exitCampaign6()` | 타이틀로 나간다. 저장은 남는다 |
+| `campaign6Next()` | 지금 단계를 바로 끝내고 다음 단계로 넘어간다. 되풀이하면 엔딩까지 간다 |
+| `skipCampaign6Cut()` | 전차 컷신을 건너뛴다 |
+| `tankDrive(forward, turn)` | 앞뒤와 오른쪽 돌기(각각 −1~1). `0, 0`이면 멈춘다 |
+| `tankAim(yaw?, pitch?)` | 시선과 포탑을 맞춘다(라디안, 동쪽이 −π/2). 비우면 다음 목표를 겨눈다 |
+| `tankZoom(on?)` | 3배 망원을 켜고 끈다. 비우면 뒤집는다 |
+| `tankFire(x?, z?)` | 주포 한 발. 자리를 비우면 조준점에 쏜다. 장전 중이면 `false` |
+| `tankMG(on)` | 기관총 방아쇠를 누르거나 놓는다 |
+| `damageTank(n)` | 전차 내구도를 n만큼 깎는다. 0이 되면 실패 카드가 뜬다 |
+| `destroyBarricade(n?)` / `destroyEnemyTank(n?)` | 앞에서부터 n곳(기본 1)을 부수고 부순 수를 돌려준다 |
+| `completeTank()` | 남은 것을 모두 부수고 관문을 확보한다. 4초쯤 뒤 완료 카드가 뜬다 |
+| `resetCampaign6()` | 통합 캠페인의 저장만 지운다 |
+
 ## 렌더 통계
 
 1280×720에서 같은 위치·같은 방향으로 잰 프레임당 최댓값입니다 (그림자를 다시 그리는 프레임 포함).
@@ -506,9 +600,47 @@ window.__IRONFRONT__.getState();
 
 같은 방식으로 다시 잰 시가전은 80 / 267,752, 자유 해안은 92 / 267,488입니다.
 
+8주차에는 통합 캠페인의 단계마다 최댓값을 쟀습니다. 전차 막은 봇이 출발부터 관문 확보까지 실제로 치른 한 판입니다. 전차 전선은 보병 전장을 끄고 그리며, 전차·바리케이드·소품·연기는 병합하거나 인스턴스로 그립니다. 목표는 드로우콜 110 이하, 삼각형 35만 이하입니다.
+
+| 단계 | PC (16:9) | 모바일 (390:844) |
+| --- | --- | --- |
+| 서막 함포 | 79 / 211,158 | 77 / 206,530 |
+| 전환 컷신 | 90 / 263,502 | 86 / 256,554 |
+| 제1막 상륙 | 106 / 276,786 | 99 / 269,500 |
+| 공습 경보 | 102 / 274,014 | 97 / 266,814 |
+| 제2막 대공포 | 77 / 202,334 | 73 / 197,576 |
+| 전차 컷신 | 78 / 310,578 | 78 / 290,598 |
+| 제3막 전차 | 85 / 318,204 | 86 / 299,414 |
+| 제4막 시가지 | 83 / 270,108 | 86 / 264,902 |
+| 제5막 절벽 | 90 / 265,380 | 89 / 261,606 |
+
+같은 방식으로 다시 잰 자유 시가전은 87 / 275,176, 자유 해안은 93 / 269,096입니다. 헤드리스 소프트웨어 렌더러로 잰 값이라 실제 기기의 프레임은 재지 못했습니다.
+
 ## 스크린샷
 
 장면은 위의 `debug` 함수로 재현했습니다.
+
+### 통합 캠페인
+
+엔딩의 서막~제4막 기록은 미리 넣어 둔 저장값이고, 제5막은 `debug`로 바로 끝낸 기록입니다.
+
+| PC 1280×720 | 모바일 390×844 |
+| --- | --- |
+| ![타이틀의 이어 하기 문구](docs/screenshots/pc-last-title.jpg) | ![모바일 타이틀](docs/screenshots/mobile-last-title.jpg) |
+| ![캠페인 시트: 완료·이어 하기·잠김](docs/screenshots/pc-last-select.jpg) | ![모바일 캠페인 시트](docs/screenshots/mobile-last-select.jpg) |
+| ![제3막 브리핑 카드와 전선 지도](docs/screenshots/pc-last-brief.jpg) | ![모바일 브리핑](docs/screenshots/mobile-last-brief.jpg) |
+| ![전차에 오르는 컷신](docs/screenshots/pc-last-cut.jpg) | ![모바일 컷신](docs/screenshots/mobile-last-cut.jpg) |
+| ![아군 전차 주행](docs/screenshots/pc-last-drive.jpg) | ![모바일 전차 HUD와 터치 조작](docs/screenshots/mobile-last-drive.jpg) |
+| ![주포 발사와 재장전](docs/screenshots/pc-last-fire.jpg) | ![모바일 발사](docs/screenshots/mobile-last-fire.jpg) |
+| ![바리케이드 파괴](docs/screenshots/pc-last-barricade.jpg) | ![모바일 바리케이드 파괴](docs/screenshots/mobile-last-barricade.jpg) |
+| ![3배 망원 조준](docs/screenshots/pc-last-zoom.jpg) | ![모바일 망원](docs/screenshots/mobile-last-zoom.jpg) |
+| ![적 경전차 격파](docs/screenshots/pc-last-kill.jpg) | ![모바일 격파](docs/screenshots/mobile-last-kill.jpg) |
+| ![고갯길에서 본 골짜기와 관문](docs/screenshots/pc-last-ridge.jpg) | ![모바일 고갯길](docs/screenshots/mobile-last-ridge.jpg) |
+| ![전선 관문 확보 중](docs/screenshots/pc-last-gate.jpg) | ![모바일 관문](docs/screenshots/mobile-last-gate.jpg) |
+| ![막 완료 카드](docs/screenshots/pc-last-card.jpg) | ![모바일 완료 카드](docs/screenshots/mobile-last-card.jpg) |
+| ![통합 엔딩: 총점과 기록 카드 6장](docs/screenshots/pc-last-ending.jpg) | ![모바일 엔딩](docs/screenshots/mobile-last-ending.jpg) |
+| ![엔딩의 뒷이야기](docs/screenshots/pc-last-ending-lines.jpg) | ![모바일 엔딩의 뒷이야기](docs/screenshots/mobile-last-ending-lines.jpg) |
+| ![모두 끝낸 뒤의 타이틀](docs/screenshots/pc-last-title-done.jpg) | ![모바일 완료 뒤 타이틀](docs/screenshots/mobile-last-title-done.jpg) |
 
 ### 다중 시점 상륙전
 
@@ -578,6 +710,9 @@ window.__IRONFRONT__.getState();
 ## 알려진 한계
 
 - 멀티플레이, 계정, 결제, 설정 화면(감도·화질)은 없습니다.
+- 통합 캠페인은 막의 처음부터 저장됩니다. 전차 막도 도중의 바리케이드나 위치는 저장되지 않습니다.
+- 전차의 적과 아군은 정해진 길을 따라 움직입니다. 플레이어를 우회하거나 쫓아오지 않습니다.
+- 멀리 떨어지는 아군 포격은 화면과 소리뿐이고 적을 부수지 않습니다.
 - 다중 시점 상륙전은 시점 도중에 저장되지 않습니다. 새로고침하면 시점 1부터 다시 시작합니다.
 - 대공포에 앉은 동안 해변의 보병은 멈춰 있고 그려지지 않습니다.
 - 함포가 남긴 구덩이는 보이기만 합니다. 봇과 플레이어의 발이 빠지거나 몸을 숨겨 주지 않습니다.

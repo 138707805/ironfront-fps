@@ -202,6 +202,7 @@ export class CoastView {
   private readonly splash = splashMesh();
   private readonly life = new Float32Array(SPLASHES).fill(9);
   private head = 0;
+  private readonly wire: THREE.InstancedMesh;
 
   constructor(coast: Coast, time: { value: number }) {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -221,7 +222,7 @@ export class CoastView {
       const n = Math.round(w.z1 - w.z0);
       return Array.from({ length: n }, (_, i) => ({ x: (w.x0 + w.x1) / 2, z: w.z0 + ((i + 0.5) * (w.z1 - w.z0)) / n }));
     });
-    const wire = add(wireGeo(), bits.length);
+    const wire = (this.wire = add(wireGeo(), bits.length));
     wire.castShadow = false;
     bits.forEach((p, i) => wire.setMatrixAt(i, at(p.x + Math.sin(i * 7) * 0.08, 0, p.z, 0, i % 2 ? Math.PI : 0)));
 
@@ -229,6 +230,11 @@ export class CoastView {
     sea.frustumCulled = false;
     sea.renderOrder = -1;
     this.group.add(sea, this.splash);
+  }
+
+  /** 다른 전장을 펼친 동안에는 바다와 상륙정만 남긴다 */
+  bare(on: boolean): void {
+    this.wire.visible = this.guns.visible = !on;
   }
 
   /** 포탄이 떨어진 자리에 기둥을 세운다 */

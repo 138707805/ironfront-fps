@@ -186,21 +186,6 @@ svg {
 .camp .play small {
   color: var(--amber);
 }
-#campaign-reset {
-  position: absolute;
-  right: 44px;
-  bottom: 4px;
-  min-height: 32px;
-  padding: 4px 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--dim);
-  background: none;
-  text-decoration: underline;
-}
-#campaign-reset:hover {
-  color: var(--cream);
-}
 .title-more {
   display: flex;
   gap: 10px;
@@ -2133,7 +2118,7 @@ body:not(.touch) .js-assist {
   border: 3px solid currentColor;
   rotate: -7deg;
 }
-:is(#debrief, #mv-debrief)[open] .stamp {
+:is(#debrief, #mv-debrief, #campaign6-debrief)[open] .stamp {
   animation: stamp 0.32s 0.18s cubic-bezier(0.3, 0, 0.2, 1) both;
 }
 @keyframes stamp {
@@ -2142,24 +2127,24 @@ body:not(.touch) .js-assist {
     scale: 2.1;
   }
 }
-:is(#debrief, #mv-debrief) {
+:is(#debrief, #mv-debrief, #campaign6-debrief) {
   width: min(760px, calc(100vw - 24px));
   height: fit-content;
   max-height: calc(100dvh - 24px);
 }
-:is(#debrief, #mv-debrief) .record {
+:is(#debrief, #mv-debrief, #campaign6-debrief) .record {
   width: 100%;
   margin: 16px 0;
   clip-path: none;
   background: rgba(246, 236, 216, 0.07);
 }
-:is(#debrief, #mv-debrief) .stats {
+:is(#debrief, #mv-debrief, #campaign6-debrief) .stats {
   grid-template-columns: repeat(5, 1fr);
 }
-:is(#debrief, #mv-debrief) .stats dd {
+:is(#debrief, #mv-debrief, #campaign6-debrief) .stats dd {
   font-size: 23px;
 }
-:is(#debrief, #mv-debrief) h3 {
+:is(#debrief, #mv-debrief, #campaign6-debrief) h3 {
   margin-bottom: 6px;
   font-size: 16px;
 }
@@ -2280,16 +2265,16 @@ body:has(#debrief[open]) #end {
   .sheet .pages {
     padding-inline: 16px;
   }
-  :is(#debrief, #mv-debrief) .stats {
+  :is(#debrief, #mv-debrief, #campaign6-debrief) .stats {
     grid-template-columns: repeat(2, 1fr);
     gap: 5px 12px;
   }
-  :is(#debrief, #mv-debrief) .stats div {
+  :is(#debrief, #mv-debrief, #campaign6-debrief) .stats div {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
   }
-  :is(#debrief, #mv-debrief) .stats dd {
+  :is(#debrief, #mv-debrief, #campaign6-debrief) .stats dd {
     font-size: 18px;
   }
 }
@@ -2528,7 +2513,7 @@ body:has(#debrief[open]) #end {
 #look {
   inset: 0;
 }
-#stick {
+:is(#stick, #tank-stick) {
   left: calc(18px + var(--sl));
   bottom: calc(76px + var(--sb));
   width: 132px;
@@ -2537,7 +2522,7 @@ body:has(#debrief[open]) #end {
   background: rgba(14, 16, 24, 0.34);
   border: 2px solid rgba(246, 236, 216, 0.42);
 }
-#stick i {
+:is(#stick, #tank-stick) i {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -2547,7 +2532,7 @@ body:has(#debrief[open]) #end {
   border-radius: 50%;
   background: rgba(246, 236, 216, 0.72);
 }
-#stick.run {
+:is(#stick, #tank-stick).run {
   border-color: var(--amber);
 }
 #touch button {
@@ -2813,11 +2798,12 @@ body:not(.touch) #btn-pause {
 }
 
 /* ---------- 상륙 오프닝 ---------- */
-:is(#landing, #mv-cut) {
+:is(#landing, #mv-cut, #c6-cut) {
   display: none;
 }
 .landing[data-phase="playing"] #landing,
-:is([data-view="transition"], [data-view="aa-intro"])[data-phase="playing"] #mv-cut {
+:is([data-view="transition"], [data-view="aa-intro"])[data-phase="playing"] #mv-cut,
+[data-view="tank-intro"][data-phase="playing"] #c6-cut {
   position: fixed;
   inset: 0;
   z-index: 3;
@@ -2826,10 +2812,10 @@ body:not(.touch) #btn-pause {
   /* 위아래 검은 띠 */
   background: linear-gradient(#05060a 0 9%, transparent 9% 91%, #05060a 91%);
 }
-:is(.landing, [data-view="transition"], [data-view="aa-intro"]) :is(#hud, #touch) {
+:is(.landing, [data-view="transition"], [data-view="aa-intro"], [data-view="tank-intro"]) :is(#hud, #touch) {
   visibility: hidden;
 }
-:is(#landing, #mv-cut) .dawn {
+:is(#landing, #mv-cut, #c6-cut) .dawn {
   position: absolute;
   left: calc(5vw + var(--sl));
   bottom: calc(9% + 22px);
@@ -2837,29 +2823,29 @@ body:not(.touch) #btn-pause {
   text-shadow: 0 2px 12px rgba(5, 6, 10, 0.85);
   animation: rise 0.7s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-:is(#landing, #mv-cut) .dawn small {
+:is(#landing, #mv-cut, #c6-cut) .dawn small {
   font-size: 17px;
   font-weight: 700;
 }
-:is(#landing, #mv-cut) .dawn p:first-child {
+:is(#landing, #mv-cut, #c6-cut) .dawn p:first-child {
   display: grid;
 }
-:is(#landing, #mv-cut) .dawn .line {
+:is(#landing, #mv-cut, #c6-cut) .dawn .line {
   min-height: 1.7em;
   margin-top: 8px;
   font-size: 18px;
   font-weight: 700;
 }
-:is(#landing, #mv-cut) .dawn p:first-child b {
+:is(#landing, #mv-cut, #c6-cut) .dawn p:first-child b {
   font: 900 clamp(27px, 5vw, 58px) / 1.1 "Arial Black", var(--num);
 }
-:is(#landing-skip, #mv-skip) {
+:is(#landing-skip, #mv-skip, #c6-skip) {
   position: absolute;
   right: calc(5vw + var(--sr));
   bottom: calc(9% + 22px);
   background: rgba(14, 16, 24, 0.72);
 }
-.touch :is(#landing, #mv-cut) kbd {
+.touch :is(#landing, #mv-cut, #c6-cut) kbd {
   display: none;
 }
 
@@ -2996,7 +2982,7 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
   visibility: hidden;
   transition: opacity 0.2s, visibility 0.2s;
 }
-#dialogue.show {
+body:not([data-view="tank-intro"]) #dialogue.show {
   opacity: 1;
   visibility: visible;
 }
@@ -3228,7 +3214,7 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
     padding: 8px 26px;
     font-size: 19px;
   }
-  :is(#landing, #mv-cut) .dawn {
+  :is(#landing, #mv-cut, #c6-cut) .dawn {
     bottom: calc(9% + 88px);
   }
   .modes {
@@ -3432,7 +3418,7 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
     translate: none;
     width: min(242px, calc(100vw - 148px));
   }
-  :is(#landing, #mv-cut) .dawn {
+  :is(#landing, #mv-cut, #c6-cut) .dawn {
     right: 22px;
     left: 22px;
   }
@@ -3448,7 +3434,7 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
   }
 }
 @media (max-width: 380px) {
-  #stick {
+  :is(#stick, #tank-stick) {
     left: calc(10px + var(--sl));
     width: 108px;
     height: 108px;
@@ -3608,7 +3594,7 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
     width: 104px;
     height: 104px;
   }
-  #stick {
+  :is(#stick, #tank-stick) {
     bottom: calc(62px + var(--sb));
     width: 120px;
     height: 120px;
@@ -3845,6 +3831,12 @@ body:not(.campaign) :is(#lamp, #jam, #objectives, #dialogue),
 :is([data-view="naval"], [data-view="aa"]) .sys :is(.js-score, .js-assist),
 :is([data-view="naval"], [data-view="aa"]) #touch > :not(#look, #t-fire, #t-zoom),
 body:not([data-view="naval"]) #t-zoom,
+body:not([data-view="tank"]) :is(#tank-hud, #tank-stick, #t-tank-fire, #t-tank-zoom, #t-tank-mg, .tank),
+[data-view="tank"] #hud > :not(#tank-hud, .sys, #banner, #dialogue),
+[data-view="tank"] .sys :is(.js-score, .js-assist),
+[data-view="tank"] #touch > :not(#look, #tank-stick, #t-tank-fire, #t-tank-zoom, #t-tank-mg),
+[data-view="tank"] #pause :is(.keys, .touch-help):not(.tank),
+[data-view="tank"] #pause :is(.js-score, .js-assist),
 body[data-view] #end {
   display: none !important;
 }
@@ -3931,7 +3923,7 @@ body[data-view] #end {
   margin-left: -13px;
   translate: -100% 0;
 }
-:is(#naval-hud, #aa-hud) .card {
+:is(#naval-hud, #aa-hud, #tank-hud) .card {
   position: absolute;
   width: 178px;
   padding: 10px 14px 12px;
@@ -3940,10 +3932,10 @@ body[data-view] #end {
 #naval-hud .card {
   bottom: calc(26px + var(--sb));
 }
-:is(#naval-hud, #aa-hud) .left {
+:is(#naval-hud, #aa-hud, #tank-hud) .left {
   left: calc(16px + var(--sl));
 }
-#naval-hud .right {
+:is(#naval-hud, #tank-hud) .right {
   right: calc(16px + var(--sr));
 }
 #naval-hud .card b {
@@ -4088,7 +4080,7 @@ body[data-view] #end {
   color: #1b1206;
   background: var(--amber);
 }
-:is(#naval-hud, #aa-hud) .msg {
+:is(#naval-hud, #aa-hud, #tank-hud) .msg {
   position: absolute;
   left: 50%;
   translate: -50% 0;
@@ -4102,13 +4094,13 @@ body[data-view] #end {
   opacity: 0;
   transition: opacity 0.25s;
 }
-:is(#naval-hud, #aa-hud) .msg.show:not(:empty) {
+:is(#naval-hud, #aa-hud, #tank-hud) .msg.show:not(:empty) {
   opacity: 1;
 }
 #naval-hud .msg {
   top: calc(50% + min(46vw, 44vh) * 0.52);
 }
-:is([data-view="naval"], [data-view="aa"]) #dialogue {
+:is([data-view="naval"], [data-view="aa"], [data-view="tank"]) #dialogue {
   bottom: calc(22px + var(--sb));
   max-width: min(540px, calc(100vw - 430px));
 }
@@ -4261,7 +4253,7 @@ body[data-view] #end {
 #mv-debrief .stats dd {
   font-size: 19px;
 }
-#mv-failed {
+:is(#mv-failed, #campaign6-failed) {
   width: min(520px, calc(100vw - 24px));
   height: fit-content;
 }
@@ -4301,10 +4293,10 @@ body[data-view] #end {
     width: calc(50vw - 15px);
     padding: 7px 11px 9px;
   }
-  :is(#naval-hud, #aa-hud) .left {
+  :is(#naval-hud, #aa-hud, #tank-hud) .left {
     left: calc(10px + var(--sl));
   }
-  #naval-hud .right {
+  :is(#naval-hud, #tank-hud) .right {
     right: calc(10px + var(--sr));
   }
   #naval-hud .card b {
@@ -4317,7 +4309,7 @@ body[data-view] #end {
   #naval-hud .msg {
     top: calc(50% + 46vw + 8px);
   }
-  :is([data-view="naval"], [data-view="aa"]) #dialogue {
+  :is([data-view="naval"], [data-view="aa"], [data-view="tank"]) #dialogue {
     max-width: none;
   }
   .touch[data-view="naval"] #dialogue {
@@ -4401,7 +4393,7 @@ body[data-view] #end {
     width: auto;
     font-size: 13px;
   }
-  .touch:is([data-view="naval"], [data-view="aa"]) #dialogue {
+  :is(.touch:is([data-view="naval"], [data-view="aa"]), .touch[data-view="tank"]) #dialogue {
     bottom: calc(10px + var(--sb));
     max-width: calc(100vw - 420px);
     min-width: 0;
@@ -4414,6 +4406,646 @@ body[data-view] #end {
   }
   #aa-hud .msg {
     top: calc(50% + 110px);
+  }
+}
+/* ---------- 통합 캠페인: 최후의 불빛 ---------- */
+#campaign-select {
+  width: min(980px, calc(100vw - 24px));
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+}
+#campaign-reset {
+  margin-right: auto;
+}
+.lead {
+  margin-bottom: 14px;
+}
+.lead b {
+  color: var(--amber);
+}
+.stages {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.stages li {
+  display: grid;
+}
+.stages button {
+  display: grid;
+  grid-template-rows: auto auto auto 1fr;
+  gap: 2px;
+  min-height: 150px;
+  padding: 11px 15px 13px;
+  text-align: left;
+  color: var(--cream);
+  background: rgba(246, 236, 216, 0.07);
+  border-top: 3px solid rgba(246, 236, 216, 0.22);
+}
+.stages button:not(:disabled):hover {
+  background: rgba(246, 236, 216, 0.14);
+}
+.stages button:focus-visible {
+  outline-offset: -3px;
+}
+.stages .no {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--dim);
+}
+.stages em {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-style: normal;
+}
+.stages em svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.stages b {
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.3;
+}
+.stages small {
+  color: var(--dim);
+}
+.stages .about {
+  margin-top: 6px;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.stages [data-status="cleared"] {
+  border-color: #6fbf6a;
+}
+.stages [data-status="cleared"] em {
+  color: #8fe08a;
+}
+.stages [data-status="next"] {
+  background: rgba(31, 116, 196, 0.26);
+  border-color: var(--amber);
+}
+.stages [data-status="next"] em {
+  color: var(--amber);
+}
+.stages [data-status="locked"] {
+  cursor: default;
+}
+.stages [data-status="locked"] :is(b, small, .about) {
+  color: rgba(246, 236, 216, 0.62);
+}
+#campaign6-ending {
+  width: min(1040px, calc(100vw - 24px));
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+}
+#campaign6-ending h3 {
+  margin: 14px 0 6px;
+  font-size: 16px;
+}
+#campaign6-ending .stamp {
+  animation: stamp 0.32s 0.18s cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+.records {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.records li {
+  padding: 9px 13px 11px;
+  background: rgba(246, 236, 216, 0.07);
+  border-left: 3px solid #6fbf6a;
+}
+.records [data-empty] {
+  border-color: rgba(246, 236, 216, 0.22);
+}
+.records h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 16.5px;
+}
+.records h4 span {
+  font-size: 13px;
+  color: var(--dim);
+}
+.records h4 em {
+  margin-left: auto;
+  font: 800 15px var(--num);
+  color: #8fe08a;
+}
+.records [data-empty] em {
+  color: var(--dim);
+}
+.records dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 14px;
+  font-size: 14px;
+}
+.records dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.records dt {
+  color: var(--dim);
+}
+.records dd {
+  margin: 0;
+  font-weight: 700;
+}
+#campaign6-ending .says {
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 20px;
+  font-size: 15px;
+}
+.brief-map .lane {
+  stroke: #e9ddbd;
+  stroke-width: 9;
+}
+.brief-map ellipse {
+  stroke: #6b5238;
+}
+.brief-map .block {
+  stroke: #a5301c;
+  stroke-width: 4;
+  stroke-dasharray: 3 3.4;
+}
+.brief-map .tag {
+  fill: #a5301c;
+  font-size: 11px;
+}
+.brief-map .goal.on text {
+  font-weight: 900;
+}
+.brief-map .scale {
+  stroke: #4c3d2b;
+  stroke-width: 0.8;
+}
+.brief-map .scale text {
+  font-size: 7.5px;
+  stroke: none;
+}
+
+/* ---------- 전차 HUD ---------- */
+#tank-hud .aim {
+  position: absolute;
+  top: calc(14px + var(--st));
+  left: 50%;
+  translate: -50% 0;
+  width: min(470px, calc(100vw - 420px));
+  padding: 7px 16px 10px;
+  text-align: center;
+  background: var(--panel);
+}
+#tank-hud .aim p:first-child {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+#tank-hud .aim p + p {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--dim);
+}
+/* 해변에서 관문까지 온 거리와 바리케이드의 자리 */
+.way {
+  position: relative;
+  height: 6px;
+  margin-top: 6px;
+  background: rgba(246, 236, 216, 0.18);
+}
+.way u {
+  position: absolute;
+  inset: 0;
+  background: var(--ally);
+  transform-origin: 0 50%;
+}
+.way.gate u {
+  background: var(--amber);
+}
+.way i {
+  position: absolute;
+  top: -3px;
+  width: 4px;
+  height: 12px;
+  margin-left: -2px;
+  background: var(--enemy);
+}
+.way i.down {
+  background: rgba(246, 236, 216, 0.5);
+}
+#tank-hud .card {
+  bottom: calc(26px + var(--sb));
+}
+#tank-hud .card > b,
+#tank-hud .right b {
+  font-size: 17px;
+}
+#tank-hud .card .bar {
+  height: 6px;
+  margin-top: 4px;
+}
+#tank-hud .low {
+  color: #ff6a4d;
+}
+#tank-hud .mates {
+  margin-top: 7px;
+  font-size: 14px;
+  font-weight: 700;
+}
+#tank-hud .mates li {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 8px;
+  align-items: center;
+}
+#tank-hud .mates .bar {
+  height: 4px;
+  margin: 0;
+}
+#tank-hud .mates .down {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+#tank-hud .right p {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 5px;
+}
+#tank-hud .right p span {
+  font: 800 16px var(--num);
+}
+#tank-hud [data-testid="tank-reload"] {
+  font-weight: 700;
+  color: var(--amber);
+}
+#tank-hud [data-testid="tank-reload"].ready {
+  color: #8fe08a;
+}
+#tank-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150px;
+  height: 150px;
+  translate: -50% -50%;
+  overflow: visible;
+  fill: none;
+  stroke: rgba(255, 246, 224, 0.92);
+  stroke-width: 1.3;
+  filter: drop-shadow(0 0 2px rgba(6, 8, 14, 0.95));
+}
+#tank-reticle .dot {
+  fill: #ff3a22;
+  stroke: none;
+}
+#tank-reticle.lock {
+  stroke: #ff8a6a;
+}
+.zoomed #tank-reticle {
+  width: 230px;
+  height: 230px;
+  stroke-width: 0.9;
+}
+#tank-range {
+  position: absolute;
+  left: calc(50% + 62px);
+  top: calc(50% + 26px);
+  padding: 0 8px;
+  font: 800 15px/1.5 var(--num);
+  white-space: nowrap;
+  background: rgba(8, 10, 16, 0.58);
+}
+/* 포신이 지금 가리키는 자리: 조준점에 겹치면 쏠 때다 */
+#tank-bore,
+#tank-marks .mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+#tank-bore:not(.show) {
+  visibility: hidden;
+}
+#tank-bore::before {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -11px;
+  border: 2px solid var(--amber);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(8, 10, 16, 0.7), inset 0 0 0 1px rgba(8, 10, 16, 0.7);
+}
+#tank-bore.ready::before {
+  border-color: #8fe08a;
+}
+#tank-marks .mark {
+  color: var(--enemy);
+}
+#tank-marks .mark[hidden] {
+  display: none;
+}
+#tank-marks .mark > i {
+  position: absolute;
+  left: -7px;
+  top: -12px;
+  width: 14px;
+  height: 11px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+#tank-marks :is(b, small) {
+  position: absolute;
+  bottom: 14px;
+  left: 0;
+  translate: -50% 0;
+  padding: 0 7px;
+  font: 800 13px/1.5 var(--num);
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(150, 30, 18, 0.82);
+}
+#tank-marks b {
+  display: none;
+  bottom: 34px;
+}
+#tank-marks small {
+  background: rgba(8, 10, 16, 0.6);
+}
+#tank-marks .main b {
+  display: block;
+}
+#tank-marks .bar {
+  position: absolute;
+  left: -20px;
+  bottom: 58px;
+  width: 40px;
+  height: 4px;
+  display: none;
+}
+#tank-marks .main .bar {
+  display: block;
+}
+#tank-marks .gate {
+  color: var(--ally);
+}
+#tank-marks .gate b {
+  background: rgba(24, 84, 150, 0.9);
+}
+#tank-marks .off > i {
+  top: -9px;
+  width: 16px;
+  height: 18px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  rotate: var(--a);
+}
+#tank-marks .off .bar {
+  display: none;
+}
+#tank-hit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  translate: -50% -50%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+  opacity: 0;
+}
+#tank-hit.dead {
+  stroke: #ff4a2e;
+  width: 78px;
+  height: 78px;
+}
+#tank-hit.show {
+  animation: tank-hit 0.5s linear;
+}
+@keyframes tank-hit {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  0% {
+    scale: 1.5;
+  }
+  30% {
+    scale: 1;
+  }
+}
+/* 맞은 쪽: 화면 가운데를 도는 붉은 호 */
+#tank-hurt {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(76vw, 62vh);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  rotate: var(--a);
+  border-radius: 50%;
+  background: conic-gradient(from -26deg, transparent, rgba(255, 58, 38, 0.8) 26deg, transparent 52deg);
+  mask: radial-gradient(circle closest-side, transparent 84%, #000 86%);
+  opacity: 0;
+}
+#tank-hurt.show {
+  animation: tank-hurt 1.1s ease-out;
+}
+@keyframes tank-hurt {
+  from {
+    opacity: 1;
+  }
+}
+#tank-warn {
+  position: absolute;
+  left: 50%;
+  top: calc(102px + var(--st));
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 16px;
+  font-size: 17px;
+  white-space: nowrap;
+  background: rgba(156, 28, 14, 0.88);
+  visibility: hidden;
+}
+#tank-warn.show {
+  visibility: visible;
+  animation: call 0.3s linear infinite alternate;
+}
+#tank-warn i {
+  width: 18px;
+  height: 16px;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  rotate: var(--a);
+}
+#tank-hud .msg {
+  top: calc(50% + 96px);
+}
+.zoomed.zoomed .msg {
+  top: calc(50% + 134px);
+}
+#touch #t-tank-fire {
+  --x: 20px;
+  --y: 112px;
+  width: 86px;
+  height: 86px;
+  background: rgba(214, 74, 40, 0.72);
+}
+#t-tank-zoom {
+  --x: 116px;
+  --y: 86px;
+}
+#t-tank-zoom b {
+  font: 800 18px var(--num);
+}
+#t-tank-mg {
+  --x: 116px;
+  --y: 154px;
+}
+@media (max-width: 760px) {
+  .stages {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .stages button {
+    min-height: 0;
+    padding: 8px 13px 9px;
+  }
+  .stages b {
+    font-size: 18px;
+  }
+  .stages .about {
+    margin-top: 2px;
+    font-size: 14px;
+  }
+  #campaign-select footer {
+    flex-wrap: wrap;
+  }
+  #campaign-continue {
+    flex: 1 1 100%;
+  }
+  .records,
+  #campaign6-ending .says {
+    grid-template-columns: 1fr;
+  }
+  #tank-hud .aim {
+    top: calc(10px + var(--st));
+    left: calc(10px + var(--sl));
+    translate: none;
+    width: calc(100vw - 128px - var(--sl) - var(--sr));
+    padding: 6px 11px 9px;
+    text-align: left;
+  }
+  #tank-hud .aim p:first-child {
+    font-size: 15.5px;
+  }
+  #tank-hud .aim p + p {
+    font-size: 12.5px;
+    letter-spacing: -0.03em;
+    line-height: 1.4;
+  }
+  [data-view="tank"] .sys {
+    top: calc(10px + var(--st));
+  }
+  #tank-hud .card {
+    top: calc(104px + var(--st));
+    bottom: auto;
+    width: calc(50vw - 15px);
+    padding: 7px 11px 9px;
+  }
+  #tank-hud .card > b,
+  #tank-hud .right b {
+    font-size: 15px;
+  }
+  #tank-hud .mates {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  #tank-warn {
+    top: calc(262px + var(--st));
+    font-size: 16px;
+  }
+  #tank-reticle {
+    width: 128px;
+    height: 128px;
+  }
+  #tank-range {
+    left: calc(50% + 50px);
+    font-size: 14px;
+  }
+  #tank-hud .msg {
+    top: calc(50% + 78px);
+    font-size: 15.5px;
+  }
+  /* 스틱과 단추 아래의 빈 줄 */
+  .touch[data-view="tank"] #dialogue {
+    bottom: calc(8px + var(--sb));
+  }
+  [data-view="tank"] #banner {
+    top: calc(212px + var(--st));
+  }
+}
+@media (max-width: 380px) {
+  #t-tank-zoom,
+  #t-tank-mg {
+    --x: 110px;
+  }
+}
+@media (max-height: 480px) {
+  #tank-hud .aim {
+    top: calc(8px + var(--st));
+    width: min(400px, calc(100vw - 400px));
+    padding: 4px 12px 7px;
+  }
+  #tank-hud .aim p:first-child {
+    font-size: 15px;
+  }
+  #tank-hud .aim p + p {
+    font-size: 12.5px;
+  }
+  #tank-hud .card {
+    top: calc(10px + var(--st));
+    bottom: auto;
+    width: 158px;
+    padding: 6px 11px 8px;
+  }
+  #tank-hud .right {
+    top: calc(62px + var(--st));
+  }
+  #touch #t-tank-fire {
+    --y: 72px;
+  }
+  #t-tank-zoom {
+    --y: 48px;
+  }
+  #t-tank-mg {
+    --y: 114px;
+  }
+  #tank-warn {
+    top: calc(64px + var(--st));
+    padding: 2px 12px;
+    font-size: 15px;
+  }
+  #tank-hud .msg {
+    top: calc(50% + 66px);
+    font-size: 15px;
+  }
+  [data-view="tank"] #banner {
+    top: 26%;
   }
 }
 @media (prefers-reduced-motion: reduce) {

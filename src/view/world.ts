@@ -55,7 +55,7 @@ const trunkGeo = (): THREE.BufferGeometry =>
     .build();
 
 /** 잎 뭉치. far: 맵 밖 배경용 (면 수를 줄이고 줄기까지 한 덩어리) */
-function leafGeo(pine: boolean, far: boolean): THREE.BufferGeometry {
+export function leafGeo(pine: boolean, far: boolean): THREE.BufferGeometry {
   const b = new GeoBuilder();
   if (far) b.geo(new THREE.CylinderGeometry(0.12, 0.23, 1.95, 4, 1, true), place(0, 0.95, 0), 0x65462f);
   if (pine) {
@@ -83,7 +83,7 @@ function lumpy(g: THREE.BufferGeometry, amount: number): THREE.BufferGeometry {
 }
 
 /** 잎사귀 결: 뭉치마다 밝고 어두운 얼룩이 생겨 한 덩어리로 보이지 않는다 */
-function addLeaves(m: THREE.Material): void {
+export function addLeaves(m: THREE.Material): void {
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vLeaf;')
@@ -245,6 +245,9 @@ export class World {
   private readonly street: THREE.PointLight[];
   private readonly posts: { x: number; y: number; z: number; point: number }[];
   private readonly weather: Weather;
+  /** 이 맵에만 있는 것들 */
+  private readonly own: readonly THREE.Object3D[];
+  private covered = false;
 
   constructor(layout: Layout, points: readonly PointDef[], mobile: boolean) {
     const scene = this.scene;
@@ -385,7 +388,16 @@ export class World {
     scene.add(this.glow);
 
     this.addFlags(layout, points);
+    const stay: readonly THREE.Object3D[] = [this.sun, this.sun.target, this.hemi, this.ambient, this.fill, this.sky, this.sunGlow, this.weather.mesh, ...this.street];
+    this.own = scene.children.filter((o) => !stay.includes(o) && o !== this.coast?.group);
     this.setEnvironment(ENVIRONMENTS[DEFAULT_ENV]);
+  }
+
+  /** 이 맵 위에 다른 전장을 펼친다: 하늘·빛·바다만 남기고 맵의 것은 모두 감춘다 */
+  cover(on: boolean): void {
+    this.covered = on;
+    for (const o of this.own) o.visible = !on;
+    this.coast?.bare(on);
   }
 
   setEnvironment(e: Environment): void {
@@ -417,6 +429,8 @@ export class World {
     const near = this.posts.map((p) => ({ p, d: Math.hypot(p.x - focus.x, p.z - focus.z) })).sort((a, b) => a.d - b.d);
     const edge = near[this.street.length]!.d;
     this.street.forEach((l, i) => {
+      // 다른 전장에는 이 맵의 가로등이 없다
+      if (this.covered) return void (l.intensity = 0);
       const { p, d } = near[i]!;
       const owner = sim.points[p.point]?.owner;
       l.position.set(p.x, p.y, p.z);
