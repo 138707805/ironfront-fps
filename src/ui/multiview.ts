@@ -51,6 +51,8 @@ export class MultiviewUi {
   readonly failed = $<HTMLDialogElement>('mv-failed');
   private readonly scope = $('naval-scope');
   private readonly marks: HTMLElement[] = [];
+  /** 통합 캠페인이 바꿔 단 이름. 비우면 "시점 N"이다. */
+  names: { name: string; code: string; views: readonly string[] } | null = null;
   /** 한 줄 안내가 사라질 때 */
   private msgEnd = 0;
 
@@ -83,18 +85,22 @@ export class MultiviewUi {
   }
 
   /* ---------- 단계 ---------- */
+  private head(n: number): string {
+    return this.names?.views[n - 1] ?? `시점 ${n}/3 · ${TIDE.views[n - 1]}`;
+  }
   /** 화면 전체가 이 값 하나로 모습을 바꾼다 (style.css의 data-view) */
   phase(m: Multiview): void {
     if (m.active) document.body.dataset.view = m.phase;
     else delete document.body.dataset.view;
     const { view, cut } = m;
-    text($('mv-hud').firstElementChild!, view ? `시점 ${view}/3 · ${TIDE.views[view - 1]}` : '');
+    text($('mv-hud').firstElementChild!, view ? this.head(view) : '');
     if (cut) {
-      text($('mv-cut').querySelector('small')!, `시점 ${cut === 'transition' ? 2 : 3}/3 · ${TIDE.views[cut === 'transition' ? 1 : 2]}`);
+      text($('mv-cut').querySelector('small')!, this.head(cut === 'transition' ? 2 : 3));
+      text($('mv-cut').querySelector('b')!, this.names?.code ?? TIDE.code);
       this.caption(cut, 0);
     }
-    $('landing').querySelector('.dawn small')!.textContent = m.active ? TIDE.name : '해안 상륙작전';
-    $('landing').querySelector('.dawn b')!.textContent = m.active ? TIDE.code : 'OPERATION DAWN';
+    $('landing').querySelector('.dawn small')!.textContent = m.active ? (this.names?.name ?? TIDE.name) : '해안 상륙작전';
+    $('landing').querySelector('.dawn b')!.textContent = m.active ? (this.names?.code ?? TIDE.code) : 'OPERATION DAWN';
     this.say('naval', '');
     this.say('aa', '');
   }
@@ -251,7 +257,7 @@ export class MultiviewUi {
   }
   openFailed(at: 'assault' | 'aa'): void {
     const { title, text: line } = TIDE.fail[at];
-    this.failed.querySelector('.kicker')!.textContent = `시점 ${at === 'aa' ? 3 : 2}/3 · ${TIDE.views[at === 'aa' ? 2 : 1]}`;
+    this.failed.querySelector('.kicker')!.textContent = this.head(at === 'aa' ? 3 : 2);
     $('mv-failed-title').textContent = title;
     this.failed.querySelector('.pages')!.innerHTML = `<ul class="says">${said([line])}</ul>`;
     $('mv-retry').textContent = at === 'aa' ? '다시 방어' : '다시 상륙';

@@ -7,6 +7,8 @@ const MOUSE_SENS = 0.0021;
 const TOUCH_SENS = 0.0062;
 const STICK_R = 48;
 const MAX_PITCH = 1.5;
+/** 전차 기관총 단추가 눌린 것으로 치는 자판. PC에서는 우클릭과 이 키가 같은 일을 한다. */
+export const MG_KEY = 'KeyE';
 
 export interface InputHooks {
   playing(): boolean;
@@ -222,28 +224,31 @@ export class Input {
     };
     drag(document.getElementById('look')!, () => {}, look, () => {});
 
-    const base = document.getElementById('stick')!;
-    const knob = base.firstElementChild as HTMLElement;
-    const moveStick = (e: PointerEvent): void => {
-      const r = base.getBoundingClientRect();
-      let dx = (e.clientX - r.left - r.width / 2) / STICK_R;
-      let dy = (e.clientY - r.top - r.height / 2) / STICK_R;
-      const l = Math.hypot(dx, dy);
-      if (l > 1) {
-        dx /= l;
-        dy /= l;
-      }
-      this.stick = l < 0.14 ? { x: 0, y: 0 } : { x: dx, y: dy };
-      knob.style.transform = `translate(${dx * STICK_R}px, ${dy * STICK_R}px)`;
-      base.classList.toggle('run', l > 0.94);
-      this.axes();
-    };
-    drag(base, moveStick, moveStick, () => {
-      this.stick = { x: 0, y: 0 };
-      knob.style.transform = '';
-      base.classList.remove('run');
-      this.axes();
-    });
+    // 보병과 전차의 스틱은 자리만 다르고 하는 일이 같다
+    for (const id of ['stick', 'tank-stick']) {
+      const base = document.getElementById(id)!;
+      const knob = base.firstElementChild as HTMLElement;
+      const moveStick = (e: PointerEvent): void => {
+        const r = base.getBoundingClientRect();
+        let dx = (e.clientX - r.left - r.width / 2) / STICK_R;
+        let dy = (e.clientY - r.top - r.height / 2) / STICK_R;
+        const l = Math.hypot(dx, dy);
+        if (l > 1) {
+          dx /= l;
+          dy /= l;
+        }
+        this.stick = l < 0.14 ? { x: 0, y: 0 } : { x: dx, y: dy };
+        knob.style.transform = `translate(${dx * STICK_R}px, ${dy * STICK_R}px)`;
+        base.classList.toggle('run', l > 0.94);
+        this.axes();
+      };
+      drag(base, moveStick, moveStick, () => {
+        this.stick = { x: 0, y: 0 };
+        knob.style.transform = '';
+        base.classList.remove('run');
+        this.axes();
+      });
+    }
 
     const button = (id: string, down: () => void, up: () => void = () => {}): void => {
       const el = document.getElementById(id)!;
@@ -267,5 +272,8 @@ export class Input {
     button('t-swap', () => (s.weapon = cycleSlot(this.hooks.weapon(), 1)));
     button('t-squad', () => this.hooks.panel(!this.hooks.ordering()));
     button('t-drone', () => this.hooks.drone());
+    button('t-tank-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
+    button('t-tank-zoom', () => (this.pressed.ads = true));
+    button('t-tank-mg', () => this.keys.add(MG_KEY), () => this.keys.delete(MG_KEY));
   }
 }

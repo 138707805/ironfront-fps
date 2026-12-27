@@ -146,7 +146,7 @@ function spillGeo(): THREE.BufferGeometry {
 }
 
 /** 함포 구덩이: 얕게 솟은 테두리와 어두운 바닥. 반지름 1로 만들고 인스턴스마다 키운다. */
-function craterGeo(): THREE.BufferGeometry {
+export function craterGeo(): THREE.BufferGeometry {
   const seg = 24;
   // [반지름, 높이, 밝기]
   const rings = [[0, 0.035, 0.44], [0.42, 0.04, 0.5], [0.7, 0.1, 0.7], [0.82, 0.3, 1.02], [0.95, 0.16, 0.9], [1.25, -0.05, 0.78]] as const;

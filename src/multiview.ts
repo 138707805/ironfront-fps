@@ -27,6 +27,20 @@ const HINT_SEC = 7;
 /** 보병 시점에서 무너진 토치카 이야기가 나오는 거리(m) */
 const RUBBLE_NEAR = 17;
 
+/** 통합 캠페인이 세 시점을 서막·제1막·제2막으로 이어 쓸 때의 연결 */
+export interface TideLink {
+  /** 화면에 적는 이름. 비워 두면 "시점 N"이다. */
+  name: string;
+  code: string;
+  views: readonly string[];
+  /** 그 막을 끝냈다 */
+  cleared(stage: 0 | 1 | 2): void;
+  /** 실패했다(true), 또는 그 막을 다시 시작했다(false) */
+  failed(on: boolean): void;
+}
+/** 바로 들어갈 수 있는 자리: 함포, 상륙정, 대공포로 달려가는 컷신 */
+export type TideEntry = 'naval' | 'assault' | 'aa-intro';
+
 /**
  * 다중 시점 상륙전의 진행. 순서와 규칙은 core/multiview·naval·aa에, 화면은 view·ui에 있고
  * 여기서는 그 둘과 Game(보병 전장, 카메라, 소리)을 잇는다. 캠페인 저장은 건드리지 않는다.
@@ -35,6 +49,8 @@ export class Tide {
   readonly mv = new Multiview();
   readonly ui: MultiviewUi;
   tally: Tally;
+  /** 비어 있으면 타이틀의 다중 시점 카드로 혼자 도는 중이다 */
+  private link: TideLink | null = null;
   private navalView: NavalView | null = null;
   private aaView: AaView | null = null;
   /** 통로가 열린 뒤 컷신까지 남은 시간 */
@@ -54,7 +70,10 @@ export class Tide {
         game.sound.start();
         game.sound.ui();
       },
-      start: () => this.start(),
+      start: () => {
+        game.six.leave();
+        this.start();
+      },
       skip: () => this.skip(),
       mount: () => this.mount(),
       zoom: () => this.zoom(),
@@ -82,10 +101,34 @@ export class Tide {
   }
 
   /* ---------- 진행 ---------- */
-  /** 시점 1부터 새로 시작한다 */
-  start(): boolean {
-    const { game, mv } = this;
+  /** 통합 캠페인의 막으로 시작한다. 앞의 막은 소리 없이 끝낸 것으로 치고, 다중 시점의 기록은 남기지 않는다. */
+  enter(at: TideEntry, link: TideLink): void {
+    const { mv, game } = this;
     this.leave();
+    this.link = link;
+    this.start(at === 'naval');
+    if (at === 'naval') return;
+    mv.naval!.complete();
+    mv.naval!.events.length = 0;
+    mv.go('transition');
+    this.storm();
+    if (at === 'assault') return;
+    game.skipLanding();
+    game.sim.captureStage(2);
+    game.sim.events.length = 0;
+    mv.go('aa-prompt');
+    this.mount();
+  }
+  /** 막이나 시점의 이름 */
+  chapter(n: 1 | 2 | 3): string {
+    return this.link ? this.link.views[n - 1]!.split(' · ')[0]! : `시점 ${n}`;
+  }
+  /** 시점 1부터 새로 시작한다. loud: 첫 무전과 안내를 띄울지 */
+  start(loud = true): boolean {
+    const { game, mv, link } = this;
+    this.leave();
+    this.link = link;
+    this.ui.names = link;
     game.deploy('landing', 1);
     this.build();
     mv.go('naval');
@@ -99,9 +142,10 @@ export class Tide {
     this.look(n.yaw, n.pitch);
     this.reach(1);
     this.changed();
+    if (!loud) return true;
     game.talk.force(scene('tide-guns'), 0);
     game.input.lock();
-    game.hud.banner('시점 1 · 토치카 셋을 부숴 통로를 여세요', 'ally');
+    game.hud.banner(`${this.chapter(1)} · 토치카 셋을 부숴 통로를 여세요`, 'ally');
     this.ui.say('naval', game.input.touch ? '끌어서 조준 · 붉은 단추로 발사' : '좌클릭 · Space 발사 / 우클릭 배율', 0, HINT_SEC);
     return true;
   }
@@ -136,7 +180,7 @@ export class Tide {
     setAir(ENVIRONMENTS[this.game.envId], !!this.game.world.coast);
   }
   private reach(n: number): void {
-    if (this.tally.reached >= n) return;
+    if (this.link || this.tally.reached >= n) return;
     this.tally.reached = n;
     this.store();
   }
@@ -173,6 +217,7 @@ export class Tide {
   }
   private sail(): boolean {
     if (!this.mv.go('transition')) return false;
+    this.link?.cleared(0);
     this.changed();
     return true;
   }
@@ -210,6 +255,7 @@ export class Tide {
     const { mv, game } = this;
     if (!mv.go('aa-prompt')) return false;
     this.count();
+    this.link?.cleared(1);
     this.ui.phase(mv);
     this.ui.mount(true);
     game.sound.siren();
@@ -242,6 +288,7 @@ export class Tide {
   }
   private settle(): void {
     const { mv, game } = this;
+    if (this.link) return this.link.cleared(2);
     if (!mv.go('debrief')) return;
     const s = mv.settle(this.tally);
     this.store();
@@ -255,6 +302,7 @@ export class Tide {
   private fail(): void {
     const { mv, game } = this;
     if (!mv.go('failed')) return;
+    this.link?.failed(true);
     game.setPhase('ended');
     this.changed();
     this.ui.openFailed(mv.failedAt);
@@ -264,6 +312,7 @@ export class Tide {
   retry(): boolean {
     const { mv, game } = this;
     if (mv.phase !== 'failed') return false;
+    this.link?.failed(false);
     if (mv.failedAt === 'assault') {
       game.deploy('landing', 1);
       this.ui.close();
@@ -289,6 +338,7 @@ export class Tide {
   /** 전투 밖으로 나간다. 남긴 것 없이 맵을 되돌린다. */
   leave(): void {
     const { mv } = this;
+    this.link = this.ui.names = null;
     if (!mv.active) return;
     mv.reset();
     this.fires = [];
@@ -300,7 +350,7 @@ export class Tide {
   }
 
   /** 지금 단계를 바로 끝낸다 (자동 검증용) */
-  private advance(): void {
+  advance(): void {
     const { mv, game } = this;
     if (mv.phase === 'naval') this.completeNaval();
     else if (mv.phase === 'assault') {

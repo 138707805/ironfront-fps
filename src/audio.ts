@@ -17,6 +17,8 @@ export class Sound {
   private voices = 0;
   /** 파도: 계속 도는 잡음 두 겹. 세기는 waves가 정한다. */
   private surf: { gain: GainNode; tone: BiquadFilterNode }[] = [];
+  /** 전차의 기관과 궤도. 처음 탈 때 만들고, 내리면 소리만 죽인다. */
+  private motor: { gain: GainNode; tones: OscillatorNode[]; rattle: GainNode; clack: OscillatorNode } | null = null;
 
   /** 브라우저 정책상 첫 사용자 입력 안에서 호출해야 한다. */
   start(): void {
@@ -99,6 +101,58 @@ export class Sound {
     low.tone.frequency.setTargetAtTime(260 + 340 * s, at, 0.25);
     high.gain.gain.setTargetAtTime(k * 0.085 * s * s, at, 0.25);
     high.tone.frequency.setTargetAtTime(1500 + 1900 * s, at, 0.25);
+  }
+
+  /** 전차 기관과 궤도 소리. speed: 최고 속도에 대한 비율 0..1, null이면 끈다. */
+  engine(speed: number | null): void {
+    const c = this.ctx;
+    if (!c || (speed === null && !this.motor)) return;
+    const m = (this.motor ??= this.makeMotor(c));
+    const at = c.currentTime;
+    const k = speed ?? 0;
+    m.gain.gain.setTargetAtTime(speed === null ? 0 : 0.13 + 0.12 * k, at, 0.12);
+    m.tones.forEach((o, i) => o.frequency.setTargetAtTime([33, 49.6, 66.8][i]! * (1 + 0.8 * k), at, 0.2));
+    m.clack.frequency.setTargetAtTime(2 + 15 * k, at, 0.15);
+    m.rattle.gain.setTargetAtTime(0.75 * k, at, 0.12);
+  }
+  /** 톱니파 셋을 뭉갠 기관음에, 마디마다 끊기는 쇳소리(궤도)를 얹는다 */
+  private makeMotor(c: AudioContext): NonNullable<Sound['motor']> {
+    const gain = c.createGain();
+    gain.gain.value = 0;
+    gain.connect(this.bus);
+    const low = c.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 230;
+    low.connect(gain);
+    const tones = [0.9, 0.55, 0.35].map((v) => {
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      const g = c.createGain();
+      g.gain.value = v;
+      o.connect(g).connect(low);
+      o.start();
+      return o;
+    });
+    const s = c.createBufferSource();
+    s.buffer = this.noise;
+    s.loop = true;
+    const band = c.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1150;
+    band.Q.value = 1.6;
+    const gate = c.createGain();
+    gate.gain.value = 0.35;
+    const clack = c.createOscillator();
+    clack.type = 'square';
+    const depth = c.createGain();
+    depth.gain.value = 0.35;
+    clack.connect(depth).connect(gate.gain);
+    const rattle = c.createGain();
+    rattle.gain.value = 0;
+    s.connect(band).connect(gate).connect(rattle).connect(gain);
+    s.start();
+    clack.start();
+    return { gain, tones, rattle, clack };
   }
 
   setMuted(m: boolean): void {
@@ -353,6 +407,40 @@ export class Sound {
     this.hiss(o, t + 0.12, 3.4, 'lowpass', [[0, 420], [1, 170], [3.4, 50]], 0.85, 0.5, 0.2);
     // 뒤로 밀렸다 돌아오는 포신과 떨어지는 탄피
     for (const [d, f] of [[0.3, 210], [0.92, 165], [1.5, 640]] as const) this.tone(o, t + d, 0.3, 'triangle', [[0, f], [0.3, f * 0.7]], 0.26);
+  }
+  /** 전차포. dist 0 = 내 포: 가슴을 치는 저역과 찢어지는 포구, 들판을 구르는 긴 꼬리. 멀면 늦고 둔하게 들린다. */
+  cannon(dist = 0, pan = 0): void {
+    const now = this.now(dist < 60 ? 1 : 0);
+    if (now < 0) return;
+    const own = dist === 0;
+    const t = now + Math.min(0.6, dist / 340);
+    const dull = Math.max(0.12, 1 - dist / 150);
+    const o = this.out(own ? 1.45 : 1.3 / (1 + dist * 0.026), pan, own ? 0.7 : 1);
+    this.tone(o, t, 0.42, 'sine', [[0, 172], [0.09, 52], [0.42, 29]], 2, 0.002);
+    this.tone(o, t + 0.02, 1.7, 'sine', [[0, 50], [1.7, 21]], 0.8, 0.02);
+    this.hiss(o, t, 0.6, 'lowpass', [[0, 6200 * dull], [0.14, 1100 * dull + 90], [0.6, 110]], 1.7);
+    if (dull > 0.4) this.hiss(o, t, 0.09, 'highpass', [[0, 2600], [0.09, 1100]], 0.9 * dull);
+    this.hiss(o, t + 0.1, 2.4, 'lowpass', [[0, 480], [0.8, 180], [2.4, 55]], 0.7, 0.5, 0.15);
+    if (!own) return;
+    // 뒤로 밀린 포신이 제자리로 돌아오고 탄피가 포탑 바닥을 구른다
+    for (const [d, f, v] of [[0.24, 240, 0.3], [0.66, 185, 0.24], [0.95, 1480, 0.14], [1.06, 1720, 0.1]] as const) this.tone(o, t + d, 0.2, 'triangle', [[0, f], [0.2, f * 0.72]], v);
+  }
+  /** 동축 기관총 한 발 */
+  coax(): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.44, 0.08, 0.3);
+    this.hiss(o, t, 0.09, 'lowpass', [[0, 6000], [0.08, 600]], 0.9);
+    this.tone(o, t, 0.08, 'triangle', [[0, 205], [0.07, 60]], 1);
+    this.hiss(o, t + 0.03, 0.025, 'bandpass', [[0, 2700], [0.025, 1900]], 0.24, 5);
+  }
+  /** 장갑이 울리는 소리 */
+  clang(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.8 / (1 + dist * 0.03), pan, 0.5);
+    for (const [f, v, d] of [[176, 0.9, 0.8], [413, 0.6, 0.62], [927, 0.34, 0.4], [1770, 0.18, 0.24]] as const) this.tone(o, t, d, 'triangle', [[0, f * 1.05], [d, f]], v, 0.001);
+    this.hiss(o, t, 0.12, 'bandpass', [[0, 3400], [0.12, 1200]], 0.8, 1.2);
   }
   /** 다음 포탄이 물렸다: 묵직한 폐쇄기 */
   breech(): void {
