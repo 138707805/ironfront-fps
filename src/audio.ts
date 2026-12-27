@@ -494,6 +494,42 @@ export class Sound {
     this.tone(o, t + 0.11, 0.07, 'square', [[0, f * 1.33], [0.07, f * 1.33]], 0.32);
     this.hiss(o, t + 0.17, 0.12, 'bandpass', [[0, 1900], [0.12, 1500]], 0.4, 1.6);
   }
+  /** 무전 대화 한 줄: 스퀠치가 열리고 짧은 비프 하나, 끝에 문이 닫힌다. jam만큼 지직거린다. */
+  squelch(foe = false, jam = 0): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.17, 0.1, 0.04);
+    const f = foe ? 470 : 1240;
+    this.hiss(o, t, 0.05, 'highpass', [[0, 2100], [0.05, 3400]], 0.9, 1.6);
+    this.tone(o, t + 0.045, 0.06, 'square', [[0, f], [0.06, f]], 0.26);
+    this.hiss(o, t + 0.11, 0.09, 'bandpass', [[0, 1700], [0.09, 1300]], 0.35, 1.8);
+    // 방해 전파: 끊겼다 이어지는 잡음
+    for (let i = 0; i < Math.round(jam * 6); i++) this.hiss(o, t + 0.12 + i * 0.09 + Math.random() * 0.05, 0.05, 'bandpass', [[0, 900 + Math.random() * 2600], [0.05, 700]], 0.7, 3);
+  }
+  /** 멀리서 이어지는 기관총 한 줄기 */
+  farGun(pan: number): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.34, pan, 0.8);
+    const n = 5 + Math.floor(Math.random() * 6);
+    for (let i = 0; i < n; i++) {
+      this.hiss(o, t + i * 0.095, 0.08, 'lowpass', [[0, 1150], [0.08, 240]], 0.6);
+      this.tone(o, t + i * 0.095, 0.07, 'triangle', [[0, 118], [0.07, 44]], 0.7);
+    }
+  }
+  /** 빗나간 탄이 물이나 모래를 때리는 소리 */
+  splat(water: boolean, dist: number, pan: number): void {
+    const t = this.now(0);
+    if (t < 0 || dist > 34) return;
+    const o = this.out(0.4 / (1 + dist * 0.09), pan, 0.08);
+    if (water) {
+      this.hiss(o, t, 0.2, 'bandpass', [[0, 1300], [0.05, 2900], [0.2, 1500]], 0.9, 1.1, 0.01);
+      this.tone(o, t, 0.09, 'sine', [[0, 420], [0.09, 170]], 0.4);
+    } else {
+      this.hiss(o, t, 0.11, 'lowpass', [[0, 2300], [0.1, 300]], 1);
+      this.tone(o, t, 0.06, 'sine', [[0, 150], [0.06, 60]], 0.7);
+    }
+  }
   /** 자막 타자음 */
   key(): void {
     const t = this.now(0);

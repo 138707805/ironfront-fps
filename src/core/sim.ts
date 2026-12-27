@@ -1,4 +1,5 @@
 import { makeBrain, updateBot, type Brain } from './ai';
+import { ASSAULT, Barrage, BARRAGE, guardOf, GUARD, PIN, POSTS, Pressure } from './assault';
 import { attachmentOf, fit, noFitting, type Attachment, type Fitting } from './attachments';
 import {
   drainTickets, inZone, loseTickets, makePoint, makeTickets, stepPoint, winnerOf,
@@ -11,14 +12,16 @@ import { bearing, KillStreak, WIN_STREAK } from './feedback';
 import { raySoldier } from './hit';
 import { Frontline, type Bases, type StageNo } from './frontline';
 import { HALF_X, HALF_Z, type Layout, type Rect } from './layout';
-import { clamp, dirFromAngles, mulberry32, other, yawTo, type Rng, type Team, type Vec3 } from './math';
+import { hurtJammer, jamming, JAMMER, JAMMERS, makeJammer, type Jammer } from './jammer';
+import { clamp, dirFromAngles, lerp, mulberry32, other, yawTo, type Rng, type Team, type Vec3 } from './math';
 import { Nav } from './nav';
 import { makeBody, PHYS, stepBody, type Body } from './physics';
 import { chestOf, covers, hurtPillbox, makePillbox, PILLBOX, stepPillbox, type Pillbox } from './pillbox';
 import { blocked, rayWorld, type Material, type RayHit, type Solid } from './solids';
 import { targetPoint, type Order, type OrderType } from './squad';
+import { Uplink } from './uplink';
 import { damageAt, Loadout, scatter, spreadOf, type WeaponId } from './weapons';
-import { SQUADS } from '../story';
+import { SQUADS, type ActNo } from '../story';
 
 export const PLAYER_RESPAWN = 3;
 export const BOT_RESPAWN = 5;
@@ -44,6 +47,8 @@ export const WIRE = { pace: 0.4, damage: 4, every: 0.7 } as const;
 /** 총성으로 들킨 뒤 위치가 드러나 있는 시간과, 들은 적이 경계하는 시간(초) */
 export const EXPOSE_TIME = 2.5;
 const ALERT_TIME = 3;
+/** 캠페인: 막의 목표를 이룬 뒤 마지막 무전을 듣는 시간(초). 이동안은 다치지 않는다. */
+export const OUTRO = 5.4;
 
 export type SpawnId = 'hq' | 'a' | 'b' | 'c';
 export const SPAWN_IDS: readonly SpawnId[] = ['hq', 'a', 'b', 'c'];
@@ -75,6 +80,8 @@ export interface Soldier extends Body {
   spawnAt: number;
   kills: number;
   deaths: number;
+  /** 이름 없는 해변 수비병 */
+  garrison: boolean;
 }
 
 export interface PlayerInput {
@@ -120,6 +127,13 @@ export type GameEvent =
   | { t: 'stage'; stage: StageNo; done: boolean }
   | { t: 'pillshot'; box: Pillbox; impact: Impact }
   | { t: 'pillbox'; box: Pillbox; by: Soldier; at: Vec3; broke: boolean }
+  /** 표적 없이 모래밭을 훑는 제압사격 */
+  | { t: 'suppress'; box: Pillbox; impact: Impact }
+  /** 플레이어에게 화력이 몰리기 시작함 */
+  | { t: 'pinned' }
+  | { t: 'jammer'; jammer: Jammer; by: Soldier; at: Vec3; broke: boolean }
+  /** 지원 요청 송신을 시작했거나(false) 끝냄(true) */
+  | { t: 'uplink'; done: boolean }
   | { t: 'wire' }
   | { t: 'explosion'; x: number; y: number; z: number; big: boolean }
   | { t: 'spawn'; who: Soldier }
@@ -148,6 +162,12 @@ export class Sim {
   /** 해안 모드의 3단계 전선. 시가전이면 null. */
   readonly front: Frontline | null;
   readonly pillboxes: Pillbox[];
+  /** 캠페인 2막에만 서 있는 차단 중계기 */
+  readonly jammers: Jammer[];
+  /** 캠페인 3막의 지원 요청 */
+  readonly uplink = new Uplink();
+  /** 막의 목표를 모두 이룬 뒤 지난 시간 */
+  outro = 0;
   readonly tickets: Tickets = makeTickets();
   readonly soldiers: Soldier[] = [];
   readonly player: Soldier;
@@ -178,19 +198,23 @@ export class Sim {
   /** 엄폐물이 아닌 지형: 폭발로부터 엄폐물을 가려 주는 것들 */
   private readonly terrain: readonly Solid[];
   private readonly coverOf: ReadonlyMap<Solid, Cover>;
-  private readonly boxOf: ReadonlyMap<Solid, Pillbox>;
+  private readonly boxOf: ReadonlyMap<Solid, Pillbox | Jammer>;
   private readonly home: Bases;
   private readonly wires: readonly Rect[];
   private wireT = 0;
   /** 토치카 사수. 명단에는 없고, 피해를 준 쪽으로만 이름이 나온다. */
   private readonly gunner: Soldier;
+  private readonly pressure = new Pressure();
+  private readonly barrages: readonly Barrage[];
 
   /**
    * demo: 타이틀 배경용. 플레이어 없이 봇만 싸우고 티켓은 줄지 않는다.
    * fitting: 고른 부착물. 도중에 바꾸면 다음 스폰부터 단다.
+   * act: 캠페인의 막. 0이면 자유 모드다.
    */
-  constructor(layout: Layout, readonly nav: Nav, seed: number, readonly demo = false, public fitting: Fitting = noFitting()) {
-    this.solids = layout.solids.slice();
+  constructor(layout: Layout, readonly nav: Nav, seed: number, readonly demo = false, public fitting: Fitting = noFitting(), readonly act: ActNo | 0 = 0) {
+    this.jammers = (act === 2 ? JAMMERS : []).map(makeJammer);
+    this.solids = [...layout.solids, ...this.jammers.map((j) => j.def.solid)];
     this.covers = makeCovers(layout.covers);
     this.coverOf = new Map(this.covers.map((c) => [c.def.solid, c]));
     this.terrain = this.solids.filter((s) => !this.coverOf.has(s));
@@ -200,19 +224,32 @@ export class Sim {
     this.front = layout.coast && new Frontline(this.points, layout.coast.spawns);
     this.wires = layout.coast?.wires ?? [];
     this.pillboxes = (layout.coast?.pillboxes ?? []).map(makePillbox);
-    this.boxOf = new Map(this.pillboxes.map((b) => [b.def.solid, b]));
+    this.boxOf = new Map<Solid, Pillbox | Jammer>([...this.pillboxes, ...this.jammers].map((b) => [b.def.solid, b]));
+    this.barrages = this.pillboxes.map((_, i) => new Barrage(0.3 + i * 0.7));
     this.gunner = this.make('토치카', 'enemy', makeBrain(0.5), new Loadout());
     this.player = this.add('나', 'ally', null, new Loadout());
     for (const t of ['ally', 'enemy'] as const) for (const m of SQUADS[t]) this.addBot(m.callsign, t, m.gun);
-    for (const s of this.soldiers) this.spawn(s, true);
+    if (this.front) for (let i = 0; i < ASSAULT.garrison; i++) this.addBot('수비병', 'enemy', 'rifle').garrison = true;
+    // 3막은 해변과 방벽을 이미 넘은 데서 시작한다
+    if (act === 3) this.captureStage(2);
+    for (const s of this.soldiers) if (this.spent(s)) s.alive = false; else this.spawn(s, true);
+    if (this.ashore) this.deploy();
     if (demo) this.player.alive = false;
     this.events = [];
   }
 
-  private addBot(name: string, team: Team, gun: WeaponId): void {
+  private addBot(name: string, team: Team, gun: WeaponId): Soldier {
     const l = new Loadout([gun]);
     l.slot.reserve = Infinity;
-    this.add(name, team, makeBrain(0.35 + this.rng() * 0.5), l);
+    return this.add(name, team, makeBrain(0.35 + this.rng() * 0.5), l);
+  }
+  /** 해변의 적 일부를 처음부터 교두보 뒤 진지에 세운다. 램프가 열리자마자 교전이 시작된다. */
+  private deploy(): void {
+    const foes = this.soldiers.filter((s) => s.team === 'enemy').sort((a, b) => Number(b.garrison) - Number(a.garrison));
+    POSTS.forEach(([x, z], i) => {
+      const n = this.nav.nodes[this.nav.nearest({ x, y: 0, z })]!;
+      Object.assign(foes[i]!, makeBody(n.x, n.y, n.z));
+    });
   }
   private add(name: string, team: Team, brain: Brain | null, loadout: Loadout): Soldier {
     const s = this.make(name, team, brain, loadout);
@@ -223,7 +260,7 @@ export class Sim {
     return {
       ...makeBody(0, 0, 0), id: this.soldiers.length, name, team, brain, loadout,
       yaw: 0, pitch: 0, hp: MAX_HP, alive: true, ads: 0, respawnT: 0,
-      diedAt: -99, shotAt: -99, hurtAt: -99, spawnAt: 0, kills: 0, deaths: 0,
+      diedAt: -99, shotAt: -99, hurtAt: -99, spawnAt: 0, kills: 0, deaths: 0, garrison: false,
     };
   }
 
@@ -234,6 +271,23 @@ export class Sim {
   /** 지금 점령할 수 있는 거점. 해안에서는 열린 단계 하나뿐이다. */
   get live(): readonly Point[] {
     return this.front ? [this.front.open] : this.points;
+  }
+
+  /** 해안의 첫 단계: 저항이 가장 거세다 */
+  private get ashore(): boolean {
+    return this.front?.stage === 1;
+  }
+  /** 상륙의 첫 파도: 적이 가장 많고 가장 빨리 돌아온다 */
+  get surging(): boolean {
+    return this.ashore && this.time < ASSAULT.surge;
+  }
+  /** 해변에 막 내려, 적이 다른 표적을 먼저 고르는 동안 */
+  get sheltered(): boolean {
+    return this.ashore && this.time - this.player.spawnAt < GUARD.shelter;
+  }
+  /** 전파 방해의 세기 0..1 */
+  get jam(): number {
+    return jamming(this.jammers);
   }
 
   /** 플레이어가 쓰러진 뒤 배치 화면을 연다. 고르지 않으면 본부에서 부활한다. */
@@ -309,7 +363,9 @@ export class Sim {
     const base = a === home;
     let n = 0;
     // 적 시야에 바로 노출되는 자리는 피한다
-    for (let i = 0; i < 10; i++) {
+    // 해변에서는 바로 앞에 몸을 숨길 것이 있는 자리도 찾는다
+    const shore = !s.brain && this.ashore;
+    for (let i = 0; i < (shore ? 40 : 10); i++) {
       n = this.nav.randomNear(a, base ? 7 : 12, this.rng);
       const p = this.nav.nodes[n]!;
       const seen = this.soldiers.some(
@@ -318,7 +374,7 @@ export class Sim {
           !blocked({ x: e.x, y: e.y + 1.6, z: e.z }, { x: p.x, y: p.y + 1.2, z: p.z }, this.solids),
       );
       const crowded = this.soldiers.some((e) => e !== s && e.alive && Math.hypot(e.x - p.x, e.z - p.z) < 1.3);
-      if (!seen && !crowded) break;
+      if (!seen && !crowded && (!shore || this.screened(p))) break;
     }
     const p = this.nav.nodes[n]!;
     Object.assign(s, makeBody(p.x, p.y, p.z));
@@ -338,6 +394,11 @@ export class Sim {
       this.grenadeCount = MAX_GRENADES;
     }
     this.events.push({ t: 'spawn', who: s });
+  }
+
+  /** 동쪽(적 쪽) 몇 걸음 안에 엄폐물이 있는지 */
+  screened(p: Vec3): boolean {
+    return this.covers.some(({ broken, def: { solid: s } }) => !broken && s.x0 > p.x && gapTo(p, s) < 3.5 && Math.abs((s.z0 + s.z1) / 2 - p.z) < 2.5);
   }
 
   eye(s: Soldier): Vec3 {
@@ -362,7 +423,7 @@ export class Sim {
       if (!s.brain) continue;
       if (s.alive) {
         if (!this.frozen) updateBot(this, s, dt);
-      } else if ((s.respawnT -= dt) <= 0 && !this.spent(s.team)) this.spawn(s);
+      } else if ((s.respawnT -= dt) <= 0 && !this.spent(s)) this.spawn(s);
     }
     this.stepPillboxes(dt);
     this.nadeGap.ally -= dt;
@@ -370,25 +431,52 @@ export class Sim {
     this.stepGrenades(dt);
     if (this.drone.update(dt)) this.events.push({ t: 'drone', on: false });
     for (const c of this.covers) if (c.fuse > 0 && (c.fuse -= dt) <= 0) this.breakCover(c, c.by!);
-    for (const p of this.live) {
+    // 캠페인에서 끝까지 점령한 절벽은 되빼앗기지 않는다. 적은 그래도 몰려온다.
+    for (const p of this.front?.done ? [] : this.live) {
       const count = (t: Team): number => this.soldiers.filter((s) => s.alive && s.team === t && inZone(p, s)).length;
       const ev = stepPoint(p, count('ally'), count('enemy'), dt);
       if (ev) this.settle(p, ev);
     }
     if (this.demo) return;
+    if (this.uplink.step(dt)) this.events.push({ t: 'uplink', done: true });
+    if (this.goalMet) this.outro += dt;
     // 해안에서는 거점이 티켓을 깎지 않고, 쓰러질 때만 줄어든다
-    if (!this.front) drainTickets(this.tickets, this.points, dt);
+    if (!this.front && !this.outro) drainTickets(this.tickets, this.points, dt);
     this.winner = this.judge();
     if (this.winner) this.events.push({ t: 'end', winner: this.winner });
   }
-  /** 해안은 절벽을 점령하면 승리, 아군 티켓이 떨어지면 패배다. */
-  private judge(): Team | null {
-    if (!this.front) return winnerOf(this.tickets);
-    return this.front.done ? 'ally' : this.tickets.ally <= 0 ? 'enemy' : null;
+  /** 캠페인에서 막의 목표를 모두 이루었는지 */
+  get goalMet(): boolean {
+    if (this.act === 1) return this.front!.stage > 2;
+    if (this.act === 2) return !this.jam && this.points[1]!.owner === 'ally';
+    return this.act === 3 && this.uplink.done;
   }
-  /** 해안에서 티켓이 바닥난 적은 더 증원되지 않는다. */
-  private spent(team: Team): boolean {
-    return !!this.front && team === 'enemy' && this.tickets.enemy <= 0;
+  /** 해안은 절벽을 점령하면 승리, 아군 티켓이 떨어지면 패배다. 캠페인은 막의 목표가 승리 조건이다. */
+  private judge(): Team | null {
+    if (this.act && this.outro) return this.outro >= OUTRO ? 'ally' : null;
+    if (!this.front && !this.act) return winnerOf(this.tickets);
+    return !this.act && this.front!.done ? 'ally' : this.tickets.ally <= 0 ? 'enemy' : null;
+  }
+  /** 해안과 캠페인에서 티켓이 바닥난 적은 더 증원되지 않는다. 수비병은 첫 파도에만 나온다. */
+  private spent(s: Soldier): boolean {
+    if (s.team !== 'enemy' || (!this.front && !this.act)) return false;
+    return this.tickets.enemy <= 0 || (s.garrison && !this.surging);
+  }
+  /** 절벽을 잡은 뒤 지원을 요청한다. 송신을 막으려고 남은 적이 모두 몰려온다. */
+  startUplink(): boolean {
+    if (!this.uplink.start()) return false;
+    this.tickets.enemy = Math.max(this.tickets.enemy, ENEMY_BOTS);
+    for (const s of this.soldiers) if (s.brain && s.team === 'enemy') s.respawnT = s.brain.repathT = 0;
+    this.events.push({ t: 'uplink', done: false });
+    return true;
+  }
+  /** 막의 남은 목표를 한꺼번에 이룬다 (자동 검증용) */
+  completeAct(): void {
+    if (this.act !== 2) this.captureStage(this.act === 1 ? 2 : 3);
+    for (const j of this.jammers) this.damageJammer(j, j.hp, this.player, j.def);
+    if (this.act === 2) Object.assign(this.points[1]!, { owner: 'ally', value: 1, contested: false, capturing: null });
+    if (this.uplink.start()) this.uplink.step(Infinity);
+    this.outro = OUTRO;
   }
 
   private settle(p: Point, ev: CaptureEvent): void {
@@ -406,6 +494,9 @@ export class Sim {
     if (this.order?.point && !done) this.order = { ...this.order, point: this.front.open.id };
     for (const s of this.soldiers) if (s.brain) s.brain.repathT = 0;
     this.events.push({ t: 'stage', stage, done });
+    if (!done || !this.act) return;
+    for (const b of this.pillboxes) b.active = false;
+    this.uplink.open();
   }
   /** n단계까지의 거점을 차례로 바로 점령한다 (자동 검증용) */
   captureStage(n: number = this.front?.stage ?? 0): void {
@@ -417,12 +508,41 @@ export class Sim {
   }
 
   private stepPillboxes(dt: number): void {
-    for (const b of this.pillboxes) {
+    for (const [i, b] of this.pillboxes.entries()) {
       const sees = (s: Soldier): boolean => s.alive && b.active && covers(b.def, s, this.solids);
       b.inSight = sees(this.player);
-      const target = b.inSight ? this.player : this.soldiers.find((s) => s.team === 'ally' && sees(s));
+      // 막 내린 플레이어에게는 겨눠 쏘지 않는다. 둘레의 모래를 때려 어디가 위험한지 먼저 알린다.
+      const target = b.inSight && !this.sheltered ? this.player : this.soldiers.find((s) => s.brain && s.team === 'ally' && sees(s));
       if (stepPillbox(b, !!target, dt)) this.pillboxShot(b, target!);
+      // 해변을 보는 토치카는 표적이 없어도 쉬지 않고 훑는다
+      if (!target && b.active && b.def.offAt && this.ashore && this.barrages[i]!.step(dt, this.rng)) this.suppress(b);
     }
+  }
+  private suppress(b: Pillbox): void {
+    const near = this.soldiers.filter((s) => s.alive && s.team === 'ally');
+    const t = near[Math.floor(this.rng() * near.length)];
+    if (!t) return;
+    const a = this.rng() * Math.PI * 2;
+    const r = lerp(...BARRAGE.miss, this.rng());
+    const { x, y, z } = b.def;
+    const [dx, dy, dz] = [t.x + Math.cos(a) * r - x, t.y - y, t.z + Math.sin(a) * r - z];
+    const l = Math.hypot(dx, dy, dz);
+    const d = { x: dx / l, y: dy / l, z: dz / l };
+    const h = rayWorld(b.def, d, l + 6, this.solids);
+    const k = h?.t ?? l;
+    const impact: Impact = { x: x + d.x * k, y: y + d.y * k, z: z + d.z * k, nx: h?.nx ?? 0, ny: h?.ny ?? 1, nz: h?.nz ?? 0, kind: h?.mat ?? 'sand' };
+    this.events.push({ t: 'suppress', box: b, impact });
+    this.press(impact);
+  }
+  /** 플레이어 가까이 떨어진 탄을 센다. 몰리면 한 번 알린다. */
+  private press(at: Vec3): void {
+    const p = this.player;
+    if (!p.alive || !this.pillboxes.some((b) => b.active) || Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z) > PIN.near) return;
+    if (this.pressure.add(this.time)) this.events.push({ t: 'pinned' });
+  }
+  /** 마지막으로 화력이 몰린 시각 */
+  get pinnedAt(): number {
+    return this.pressure.at;
   }
   private pillboxShot(b: Pillbox, target: Soldier): void {
     const { x, y, z } = b.def;
@@ -433,6 +553,7 @@ export class Sim {
     const d = scatter({ x: (at.x - x) / l, y: (at.y - y) / l, z: (at.z - z) / l }, PILLBOX.spread, this.rng);
     const h = this.cast(b.def, d, 'enemy', PILLBOX.range * 1.6);
     this.events.push({ t: 'pillshot', box: b, impact: h.impact });
+    this.press(h.impact);
     if (h.victim) this.damage(h.victim, PILLBOX.damage, this.gunner, h.head, 'pillbox', b.def);
   }
   damagePillbox(b: Pillbox, dmg: number, by: Soldier, at: Vec3): void {
@@ -440,6 +561,14 @@ export class Sim {
     const broke = hurtPillbox(b, dmg);
     b.hitAt = this.time;
     this.events.push({ t: 'pillbox', box: b, by, at, broke });
+  }
+
+  damageJammer(j: Jammer, dmg: number, by: Soldier, at: Vec3): void {
+    if (!j.alive) return;
+    const broke = hurtJammer(j, dmg);
+    j.hitAt = this.time;
+    if (broke) this.solids.splice(this.solids.indexOf(j.def.solid), 1);
+    this.events.push({ t: 'jammer', jammer: j, by, at, broke });
   }
 
   /** 철조망에 걸린 병사의 이동 속도 배율 */
@@ -536,7 +665,7 @@ export class Sim {
     const aim = dirFromAngles(s.yaw, s.pitch);
     const impacts: Impact[] = [];
     const hurt = new Map<Soldier, { dmg: number; head: boolean }>();
-    const struck = new Map<Cover | Pillbox, { dmg: number; at: Vec3 }>();
+    const struck = new Map<Cover | Pillbox | Jammer, { dmg: number; at: Vec3 }>();
     for (let k = 0; k < w.pellets; k++) {
       const { t, victim, head, wall, impact } = this.cast(o, scatter(aim, spread, this.rng), s.team, 220);
       impacts.push(impact);
@@ -551,12 +680,15 @@ export class Sim {
       }
     }
     this.events.push({ t: 'shot', who: s, weapon: w.id, impacts });
+    if (s.team === 'enemy') this.press(impacts[0]!);
     if (!s.brain && w.noise) this.alarm(s, w.noise);
     for (const [v, h] of hurt) this.damage(v, h.dmg, s, h.head, w.id);
     for (const [c, h] of struck) {
       const dmg = h.dmg * (s.brain ? BOT_VS_COVER : 1);
       if ('fuse' in c) this.damageCover(c, dmg, s, h.at);
-      else if (s.team === 'ally') this.damagePillbox(c, dmg * PILLBOX.bullet, s, h.at);
+      else if (s.team !== 'ally') continue;
+      else if ('burst' in c) this.damagePillbox(c, dmg * PILLBOX.bullet, s, h.at);
+      else this.damageJammer(c, dmg, s, h.at);
     }
     return true;
   }
@@ -593,9 +725,13 @@ export class Sim {
   /** from: 피해가 날아온 지점 (폭발이면 폭심) */
   damage(v: Soldier, raw: number, by: Soldier, head: boolean, cause: Cause, from: Vec3 = by): void {
     if (!v.alive) return;
-    if (!v.brain && this.time - v.spawnAt < SPAWN_SHIELD) return;
-    const dmg = raw * (by.brain ? (v.brain ? BOT_VS_BOT : BOT_VS_PLAYER) : 1);
-    v.hp -= dmg;
+    const age = this.time - v.spawnAt;
+    if (!v.brain && (age < SPAWN_SHIELD || this.outro)) return;
+    const green = !v.brain && this.ashore && age < GUARD.until;
+    const guard = green ? guardOf(age) : 1;
+    if (!guard) return;
+    const dmg = raw * guard * (by.brain ? (v.brain ? BOT_VS_BOT : BOT_VS_PLAYER) : 1);
+    v.hp = green ? Math.max(1, v.hp - dmg) : v.hp - dmg;
     v.hurtAt = this.time;
     const lethal = v.hp <= 0;
     this.events.push({ t: 'hit', by, victim: v, damage: dmg, head, lethal, from: { x: from.x, y: from.y, z: from.z } });
@@ -610,7 +746,7 @@ export class Sim {
     v.alive = false;
     v.diedAt = this.time;
     v.deaths++;
-    v.respawnT = v.brain ? BOT_RESPAWN : PLAYER_RESPAWN;
+    v.respawnT = !v.brain ? PLAYER_RESPAWN : v.team === 'enemy' && this.surging ? ASSAULT.respawn : BOT_RESPAWN;
     if (by.team !== v.team) by.kills++;
     if (!this.demo) loseTickets(this.tickets, v.team);
     this.events.push({ t: 'kill', by, victim: v, head, cause });
@@ -673,6 +809,10 @@ export class Sim {
       const gap = gapTo(c, o.def.solid);
       if (gap < b.radius && (by.team === 'ally' || cause === 'barrel')) this.damagePillbox(o, blastDamage(gap, false, b) * PILLBOX.blast, by, centerOf(o.def.solid));
     }
+    for (const o of this.jammers) {
+      const gap = gapTo(c, o.def.solid);
+      if (gap < b.radius && (by.team === 'ally' || cause === 'barrel')) this.damageJammer(o, blastDamage(gap, false, b) * JAMMER.blast, by, centerOf(o.def.solid));
+    }
     for (const [s, dmg] of hits) if (dmg > 0) this.damage(s, dmg, by, false, cause, at);
   }
 
@@ -719,7 +859,8 @@ export class Sim {
 }
 
 // shortcut: 엄폐물이 부서져도 길찾기 격자는 그대로라 봇이 빈자리를 돌아간다, 파괴물이 길목을 막는 맵이 생기면 해당 칸만 다시 굽는다
-export function makeNav(layout: Layout): Nav {
-  return new Nav(layout.solids, HALF_X, HALF_Z, layout.bases.ally);
+/** extra: 맵에 더 세우는 입체 (캠페인의 중계기) */
+export function makeNav(layout: Layout, extra: readonly Solid[] = []): Nav {
+  return new Nav([...layout.solids, ...extra], HALF_X, HALF_Z, layout.bases.ally);
 }
 export { PHYS };

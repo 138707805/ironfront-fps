@@ -155,6 +155,16 @@ function beach(b: Builder): void {
   }
 }
 
+/** 물가의 첫 엄폐물. 램프에서 내린 분대가 숨을 고를 자리다. 다른 배치가 흔들리지 않게 맨 마지막에 놓는다. */
+function waterline(b: Builder): void {
+  for (const s of [-1, 1]) {
+    b.sandbags(-45.5, 3.6 * s, 'z', 3.4, 5);
+    b.sandbags(-42.4, 9.6 * s, 'z', 3.8, 5);
+    hedgehog(b, -40.6, 1.7 * s);
+    hedgehog(b, -34, 4.6 * s);
+  }
+}
+
 function seawall(b: Builder): void {
   const cx = (WALL.x0 + WALL.x1) / 2;
   const w = WALL.x1 - WALL.x0;
@@ -368,5 +378,6 @@ export function buildLanding(): Layout {
     const s = b.rng() < 0.5 ? -1 : 1;
     b.out.trees.push({ x: -6 + b.rng() * 110, y: 0, z: s * (HALF_Z + 6 + b.rng() * 46), s: 1.3 + b.rng() * 1.2, r: b.rng() * 6.28, kind: 0 });
   }
+  waterline(b);
   return b.out;
 }

@@ -1,4 +1,4 @@
-import { DAWN, ENDINGS, NOVA } from '../story';
+import { CAMPAIGN, DAWN, ENDINGS, NOVA } from '../story';
 import { inZone } from './conquest';
 import type { GameEvent, Sim } from './sim';
 
@@ -35,13 +35,17 @@ export interface Report {
   headline: string;
   epilogue: { by: string; text: string };
   stats: [label: string, value: string][];
+  /** 캠페인을 끝까지 마쳤을 때의 총평과 다음 작전 예고 */
+  finale?: Pick<typeof CAMPAIGN.finale, 'review' | 'next'>;
 }
 /** 작전 엔딩 리포트. 승패는 Sim이 이미 정한 것을 받기만 한다. */
 export function makeReport(win: boolean, sim: Sim, r: BattleRecord): Report {
-  const { headline, epilogue } = (sim.front ? DAWN.endings : ENDINGS)[win ? 'win' : 'lose'];
+  const { finale } = CAMPAIGN;
+  const { headline, epilogue } = !sim.act ? (sim.front ? DAWN.endings : ENDINGS)[win ? 'win' : 'lose'] : win ? finale : CAMPAIGN.acts[sim.act - 1]!.fail;
   const { player: p, tickets } = sim;
   return {
     win, headline, epilogue: { by: NOVA.callsign, text: epilogue },
+    ...(win && sim.act === 3 && { finale: { review: finale.review, next: finale.next } }),
     stats: ([
       ['처치', p.kills],
       ['사망', p.deaths],

@@ -5,7 +5,8 @@ import type { Vec3 } from '../core/math';
 import type { Mode } from '../core/mode';
 import type { Toast } from '../core/radio';
 import { WEAPON_ORDER, WEAPONS } from '../core/weapons';
-import { ARMORY, BRIEFING, CODEX_TABS, DAWN, FACTIONS, NOVA, OVERVIEW, PLACES, SQUADS, weaponSpec, type CodexTab, type Member, type Place } from '../story';
+import { ARMORY, BRIEFING, CODEX_TABS, DAWN, FACTIONS, NOVA, OVERVIEW, PLACES, SQUADS, weaponSpec, type CodexTab, type Line, type Member, type Place } from '../story';
+import { showTab, wireTabs } from './tabs';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const v = new THREE.Vector3();
@@ -71,6 +72,15 @@ export class StoryUi {
     return { cut: turned, key };
   }
 
+  /** 상륙정 안의 무전. 줄이 바뀌었으면 true. */
+  caption([by, line]: Line): boolean {
+    const [who, body] = $('landing').querySelector('.line')!.children as unknown as [HTMLElement, HTMLElement];
+    if (body.textContent === line) return false;
+    who.textContent = by;
+    body.textContent = line;
+    return true;
+  }
+
   /* ---------- 무전 ---------- */
   toast(t: Toast | null): void {
     if (t === this.shown) return;
@@ -98,13 +108,7 @@ export class StoryUi {
   }
   private select(tab: CodexTab): void {
     this.tab = tab;
-    for (const el of this.codex.querySelectorAll<HTMLElement>('[role="tab"]')) {
-      const on = el.dataset.tab === tab;
-      el.setAttribute('aria-selected', String(on));
-      el.tabIndex = on ? 0 : -1;
-    }
-    for (const el of this.codex.querySelectorAll<HTMLElement>('[role="tabpanel"]')) el.hidden = el.dataset.tab !== tab;
-    this.codex.querySelector('.pages')!.scrollTop = 0;
+    showTab(this.codex, tab);
   }
   private buildCodex(): void {
     const { codex } = this;
@@ -119,17 +123,7 @@ export class StoryUi {
     };
     codex.querySelector('.tabs')!.innerHTML = CODEX_TABS.map((t) => `<button type="button" role="tab" id="codex-tab-${t.id}" data-tab="${t.id}" data-testid="codex-tab-${t.id}" aria-controls="codex-${t.id}">${t.label}</button>`).join('');
     codex.querySelector('.pages')!.innerHTML = CODEX_TABS.map((t) => `<div role="tabpanel" class="${t.id}" id="codex-${t.id}" data-tab="${t.id}" data-testid="codex-${t.id}" aria-labelledby="codex-tab-${t.id}">${pages[t.id]}</div>`).join('');
-    const tabs = [...codex.querySelectorAll<HTMLElement>('[role="tab"]')];
-    tabs.forEach((el, i) => {
-      el.addEventListener('click', () => this.select(CODEX_TABS[i]!.id));
-      el.addEventListener('keydown', (e) => {
-        const step = e.code === 'ArrowRight' ? 1 : e.code === 'ArrowLeft' ? -1 : 0;
-        if (!step) return;
-        const to = (i + step + tabs.length) % tabs.length;
-        this.select(CODEX_TABS[to]!.id);
-        tabs[to]!.focus();
-      });
-    });
+    wireTabs(codex, (tab) => this.select(tab as CodexTab));
     $('codex-close').addEventListener('click', () => this.closeCodex());
     // 안쪽은 자식 요소가 받으므로, dialog 자신이 눌렸다면 배경이다
     codex.addEventListener('click', (e) => {
@@ -144,5 +138,10 @@ export class StoryUi {
     $('end-ending').textContent = r.headline;
     $('end-epilogue').innerHTML = `${badge(r.epilogue.by)}<span>${r.epilogue.text}</span>`;
     $('end-stats').innerHTML = r.stats.map(([k, n]) => `<div><dt>${k}</dt><dd>${n}</dd></div>`).join('');
+    const { finale } = r;
+    $('end-review').hidden = $('end-next').hidden = !finale;
+    if (!finale) return;
+    $('end-review').textContent = finale.review;
+    $('end-next').innerHTML = `<b>${finale.next.title}</b><span>${finale.next.text}</span>`;
   }
 }

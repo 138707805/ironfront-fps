@@ -13,6 +13,16 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const TEAM_CSS = { ally: 'var(--ally)', enemy: 'var(--enemy)', neutral: 'var(--neutral)' } as const;
 const MAP_PX = 4;
 const v = new THREE.Vector3();
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+/** 전파 방해로 지도에 끼는 잡음 */
+const noise = document.createElement('canvas');
+noise.width = noise.height = 96;
+{
+  const c = noise.getContext('2d')!;
+  const d = c.createImageData(96, 96);
+  for (let i = 0; i < d.data.length; i += 4) d.data.set([...Array<number>(3).fill(Math.random() * 235), Math.random() * 255], i);
+  c.putImageData(d, 0, 0);
+}
 
 /** 킬피드용 총기 실루엣 (직접 그린 패스) */
 const ICON: Record<Cause, string> = {
@@ -214,7 +224,7 @@ export class Hud {
     // 점령 상태
     const zone = p.alive ? sim.points.find((q) => inZone(q, p)) : undefined;
     const cap = $('capture');
-    const busy = !!zone && (zone.capturing !== null || zone.contested || zone.owner !== 'ally');
+    const busy = !!zone && !sim.front?.done && (zone.capturing !== null || zone.contested || zone.owner !== 'ally');
     cap.classList.toggle('show', busy);
     if (zone && busy) {
       const pct = Math.round(Math.abs(zone.value) * 100);
@@ -458,7 +468,7 @@ export class Hud {
       }
       x = clamp(x, 34, W - 34);
       // 왼쪽 위 미니맵·엄폐물 표시와 겹치지 않게 아래로 민다
-      y = clamp(y, x < this.panel.x ? this.panel.y : sim.front ? 176 : 118, H - 210);
+      y = clamp(y, x < this.panel.x ? this.panel.y : sim.front || sim.act ? 176 : 118, H - 210);
       // 같은 화면 가장자리에 몰린 거점 표시는 세로로 벌린다
       if (x <= 34 || x >= W - 34) {
         while (edge.some((e) => Math.sign(e) === Math.sign(x - W / 2) && Math.abs(Math.abs(e) - y) < 54)) y += 54;
@@ -522,6 +532,7 @@ export class Hud {
       c.restore();
     }
     c.globalAlpha = 1;
+    this.static(c, sim, toMap, S);
     this.pings(c, sim, toMap, S);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -562,6 +573,35 @@ export class Hud {
     c.closePath();
     c.stroke();
     c.fill();
+  }
+
+  /** 전파 방해: 남은 중계기만큼 지도에 잡음이 끼고, 중계기 자리만 또렷하다 */
+  private static(c: CanvasRenderingContext2D, sim: Sim, toMap: (x: number, z: number) => [number, number], S: number): void {
+    if (!sim.jam) return;
+    const n = still.matches ? 0 : Math.floor(sim.time * 9);
+    c.globalAlpha = 0.25 + 0.5 * sim.jam;
+    c.imageSmoothingEnabled = false;
+    c.drawImage(noise, (n * 17) % 46, (n * 29) % 46, 50, 50, 0, 0, S, S);
+    c.imageSmoothingEnabled = true;
+    c.globalAlpha = 1;
+    for (const { alive, def } of sim.jammers) {
+      if (!alive) continue;
+      const [x, y] = toMap(def.x, def.z).map((q) => clamp(q, 17, S - 17)) as [number, number];
+      c.fillStyle = '#1b0f0d';
+      c.strokeStyle = '#ff5b45';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.rect(x - 13, y - 13, 26, 26);
+      c.fill();
+      c.stroke();
+      c.beginPath();
+      c.moveTo(x - 6, y + 9);
+      c.lineTo(x, y - 3);
+      c.lineTo(x + 6, y + 9);
+      c.moveTo(x - 7, y - 5);
+      c.quadraticCurveTo(x, y - 12, x + 7, y - 5);
+      c.stroke();
+    }
   }
 
   /** 미니맵 위의 전술 표시: 총성으로 들킨 자리, 분대 명령 지점, 드론이 찾은 적 */
