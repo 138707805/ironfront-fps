@@ -50,6 +50,7 @@ export class AirdropView {
       return m;
     };
     [this.pits, this.seats, this.barrels] = [inst(pitGeo(), GUNS.length), inst(seatGeo(), GUNS.length), inst(barrelGeo(), GUNS.length * 2)];
+    // shortcut: 진지는 몸과 총알을 막지 않는다, 엄폐물로 쓰게 하려면 fieldmap의 solids에 넣는다
     GUNS.forEach(({ x, z }, i) => this.pits.setMatrixAt(i, this.m.makeScale(PIT.scale, PIT.scale, PIT.scale).setPosition(x, 0, z)));
     this.pits.receiveShadow = true;
     this.group.add(this.fleet.mesh, this.discs.mesh, this.chutes.mesh, this.dolls, this.pits, this.seats, this.barrels);

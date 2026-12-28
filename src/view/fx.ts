@@ -125,8 +125,8 @@ export class Fx {
     this.group.add(this.points);
 
     this.tracer = this.inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({
-      // 빛을 더하면서 뒤를 조금 가려, 밝은 하늘 앞에서도 색이 남는다
-      transparent: true, opacity: 0.6, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: false, toneMapped: false, fog: false,
+      // 빛을 더하면서 뒤를 거의 가려, 밝은 하늘 앞에서도 색이 남는다
+      transparent: true, opacity: 0.88, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: false, toneMapped: false, fog: false,
     }), TRACERS);
     this.holes = this.inst(new THREE.PlaneGeometry(1, 1), decalMat(bulletHole()), HOLES);
     this.burns = this.inst(new THREE.PlaneGeometry(1, 1), decalMat(scorch()), SCORCHES);

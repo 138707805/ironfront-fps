@@ -6438,6 +6438,8 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   }
   .touch #airdrop-hud .warn {
     top: calc(117px + var(--st));
+    left: 50%;
+    translate: -50% 0;
   }
   .touch #airdrop-hud .msg {
     top: calc(147px + var(--st));
