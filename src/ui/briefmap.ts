@@ -15,6 +15,8 @@ interface Plan {
   routes: readonly (readonly At[])[];
   flanks: readonly (readonly At[])[];
   foes: readonly At[];
+  /** 적기가 날아드는 길 */
+  raids?: readonly (readonly At[])[];
   /** 활주로처럼 이 막에만 있는 것 */
   extra?: string;
 }
@@ -39,13 +41,13 @@ const PLAN: Record<ActNo, Plan> = {
 const PLAN10: Partial<Record<Stage10No, Plan>> = {
   0: { goals: [], start: [-72, 0], routes: [[[-68, -4], [-40, -26], [2, -24]], [[-68, 0], [-40, 2], [2, 4]], [[-68, 4], [-40, 30], [2, 26]]], flanks: [], foes: [] },
   2: { goals: ['B'], start: [14, 0], routes: [], flanks: [[[-74, -34], [-40, -26], [2, -8]], [[-76, 4], [-44, 4], [0, 1]], [[-74, 40], [-40, 30], [2, 9]]], foes: [[-74, -34], [-76, 4], [-74, 40]] },
-  5: { goals: ['A'], start: [-52, 0], routes: [], flanks: [[[74, -44], [30, -44], [-6, -24]], [[76, 0], [40, -6], [4, 0]], [[74, 44], [30, 44], [-6, 26]]], foes: [[-6, -28], [-14, -8], [4, 6], [-12, 24], [6, -16], [2, 34]] },
+  5: { goals: ['A'], start: [-52, 0], routes: [], flanks: [], raids: [[[74, -44], [30, -44], [-6, -24]], [[76, 0], [40, -6], [4, 0]], [[74, 44], [30, 44], [-6, 26]]], foes: [[-6, -28], [-14, -8], [4, 6], [-12, 24], [6, -16], [2, 34]] },
   6: {
-    goals: [], start: [-68, 44], routes: [[[-64, 40], [-34, 12], [10, -10], [48, -38]]], flanks: [[[76, 30], [40, 22], [2, 6]], [[-30, -48], [-20, -26], [-10, -4]], [[78, -6], [60, -14], [36, -22]]],
-    foes: [[74, 30], [-30, -48], [76, -6]], extra: '<path class="road" d="M46 -50L68 -36L66 -32L44 -46Z"/><path class="block" d="M52 -46L62 -39"/><text class="tag" x="57" y="-28">활주로</text>',
+    goals: [], start: [-70, 22], routes: [[[-66, 20], [-34, 8], [10, -10], [47, -37]]], flanks: [], raids: [[[76, 30], [40, 22], [2, 6]], [[-30, -48], [-20, -26], [-10, -4]], [[78, -6], [60, -14], [36, -22]]],
+    foes: [[74, 30], [-30, -48], [76, -6]], extra: '<path class="strip" d="M46 -50L70 -35L67.500 -31L43.500 -46Z"/><path class="flank" d="M49 -46L65 -36"/><text class="strip" x="33" y="-44">활주로</text>',
   },
   7: { goals: ['B', 'C'], start: [-26, 0], routes: [[[-20, -2], [-10, -8], [2, -1]], [[14, 0], [28, 6], [44, 1]]], flanks: [[[-78, 46], [-40, 30], [-26, 6]]], foes: [[56, -8], [58, 10], [40, -16], [44, 20]] },
-  8: { goals: [], start: [-70, 40], routes: [[[-66, 36], [-46, 6], [-10, 20], [6, -20]]], flanks: [[[70, -44], [30, -40], [-20, -34]], [[74, 10], [40, 20], [10, 14]]], foes: [[70, -44], [74, 10], [38, -40], [26, 30]] },
+  8: { goals: [], start: [-70, 20], routes: [[[-66, 18], [-46, -6], [-10, 14], [6, -20]]], flanks: [], raids: [[[70, -44], [30, -40], [-20, -34]], [[74, 10], [40, 20], [10, 14]]], foes: [[70, -44], [74, 10], [38, -40], [26, 30]] },
 };
 const f = (n: number): string => n.toFixed(1);
 const path = (p: readonly At[]): string => (p.length === 3 ? `M${p[0]}Q${p[1]} ${p[2]}` : `M${p[0]}C${p.slice(1).join(' ')}`);
@@ -53,7 +55,7 @@ const rect = (r: Rect, cls: string): string => `<rect class="${cls}" x="${f(r.x0
 
 /** 잉크가 번진 듯한 선과 화살촉 */
 const defs = (seed: number): string => `<defs><filter id="ink" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="${seed}"/><feDisplacementMap in="SourceGraphic" scale="1.700"/></filter>
-<marker id="tip" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10L3 5Z"/></marker></defs>`;
+${['tip', 'foe-tip'].map((id) => `<marker id="${id}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10L3 5Z"/></marker>`).join('')}</defs>`;
 /** 손으로 그린 작전도. 실제 맵 데이터를 종이 위에 옮기고 이번 막의 계획을 덧그린다. */
 export function briefMap(layout: Layout, act: ActNo, stage: Stage10No | null = null): string {
   const plan = (stage === null ? undefined : PLAN10[stage]) ?? PLAN[act];
@@ -81,7 +83,7 @@ export function briefMap(layout: Layout, act: ActNo, stage: Stage10No | null = n
 ${defs(act)}
 <rect class="paper" x="${-HALF_X}" y="${-HALF_Z}" width="${W}" height="${H}"/>
 <g filter="url(#ink)">${land}${plan.extra ?? ''}${walls}${wires}${points}${guns}${relays}${foes}
-${plan.flanks.map((p) => `<path class="flank" d="${path(p)}" marker-end="url(#tip)"/>`).join('')}${plan.routes.map((p) => `<path class="route" d="${path(p)}" marker-end="url(#tip)"/>`).join('')}
+${plan.flanks.map((p) => `<path class="flank" d="${path(p)}" marker-end="url(#tip)"/>`).join('')}${(plan.raids ?? []).map((p) => `<path class="flank raid" d="${path(p)}" marker-end="url(#foe-tip)"/>`).join('')}${plan.routes.map((p) => `<path class="route" d="${path(p)}" marker-end="url(#tip)"/>`).join('')}
 <circle class="start" cx="${plan.start[0]}" cy="${plan.start[1]}" r="3"/></g>
 <path class="grid" d="${[-40, 0, 40].map((x) => `M${x} -56V56`).join('')}${[-28, 0, 28].map((z) => `M-80 ${z}H80`).join('')}"/>
 <g class="compass" transform="translate(-70 44)"><circle r="7"/><path d="M0 -6L2 0L0 6L-2 0Z"/><text y="-8.500">북</text></g>

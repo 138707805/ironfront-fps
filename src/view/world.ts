@@ -155,6 +155,22 @@ function hills(sea: boolean): THREE.BufferGeometry {
   return g;
 }
 
+/** 낙하산에서 내려다보면 밭이 맵 밖 비탈까지 이어진다 */
+function farmland(m: THREE.Material): void {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFp = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vFp;\n${NOISE_GLSL}`).replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+      vec2 fW = vFp.xz + (vec2(sNoise(vFp.xz * 0.02), sNoise(vFp.xz * 0.02 + 9.0)) - 0.5) * 14.0;
+      vec2 fG = fW / vec2(27.0, 23.0);
+      fG.x += floor(fG.y) * 0.4;
+      float fH = sHash(floor(fG));
+      vec3 fC = fH < 0.25 ? vec3(0.36, 0.25, 0.07) : fH < 0.45 ? vec3(0.16, 0.1, 0.05) : fH < 0.75 ? vec3(0.1, 0.16, 0.045) : vec3(0.15, 0.17, 0.06);
+      vec2 fE = min(fract(fG), 1.0 - fract(fG)) * vec2(27.0, 23.0);
+      fC = mix(fC * (0.8 + 0.4 * sNoise(vFp.xz * 0.3)), vec3(0.06, 0.09, 0.03), 1.0 - smoothstep(0.5, 1.5, min(fE.x, fE.y)));
+      diffuseColor.rgb = mix(fC, diffuseColor.rgb, smoothstep(4.0, 20.0, vFp.y));`);
+  };
+}
+
 /** 후광 점: 가로등·경고등·태양빛 */
 function glows(props: Prop[], colors: number[], time: { value: number }): THREE.Points {
   const g = new THREE.BufferGeometry();
@@ -310,7 +326,9 @@ export class World {
     ]), gmat);
     ground.receiveShadow = true;
     scene.add(ground);
-    const hillMesh = new THREE.Mesh(hills(!!layout.coast), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    const hillMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    if (layout.mode === 'field') farmland(hillMat);
+    const hillMesh = new THREE.Mesh(hills(!!layout.coast), hillMat);
     scene.add(hillMesh);
 
     this.coast = layout.coast && new CoastView(layout.coast, this.time);

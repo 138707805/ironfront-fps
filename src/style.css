@@ -2008,7 +2008,21 @@ body:not(.touch) .js-assist {
   stroke-width: 1.1;
   stroke-dasharray: 3 2.4;
 }
-.brief-map marker path {
+.brief-map .raid {
+  stroke: #a5301c;
+}
+.brief-map #foe-tip path {
+  fill: #a5301c;
+}
+.brief-map path.strip {
+  fill: #cfc09a;
+  stroke: #5a4830;
+  stroke-width: 0.6;
+}
+.brief-map text.strip {
+  font-size: 6.5px;
+}
+.brief-map #tip path {
   fill: #1f5aa0;
 }
 .brief-map .start {
@@ -5055,6 +5069,42 @@ body[data-view] #end {
   }
 }
 
+/* 막이 열 개라 넓은 화면에서는 다섯 장씩 두 줄로 놓는다 */
+@media (min-width: 1180px) {
+  #campaign-select,
+  #campaign6-ending {
+    width: min(1220px, calc(100vw - 24px));
+  }
+  .stages,
+  .records {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .stages button {
+    min-height: 178px;
+    padding: 11px 13px 13px;
+  }
+  .stages b {
+    font-size: 19px;
+  }
+  .stages small,
+  .stages .about {
+    font-size: 14px;
+  }
+  .records dl {
+    grid-template-columns: 1fr;
+  }
+  .records h4 {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0 8px;
+  }
+  .records h4 span {
+    grid-area: 1 / 1;
+  }
+  .records h4 em {
+    grid-area: 1 / 2;
+  }
+}
 /* ---------- 하늘의 네 막: 적 공수 저지 · 폭격기 엄호 · 공수 강하 · 공중전 ---------- */
 .sky-hud {
   display: none;
@@ -5066,7 +5116,7 @@ body[data-view] #end {
   display: block;
 }
 /* 땅에서 싸우는 동안에는 거점 전투의 눈금을 걷는다 */
-[data-sky] #hud :is(.top, #objectives, #jam, #capture, #frontline),
+[data-sky] #hud :is(.top, #objectives, #jam, #capture, #frontline, #lamp),
 /* 조종석에 앉은 동안에는 병사의 화면을 걷는다 */
 [data-view="bomber"] #hud > :not(#bomber-hud, .sys, #banner, #dialogue),
 [data-view="drop"] #hud > :not(#drop-hud, .sys, #banner, #dialogue),
@@ -5379,6 +5429,11 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
 #bomber-heat .bar {
   height: 11px;
 }
+[data-testid="bomber-status"] {
+  display: inline-block;
+  padding: 0 9px;
+  background: rgba(10, 12, 18, 0.6);
+}
 #drop-hud .card p + p,
 #drop-hud .heat {
   margin-top: 3px;
@@ -5403,6 +5458,9 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
   background: var(--ally);
   clip-path: polygon(50% 0, 100% 45%, 66% 45%, 66% 100%, 34% 100%, 34% 45%, 0 45%);
   rotate: var(--a);
+}
+#drop-hud .msg {
+  top: calc(132px + var(--st));
 }
 #drop-hud .hint {
   left: 50%;
@@ -5454,6 +5512,9 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
 }
 #drop-hud .result b {
   font-size: 18px;
+}
+body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
+  display: none !important;
 }
 [data-sky="ground"] #drop-hud .card {
   display: none;
@@ -5566,8 +5627,11 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
   .sky-hud .right {
     right: calc(10px + var(--sr));
   }
-  :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"]) .sys {
+  [data-sky] .sys {
     top: calc(10px + var(--st));
+  }
+  [data-sky] #killfeed {
+    top: calc(190px + var(--st));
   }
   .sky-hud .warn {
     top: calc(212px + var(--st));
@@ -5589,9 +5653,11 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
     width: 196px;
   }
   #bomber-hud .warn,
-  #drop-hud .warn,
   #dogfight-hud .warn {
     top: calc(148px + var(--st));
+  }
+  #drop-hud .warn {
+    top: calc(180px + var(--st));
   }
   .sky-hud .reticle {
     width: 120px;
@@ -5632,11 +5698,11 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
   }
   #drop-hud .hint {
     bottom: auto;
-    top: calc(50% + 120px);
+    top: calc(222px + var(--st));
     font-size: 16px;
   }
   #drop-hud .msg {
-    top: calc(50% + 76px);
+    top: calc(264px + var(--st));
     font-size: 15px;
   }
   #drop-hud .goal-line {
@@ -5650,7 +5716,7 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
     text-align: left;
   }
   #drop-hud .result {
-    top: calc(196px + var(--st));
+    top: calc(230px + var(--st));
     font-size: 14.5px;
   }
   #drop-hud .result b {

@@ -114,7 +114,14 @@ export const ENVIRONMENTS: Record<EnvId, Environment> = {
     },
   },
 };
-/** 제8막의 맑은 오후 하늘. 고르는 프리셋이 아니라 그 막에서만 쓴다. */
+/** 하늘의 막에서만 쓰는 하늘. 고르는 프리셋이 아니다. */
+/** 제6막: 해를 바라보고 나는 새벽. 적기가 묻히지 않게 빛번짐을 줄인다. */
+export const DAWNLIGHT: Environment = { ...ENVIRONMENTS.dusk, label: '새벽', glare: 0.35, air: { ...ENVIRONMENTS.dusk.air, halo: [0.4, 0.42, 0.5] } };
+/** 제7막: 위에서 내려다보아도 들판과 마을이 읽히는 달밤 */
+export const MOONLIT: Environment = {
+  ...ENVIRONMENTS.night, label: '달밤', sun: { color: 0xa9c4ff, power: 3 }, sky: { top: 0x7f9cf0, ground: 0x4a5478, power: 2.1 }, ambient: { color: 0x7f92d0, power: 1.25 },
+};
+/** 제8막: 맑은 오후 */
 export const CLEAR: Environment = {
   ...ENVIRONMENTS.overcast, label: '맑음', rain: 0, sunY: 0.62, disc: 1, cirrus: 0.5, sun: { color: 0xfff0d6, power: 3.6 }, sky: { top: 0x9cc4f4, ground: 0x8f9a7c, power: 2 },
   ambient: { color: 0xdfeaf8, power: 0.55 }, shadow: { depth: 0.9, blur: 2 }, cloud: { color: 0xf6f8fb, opacity: 0.9 }, glare: 0.7,

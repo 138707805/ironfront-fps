@@ -89,7 +89,7 @@ export function recordRows10(stage: Stage10No, raw: Record10 | null): [label: st
   switch (stage) {
     case 5: return [['낙하 저지', `${r.downed}/${r.total}`], ['착지', `${r.landed}`], ['방어선', `${r.line}`], ['명중률', pct(r.accuracy!)], time];
     case 6: return [['격추', `${r.kills}/${r.total}`], ['편대', `${r.formation}`], ['명중률', pct(r.accuracy!)], time];
-    case 7: return [['착지 오차', `${r.error}m`], ['집결지', r.inside ? '원 안' : '원 밖'], ['처치', `${r.kills}`], time];
+    case 7: return [['착지 오차', `${r.error!.toFixed(1)}m`], ['집결지', r.inside ? '원 안' : '원 밖'], ['처치', `${r.kills}`], time];
     default: return [['격추', `${r.kills}/${r.total}`], ['내구도', `${r.hp}`], ['아군 생존', `${r.allies}/3`], ['명중률', pct(r.accuracy!)], time];
   }
 }

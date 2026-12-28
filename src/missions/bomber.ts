@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import { BOMBER, Bomber, MATES, type BomberEvent } from '../core/bomber';
 import { bomberScene } from '../core/campaign10';
 import type { Dialogue } from '../core/dialogue';
-import { ENVIRONMENTS } from '../core/environment';
+import { DAWNLIGHT } from '../core/environment';
 import { angleOf, anglesTo, sub } from '../core/flight';
 import { damp, dirFromAngles, mulberry32, wrapAngle, type Vec3 } from '../core/math';
 import { CAMPAIGN10, type Scene } from '../story';
@@ -21,7 +21,7 @@ const up = (p: Vec3): Vec3 => ({ x: p.x, y: p.y + ALT, z: p.z });
 
 /** 제6막 폭격기 엄호 사수 */
 export class BomberFront extends SkyMission<BomberView> {
-  readonly env = ENVIRONMENTS.dusk;
+  readonly env = DAWNLIGHT;
   private rules: Bomber | null = null;
   private readonly ui = new BomberUi();
   private was = false;
@@ -142,7 +142,7 @@ export class BomberFront extends SkyMission<BomberView> {
         const at = up(e.who);
         this.blast(at, 1.15, DRIFT);
         ui.hit(true);
-        ui.say(`격추 ${b.kills}/${b.total}`, b.time, 1.8);
+        ui.say('적 요격기 격추', b.time, 1.8);
         sound.kill(true);
         sound.airburst(...game.distPan(at.x, at.y, at.z), true);
         return b.kills % 3 === 1 ? this.chat(CAMPAIGN10.lines.bomber) : undefined;

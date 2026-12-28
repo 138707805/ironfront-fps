@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import { dropScene } from '../core/campaign10';
 import type { Dialogue } from '../core/dialogue';
 import { Drop, DROP, Skirmish, type DropEvent } from '../core/drop';
-import { ENVIRONMENTS } from '../core/environment';
+import { MOONLIT } from '../core/environment';
 import { clamp, damp, lerp, mulberry32, smooth, wrapAngle, yawTo } from '../core/math';
 import type { Scene } from '../story';
 import { DropUi } from '../ui/missions';
@@ -17,7 +17,7 @@ const CABIN = { yaw: 1.25, pitch: [-0.75, 0.6] } as const;
 
 /** 제7막 아군 공수 강하: 수송기 문 → 낙하산 → 지상 합류 */
 export class DropFront extends SkyMission<DropView> {
-  readonly env = ENVIRONMENTS.night;
+  readonly env = MOONLIT;
   private rules: Drop | null = null;
   private fight = new Skirmish();
   private readonly ui = new DropUi();
@@ -26,6 +26,8 @@ export class DropFront extends SkyMission<DropView> {
   private rise = -1;
   private hum = 0;
   private flutter = 0;
+  /** 마지막으로 둘러본 뒤 고개를 돌려주기까지(초) */
+  private gaze = 0;
 
   get clock(): number {
     const drop = this.rules!;
@@ -62,7 +64,7 @@ export class DropFront extends SkyMission<DropView> {
     const drop = this.rules!;
     const playing = game.phase === 'playing';
     if (drop.phase !== 'ground') {
-      if (playing) this.control(drop);
+      if (playing) this.control(drop, dt);
       drop.step(dt);
       for (const e of drop.events.splice(0)) this.on7(e, drop);
     } else if (this.rise >= 0 && this.rise < RISE) {
@@ -76,7 +78,7 @@ export class DropFront extends SkyMission<DropView> {
     }
     if (playing) this.noise(drop, dt);
   }
-  private control(drop: Drop): void {
+  private control(drop: Drop, dt: number): void {
     const { input } = this.game;
     const { state, pressed } = input;
     if (drop.phase === 'plane') {
@@ -96,6 +98,13 @@ export class DropFront extends SkyMission<DropView> {
     if (mx || mz) this.pilot = null;
     const { x, z } = this.pilot ?? { x: Math.cos(yaw) * mx - Math.sin(yaw) * mz, z: -Math.sin(yaw) * mx - Math.cos(yaw) * mz };
     drop.steer(x, z);
+    // 둘러보지 않는 동안에는 집결지가 화면 가운데 아래에 오도록 고개를 숙인다
+    this.gaze = input.look.x || input.look.y ? 3 : this.gaze - dt;
+    if (this.gaze > 0) return;
+    const [dx, dz] = [DROP.zone.x - drop.x, DROP.zone.z - drop.z];
+    if (drop.distance > 9) state.yaw = wrapAngle(state.yaw + wrapAngle(yawTo(dx, dz) - state.yaw) * damp(0.9, dt));
+    const down = clamp(Math.atan2(drop.alt, drop.distance) - 0.3, 0.08, 1.02) * smooth(0, 50, drop.alt);
+    state.pitch = lerp(state.pitch, -down, damp(1.2, dt));
   }
   private noise(drop: Drop, dt: number): void {
     const { sound } = this.game;
@@ -173,6 +182,8 @@ export class DropFront extends SkyMission<DropView> {
       game.fx.emit({ x: drop.x, y: 0.2, z: drop.z, vx: Math.cos(a) * 3.4, vy: 0.8 + Math.random(), vz: Math.sin(a) * 3.4, life: 1.3, size: 0.7, grow: 1.6, color: 0x8d8a80, alpha: 0.4, drag: 2.4 });
     }
     ui.landed(error, inside);
+    // 하늘에서 하던 말은 땅에 닿으며 끊긴다
+    game.talk.stop(this.clock);
     // 분대도 둘레에 내려앉는다. 일어서는 동안 보병 전장은 멈춰 있다.
     this.fight.begin(game.sim, drop, Math.max(DROP.floor, drop.hp));
   }

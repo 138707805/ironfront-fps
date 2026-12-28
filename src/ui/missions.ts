@@ -154,6 +154,7 @@ export class DropUi extends SkyUi {
   landed(error: number, inside: boolean): void {
     this.q('result').innerHTML = `<b>${inside ? '집결지 착지' : '집결지 밖 착지'}</b><span>착지 오차 ${error.toFixed(1)}m</span>`;
     this.q('result').classList.toggle('good', inside);
+    this.say('', 0, 0);
     this.resultEnd = performance.now() + 6000;
   }
   /** foes: 땅에 내려 총을 든 뒤 남은 적. 하늘에 있으면 null. */

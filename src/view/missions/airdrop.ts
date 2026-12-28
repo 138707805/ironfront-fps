@@ -7,7 +7,7 @@ import { Chutes, clothOf, Discs, dollGeo, Fleet } from '../planes';
 const PASS = { y: 96, speed: 64, from: -230, life: 11 } as const;
 const LINE = [[-2, 0, 0], [-26, 5, -30], [24, 3, -34]] as const;
 /** 마을 너머로 내려오는 먼 무리: 싸움에는 끼지 않는다 */
-const FAR = 26;
+const FAR = 14;
 /** 주저앉은 낙하산이 남아 있는 시간 */
 const LIE = 26;
 
@@ -27,7 +27,7 @@ export class AirdropView {
 
   constructor() {
     const rng = mulberry32(51);
-    this.far = Array.from({ length: FAR }, () => ({ x: 105 + rng() * 120, y: rng() * 130, z: (rng() - 0.5) * 230, seed: rng() * 100 }));
+    this.far = Array.from({ length: FAR }, () => ({ x: 190 + rng() * 150, y: rng() * 130, z: (rng() - 0.5) * 420, seed: rng() * 100 }));
     this.dolls.frustumCulled = false;
     this.group.add(this.fleet.mesh, this.discs.mesh, this.chutes.mesh, this.dolls);
   }
