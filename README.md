@@ -1,6 +1,6 @@
 # IRONFRONT
 
-브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.10.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
+브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.10.1) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
 
 - **작전 캠페인 「최후의 불빛 (OPERATION LAST LIGHT) — 연막·근접·장갑」**: 함포, 상륙, 대공포, 전차, 시가지, 공수 저지, 폭격기 터렛, 낙하산 강하, 공중전, 벙커, 대전차전, 절벽을 사흘로 잇는 12단계 캠페인입니다. 막을 끝낼 때마다 저장됩니다.
 - **다중 시점 상륙전 「쇠물결 (OPERATION IRON TIDE)」**: 같은 새벽을 구축함의 함포, 해변의 보병, 해안 대공포 세 자리에서 이어서 치릅니다.
@@ -9,7 +9,7 @@
 
 **라이브**: https://ironfront-fps.pages.dev
 
-Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 Canvas로, 소리는 전부 Web Audio 합성으로 만들기 때문에 외부 텍스처·모델·사운드 파일·CDN이 없습니다.
+Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 Canvas로, 소리는 전부 Web Audio 합성으로 만들기 때문에 외부 텍스처·모델·사운드 파일·CDN이 없습니다. 예외는 함께 싣는 CC0 노을 HDRI 한 장(`public/hdri/`)뿐이고, 실행 중에 외부로 나가는 요청은 없습니다.
 
 ## 세계관
 
@@ -36,7 +36,7 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 
 ## 그래픽
 
-장난감 같은 로우폴리 느낌을 덜고 거친 전장 분위기로 바꿨습니다. 여전히 텍스처·모델 파일 없이 셰이더와 코드로만 그립니다.
+장난감 같은 로우폴리 느낌을 덜고 거친 전장 분위기로 바꿨습니다. 노을 하늘의 HDRI 한 장(v0.10.1) 말고는 텍스처·모델 파일 없이 셰이더와 코드로만 그립니다.
 
 - **후처리** (`view/post.ts`): 빛 번짐, 해에서 뻗는 빛줄기, 색 보정(채도를 낮추고 대비를 올림), 비네트, 필름 그레인, 선명화. 환경 프리셋마다 값이 다릅니다. 모바일에서는 빛줄기·선명화·색수차를 끕니다.
 - **표면 질감**: 벽과 바닥에 얼룩, 빗물 자국, 밑동의 때, 잔 요철이 생깁니다. 콘크리트 벽은 엇갈려 쌓은 블록 무늬가 보입니다.
@@ -47,6 +47,38 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 - **나무**: 잎 뭉치의 윤곽을 흩뜨리고 잎사귀 결을 넣었습니다.
 
 조작·판정·밸런스·맵 충돌은 그대로입니다.
+
+## v0.10.1에 추가된 것
+
+가로로 든 휴대폰의 HUD를 정리하고, 캠페인 네 막의 전장 연출과 하늘·색을 다시 손봤습니다. 막의 순서, 승패, 점수, 조작, 무전, 저장은 v0.10.0과 같습니다.
+
+### 가로 휴대폰 HUD
+
+높이 480px 이하의 가로 화면에서만 바뀝니다. 844×390, 844×360, 667×375에서 배너·전선·수류탄 경고·킬피드·엄폐 게이지를 한꺼번에 띄워 놓고 HUD와 터치 단추가 서로 겹치지 않는지 쟀습니다.
+
+| 겹치던 것 | 지금 자리 |
+| --- | --- |
+| 배너 · 전선 막대 · 수류탄 경고 · 거점 원 | 수류탄 경고는 오른쪽 위 메뉴 단추 아래로, 전선은 상단 바 밑 한 줄로, 배너는 그 아래 얇은 줄로 |
+| 메뉴 단추 넷과 터치 단추 | 상단 바와 같은 줄의 오른쪽 끝에 40px 단추 넷 |
+| 킬피드와 사격 단추 | 미니맵 오른쪽 열에 세 줄까지 |
+| 오른쪽 터치 단추끼리 | 사격 단추를 감싸는 배치. 지름 44px 이상, 간격 6px 이상 |
+| 엄폐 게이지와 이동 스틱 | 미니맵 바로 아래 |
+
+### 전장 연출
+
+- **제1막 상륙**: 함포가 토치카를 다 지운 뒤에도 방벽 위 기관총 진지 셋과 소총수 다섯이 계속 쏘고, 바다와 배 둘레에 포탄이 떨어집니다. 교두보 A를 점령하면 끝납니다. 맞은 자리는 9~13초 비었다가 다시 채워집니다. 옆 상륙정 두 척이 정해진 때에 맞아 기울고, 먼저 내린 전우 여덟이 차례로 쓰러집니다. 자유 해안과 다중 시점 상륙전에서도 같습니다.
+- **제5막 적 공수 저지**: 방어선 둘레의 대공포 진지 넷이 사수와 함께 빨강·초록·노랑 예광탄을 쏩니다. 적 수송기 편대가 지나갈 때마다 정해진 기체를 스스로 떨어뜨리고, 그 수는 플레이어의 기록과 따로 셉니다.
+- **제6막 폭격기 엄호 사수**: 기체에 도장, 패널 선, 파란 마름모와 쉐브론 표식, 번호, 항법등이 생겼습니다. 첫 파도 뒤 10초와 25초에 동료 폭격기가 한 대씩 맞아 불타며 떨어집니다. 한 대에 편대 내구도가 5 줄지만 그것만으로 지지는 않습니다.
+- **제7막 아군 공수 강하**: 수송기 일곱 대가 함께 날고, 대공포에 세 대가 정해진 때에 떨어집니다. 내 수송기는 문 옆의 초록 불로 알아봅니다.
+
+새로 나오는 것들은 보이고 들릴 뿐, 착지 수·방어선·웨이브 규칙과 난수 순서를 건드리지 않습니다.
+
+### 하늘과 색
+
+- **HDRI 하늘과 환경광**: 노을에서는 HDRI의 하늘을 그대로 깔고 안개와 지평선 색도 거기서 읽습니다. 땅과 건물이 찍힌 부분은 쓰지 않습니다. 환경맵(IBL)은 세 프리셋 모두에 걸리고, 흐림과 밤은 밝기만 받아 잿빛과 남색으로 눌러 씁니다.
+- **폴백**: 읽는 동안이나 읽지 못했을 때는 v0.10.0의 절차적 하늘 그대로입니다. 오류 화면이나 기다리는 시간은 없습니다.
+- **컬러 그레이딩**: 어두운 곳은 청록, 밝은 곳은 호박색으로 끌고, 약한 번짐·비네트·필름 입자를 세 프리셋에 같은 방향으로 겁니다. 톤 매핑은 ACES Filmic입니다.
+- **성능**: 후처리의 패스와 렌더 타깃 수는 그대로입니다. 하늘은 셰이더 한 번 안에서 읽고, 도장·대공포·병사는 인스턴스로 그립니다. HDRI는 1.4MB이고 게임이 뜬 뒤에 받습니다. 원본의 이름·작성자·라이선스는 `public/hdri/CREDITS.md`에 있습니다.
 
 ## 10주차에 추가된 것: 12단계 캠페인 「연막·근접·장갑」
 
@@ -451,8 +483,10 @@ src/core/   순수 게임 규칙 (DOM·three.js 없음, 테스트 대상)
             airdrop 적 공수 저지 · bomber 폭격기 터렛 · drop 강하와 지상 합류 · dogfight 공중전
             flight 탄 비행·예측 조준·선회 (폭격기·공중전 공용) · fieldmap 들판과 마을 맵
             campaign6 여섯 막의 순서·기록·총점 · tank 전차전 규칙과 탄도 · front 전차 전선 맵
+            resistance 해변의 잔존 저항 · firstwave 첫 파도의 희생 · losses 편대에서 떨어지는 기체 · battery 아군 대공포
+            hdri HDRI의 자리·폴백·환경광 세기 · grading 프리셋별 컬러 그레이딩
 src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식, 중계기, 구축함·잔해·구덩이(naval), 대공포·공격기(aa), 전차와 추격 카메라(tank), 전차 전선(front), 비행기·낙하산(planes), 구름바다와 먼 땅(sky)
-            연기(smoke)
+            연기(smoke), HDRI 하늘과 환경맵(hdri), 후처리(post)
 src/view/missions/  제5~10막의 장면. 막에 들어갈 때 동적 import로 내려받는다
 src/ui/     HUD, 분대 명령·점수판·장비 설정, 브리핑·무전·작전 기록·엔딩 화면
             campaign 캠페인 화면 · briefmap 전술 지도 SVG · overlays 뒤로가기로 창 닫기 · tabs 탭
@@ -463,7 +497,8 @@ src/input.ts  키보드·마우스·터치    src/audio.ts  사운드 합성
 src/game.ts   루프, 카메라, 화면 상태    src/multiview.ts  다중 시점 상륙전의 진행
 src/campaign12.ts  12단계 캠페인의 진행과 저장    src/tankfront.ts  전차 막의 진행(규칙과 화면·소리 잇기)
 src/missions/  제5~10막의 진행: 입력 → 규칙(core) → 화면·HUD·소리
-tests/      Vitest 815개 (9주차까지 692 + 10주차 123: campaign12 35 · cqb 32 · antitank 32 · smoke 24)
+src/beach.ts  해변의 저항과 첫 파도의 진행    public/hdri/  노을 HDRI와 출처
+tests/      Vitest 898개 (v0.10.0까지 815 + v0.10.1 83: v101-visual 27 · losses 20 · beach 19 · battery 17)
 ```
 
 `core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 시가전이 `layout.ts`, 해안이 `landmap.ts`, 제5·7막의 들판이 `fieldmap.ts`, 제9막의 벙커가 `bunkermap.ts`, 제10막의 교차로가 `crossmap.ts`이고, 각 파일 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
@@ -552,9 +587,14 @@ window.__IRONFRONT__.getState();
 //   stealth: { exposed, lastNoiseAt: { x, z, time } | null, noiseRadius },
 //   feel: { hitstopMs, hitstopLeft, shake, recoil },   // hitstopMs는 마지막 값을 1초 남긴다, recoil은 도
 //   environment: { preset: 'overcast' | 'dusk' | 'night', rain, fog },
+//   visual: { hdri: { loaded, using, source: 'hdri' | 'procedural' }, ibl, toneMapping: 'ACESFilmic',
+//             grading: { enabled, bloom, splitShadow, splitLight, vignette, grain } },   // 끄면 0과 '#ffffff'
+//   hudStress,                                    // debug.hudStress()가 켜져 있는지
 //   mode: 'city' | 'landing',
 //   landing: { active, phase: 'idle' | 'ramp' | 'charge' | 'done' | 'skipped',
-//              elapsed, duration, ramp, craft: { x, z } },      // ramp는 0(닫힘)~1(열림)
+//              elapsed, duration, ramp, craft: { x, z },        // ramp는 0(닫힘)~1(열림)
+//              resistance: { active, mgnests, infantry, shells, pillboxesAlive },   // 지금 쏠 수 있는 자리 수, shells는 떨어진 포탄
+//              allyFallen, boats: [{ id: 1 | 2, hit, sunk }] },   // 첫 파도에서 쓰러진 전우, 맞은 옆 배
 //   frontline: { stage: 1 | 2 | 3, name,          // 시가전이면 null
 //                stages: [{ point: 'A' | 'B' | 'C', id: 'beach' | 'breach' | 'cliff', label,
 //                           status: 'locked' | 'open' | 'captured' | 'contested', progress, owner }],
@@ -642,19 +682,24 @@ window.__IRONFRONT__.getState();
 //   cut, open, tank,                              // campaign6과 같다
 //   airdrop: { active, wave, waves, inbound, downed, landed, total, left, lineHp, done, failed, sec,
 //              mine, cleared,                     // 플레이어가 떨어뜨린 수, 치운 수
+//              aa: { guns, firing, aiDowned },    // 아군 대공포. aiDowned는 downed·mine과 따로 센다
 //              targets: [{ id, state: 'fall' | 'downed' | 'ground' | 'body', x, y, z }] },
 //   bomber: { active, yaw, pitch, heat, overheated, firing, status: '사격 가능' | '과열' | '식는 중', formation, wave, waves,
 //             kills, total, shots, hits, accuracy, bombed, threat, done, failed, sec,   // bombed: 폭격 지점을 지났는지
+//             wingmen: [{ id, hit, down }], formationLost,   // 동료 폭격기 넷, 맞은 수
 //             targets: [{ id, state: 'attack' | 'break' | 'turn' | 'falling', alive, hp, dist, x, y, z }] },
 //   drop: { active, phase: 'plane' | 'fall' | 'ground', alt, x, z, vx, vy, vz, door, green, canopy,   // door·canopy는 0~1
 //           zone: { x, z, r }, distance, error, inside,   // distance: 지금 거리, error: 착지 오차(내리기 전 -1)
 //           expose, hp, wind: { x, z }, lights: [{ x, z, tracking }],
+//           planes: [{ id, hit, down }],         // 함께 나는 수송기 일곱
 //           manned, foes, kills, deaths, done, failed, sec },   // manned: 낙하산을 조종하는 중인지, foes: 남은 적 소대
 //   dogfight: { active, x, y, z, yaw, pitch, bank, speed, throttle, boost, burning, firing, hp, wave, waves,
 //               kills, mateKills, total, left, allies, shots, hits, accuracy,
 //               tail, stray, withdrawn, done, failed, sec,   // tail: 뒤를 문 적까지의 거리 | null, stray: 싸움터 밖
 //               targets: [{ id, hp, mode: 'chase' | 'evade' | 'extend', dist, x, y, z }] } }
 ```
+
+`airdrop`, `bomber`, `drop`은 `getState()` 바로 아래에도 같은 값으로 있습니다.
 
 `getState().campaign6`도 그대로 있습니다. 같은 진행을 옛 여섯 막의 번호(0~5, 제11막이 5)로 옮긴 값입니다. 새 막을 하는 동안 `stage`는 `null`입니다.
 
@@ -738,6 +783,19 @@ window.__IRONFRONT__.getState();
 | `completeAA()` | 남은 편대를 모두 격추하고 완료 카드로 넘어간다 |
 | `skipMultiviewCut()` | 전환 컷신을 건너뛴다 |
 | `multiviewAgain()` | 완료 카드에서는 처음부터, 실패 카드에서는 그 시점부터 다시 한다 |
+
+v0.10.1에 늘어난 함수입니다.
+
+| 함수 | 하는 일 |
+| --- | --- |
+| `hudStress(on?)` | 매치 중에 배너, 전선 막대, 「수류탄! 1.9초」 경고, 킬피드, 엄폐 게이지를 한꺼번에 띄우고 이어 간다. 비우면 뒤집는다. 켜져 있는지 돌려준다 |
+| `setHDRI(on)` | HDRI 하늘과 환경광을 켜고 끈다. 끄면 절차적 하늘. 지금 HDRI를 쓰는지 돌려준다(읽지 못했으면 켜도 `false`) |
+| `setGrading(on)` | 컬러 그레이딩을 켜고 끈다. 끄면 후처리 없이 원색으로 나온다 |
+| `visual()` | `getState().visual`에 HDRI 주소와 상태, 프리셋, 노출, 환경광 세기를 더해 돌려준다. 타이틀에서도 된다 |
+| `bomberWingmanHit()` | 다음 동료 폭격기를 바로 맞히고 그 id를 돌려준다. 남은 것이 없으면 `null` |
+| `dropPlaneHit(n?)` | 함께 나는 수송기 n대(기본 1)를 맞히고 그 수를 돌려준다 |
+| `airdropAAFire(on?)` | 아군 대공포를 계속 쏘게 하거나(비우거나 `true`) 멈춘다(`false`). `null`이면 다시 스스로 정한다 |
+| `airdropAADown(n?)` | 대공포가 적 수송기 n대(기본 1, 한 편대에 셋까지)를 떨어뜨리고 그 수를 돌려준다 |
 
 12단계 캠페인과 연막 함수입니다. `cqb`와 `atk` 함수는 그 막에서만 동작하고, 아니면 `false`, `null`, `0`을 돌려줍니다.
 
@@ -936,11 +994,32 @@ window.__IRONFRONT__.getState();
 | **제10막 교차로** | 87 / 145,872 | 86 / 139,656 |
 | 제11막 절벽 | 94 / 268,052 | 90 / 261,090 |
 
-두 막의 화면도 들어갈 때 내려받습니다(벙커 2.11 kB, 교차로 3.42 kB). 앱 본체 JS는 505.58 kB에서 565.82 kB(gzip 186.58 → 207.24 kB)로 늘었고, three.js 조각은 그대로입니다.
+v0.10.1에서 바뀐 막을 같은 목표(110 / 35만 이하)로 다시 쟀습니다. 네 방향을 보거나 기체를 떨어뜨리며 잰 최댓값이고, 모바일은 가로 844×390입니다.
+
+| 단계 | PC 1280×720 | 모바일 844×390 |
+| --- | --- | --- |
+| 제1막 상륙 | 94 / 318,188 | 94 / 314,438 |
+| 제4막 시가지 | 84 / 274,172 | 이번에 따로 재지 않음 |
+| 제5막 적 공수 저지 | 93 / 213,170 | 93 / 207,982 |
+| 제6막 폭격기 | 21 / 34,284 | 21 / 34,142 |
+| 제7막 수송기 문 | 36 / 58,704 | 이번에 따로 재지 않음 |
+| 제7막 낙하산 | 59 / 106,884 | 59 / 102,168 |
+| 제7막 지상 교전 | 88 / 163,876 | 이번에 따로 재지 않음 |
+
+10주차의 두 막도 들어갈 때 내려받습니다(벙커 2.11 kB, 교차로 3.42 kB). 앱 본체 JS는 505.58 kB에서 565.82 kB(gzip 186.58 → 207.24 kB)로 늘었고, three.js 조각은 그대로입니다.
 
 ## 스크린샷
 
 장면은 위의 `debug` 함수로 재현했습니다.
+
+### v0.10.1
+
+| | |
+| --- | --- |
+| ![가로 휴대폰 HUD: 배너·전선·경고·킬피드·엄폐 게이지를 모두 띄운 상태](docs/screenshots/land-v101-hud.jpg) | ![제1막: 상륙 도중 맞은 옆 배](docs/screenshots/pc-v101-landing-boat.jpg) |
+| ![제1막: 방벽 위에 남은 기관총과 소총수](docs/screenshots/pc-v101-landing-resist.jpg) | ![제5막: 불을 뿜는 아군 대공포 진지](docs/screenshots/pc-v101-aa.jpg) |
+| ![제6막: 불붙은 동료 폭격기](docs/screenshots/pc-v101-bomber-loss.jpg) | ![제7막: 문 밖에서 불타며 떨어지는 수송기](docs/screenshots/pc-v101-drop-loss.jpg) |
+| ![HDRI 하늘과 그레이딩을 켠 해변](docs/screenshots/pc-v101-look-on.jpg) | ![같은 자리에서 둘 다 끈 모습](docs/screenshots/pc-v101-look-off.jpg) |
 
 ### 12단계 캠페인
 
@@ -1080,7 +1159,10 @@ window.__IRONFRONT__.getState();
 - 연막 구름은 좁은 통로에서 벽에 막혀 잘립니다. 막힌 만큼 통로를 따라 더 길게 퍼지지는 않습니다.
 - 새 막의 난이도는 사람을 흉내 낸 사격 봇으로만 맞췄습니다. 사람이 해 보며 다듬지는 못했습니다.
 - 제8막의 적은 땅과 구름을 이용하지 않습니다. 아군은 보통 끝까지 살아남습니다.
-- 제6막에서 다른 폭격기는 따로 부서지지 않습니다. 편대 전체의 내구도만 있습니다.
+- 제6막에서 다른 폭격기 두 대는 정해진 때에 떨어집니다. 적기를 더 많이 막아도 살릴 수 없고, 나머지는 편대 전체의 내구도만 있습니다.
+- 방벽 위의 저항, 해안의 포격, 아군 대공포는 보이고 들릴 뿐 병사를 다치게 하지 않습니다. 대공포 진지는 몸과 총알을 막지 않습니다.
+- HDRI 하늘은 해의 왼쪽 절반을 접어 쓰므로 좌우가 대칭입니다.
+- v0.10.1의 화면은 헤드리스 소프트웨어 렌더러로만 확인했습니다. 실제 휴대폰의 프레임과 노치 옆 여백은 재지 못했습니다.
 - 전차의 적과 아군은 정해진 길을 따라 움직입니다. 플레이어를 우회하거나 쫓아오지 않습니다.
 - 멀리 떨어지는 아군 포격은 화면과 소리뿐이고 적을 부수지 않습니다.
 - 다중 시점 상륙전은 시점 도중에 저장되지 않습니다. 새로고침하면 시점 1부터 다시 시작합니다.
@@ -1088,7 +1170,7 @@ window.__IRONFRONT__.getState();
 - 함포가 남긴 구덩이는 보이기만 합니다. 봇과 플레이어의 발이 빠지거나 몸을 숨겨 주지 않습니다.
 - 해안의 해변·배치·방벽·절벽·물기둥 스크린샷은 5주차 모습입니다.
 - 시가전 스크린샷은 타이틀·주간 흐림·황혼·컨테이너 야적장·야간만 새 그래픽입니다. 나머지는 이전 모습입니다.
-- 후처리는 끌 수 없습니다. 실제 기기에서 프레임이 모자라면 화질 설정이 필요합니다.
+- 후처리는 화면에서 끌 수 없습니다(`debug.setGrading(false)`만 있습니다). 실제 기기에서 프레임이 모자라면 화질 설정이 필요합니다.
 - 대정전까지 남은 20분은 이야기 속 시간입니다. 승패는 티켓으로만 정해지고 제한 시간은 없습니다.
 - 봇의 길찾기는 엄폐물이 부서져도 그대로여서, 봇은 빈자리를 돌아갑니다.
 - 봇은 날아오는 수류탄을 피하지 않습니다.
