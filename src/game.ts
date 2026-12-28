@@ -1976,6 +1976,8 @@ export class Game {
     /** 과열 정도를 0..100으로 정한다. 비우면 바로 과열이다. */
     bomberHeat: (n?: number): boolean => this.six.bomber.heat(n),
     bomberKill: (n?: number): number => this.six.bomber.kill(n),
+    /** 다음 동료 폭격기를 지금 맞힌다. 맞은 동료의 차례를 돌려준다. */
+    bomberWingmanHit: (): number | null => this.six.bomber.wingmanHit(),
     bomberDamageFormation: (n: number): boolean => this.six.bomber.damage(n),
     completeBomber: (): boolean => this.six.bomber.complete(),
     /** 제7막. 초록 불을 기다리지 않고 문에서 뛴다. */
