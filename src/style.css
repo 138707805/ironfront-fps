@@ -5638,10 +5638,12 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     font-size: 15.5px;
   }
   #airdrop-hud .warn {
-    top: calc(196px + var(--st));
+    top: calc(226px + var(--st));
+    left: calc(10px + var(--sl));
+    translate: none;
   }
   #airdrop-hud .msg {
-    top: calc(238px + var(--st));
+    top: calc(266px + var(--st));
     font-size: 15px;
   }
   #airdrop-hud .meter {
@@ -5729,8 +5731,33 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"]) #banner {
     top: calc(186px + var(--st));
   }
+  [data-view="drop"] #banner {
+    top: calc(304px + var(--st));
+  }
+}
+@media (max-width: 760px) and (max-height: 700px) {
+  [data-sky="ground"] #banner {
+    top: calc(265px + var(--st));
+  }
 }
 @media (max-width: 380px) {
+  #bomber-hud .left {
+    width: 180px;
+  }
+  #bomber-hud .msg {
+    translate: -70% 0;
+    font-size: 13.5px;
+  }
+  #dogfight-hud .mid {
+    padding-inline: 7px;
+  }
+  #dogfight-hud .mid b {
+    margin-right: 4px;
+    font-size: 15px;
+  }
+  #dogfight-hud .mid span {
+    font-size: 12px;
+  }
   #touch #t-dogfight-boost {
     --x: 116px;
   }
