@@ -114,6 +114,25 @@ export const ENVIRONMENTS: Record<EnvId, Environment> = {
     },
   },
 };
+/** 하늘의 막에서만 쓰는 하늘. 고르는 프리셋이 아니다. */
+/** 제6막: 해를 바라보고 나는 새벽. 적기가 묻히지 않게 빛번짐을 줄인다. */
+export const DAWNLIGHT: Environment = { ...ENVIRONMENTS.dusk, label: '새벽', glare: 0.35, air: { ...ENVIRONMENTS.dusk.air, halo: [0.4, 0.42, 0.5] } };
+/** 제7막: 위에서 내려다보아도 들판과 마을이 읽히는 달밤 */
+export const MOONLIT: Environment = {
+  ...ENVIRONMENTS.night, label: '달밤', sun: { color: 0xa9c4ff, power: 3 }, sky: { top: 0x7f9cf0, ground: 0x4a5478, power: 2.1 }, ambient: { color: 0x7f92d0, power: 1.25 },
+};
+/** 제8막: 맑은 오후 */
+export const CLEAR: Environment = {
+  ...ENVIRONMENTS.overcast, label: '맑음', rain: 0, sunY: 0.62, disc: 1, cirrus: 0.5, sun: { color: 0xfff0d6, power: 3.6 }, sky: { top: 0x9cc4f4, ground: 0x8f9a7c, power: 2 },
+  ambient: { color: 0xdfeaf8, power: 0.55 }, shadow: { depth: 0.9, blur: 2 }, cloud: { color: 0xf6f8fb, opacity: 0.9 }, glare: 0.7,
+  air: {
+    hazeW: [0.62, 0.75, 0.87], haze: [0.72, 0.82, 0.9], hazeE: [0.93, 0.92, 0.86],
+    midW: [0.42, 0.62, 0.85], midE: [0.56, 0.73, 0.89], highW: [0.24, 0.45, 0.75], highE: [0.33, 0.55, 0.81], zenith: [0.13, 0.31, 0.62],
+    cirrusW: [0.86, 0.91, 0.96], cirrusE: [0.97, 0.97, 0.95], rockW: [0.36, 0.48, 0.6], rockE: [0.45, 0.55, 0.62],
+    halo: [0.5, 0.72, 0.95], waterSky: [0.36, 0.55, 0.76], waterDeep: [0.05, 0.24, 0.36], glint: [1.2, 1.1, 0.9],
+    foam: [0.95, 0.98, 1], dust: [1, 1, 1],
+  },
+};
 export const ENV_IDS = ['overcast', 'dusk', 'night'] as const satisfies readonly EnvId[];
 /** 저장된 값이나 자동 검증에서 온 이름. 모르는 이름이면 기본(황혼)이다. */
 export const readEnv = (raw: string | null): EnvId => ENV_IDS.find((id) => id === raw) ?? DEFAULT_ENV;

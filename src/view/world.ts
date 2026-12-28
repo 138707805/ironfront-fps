@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALF_X, HALF_Z, STREAM, type Layout, type PointDef, type Prop, type Rect } from '../core/layout';
+import { RIVER } from '../core/fieldmap';
 import type { Sim } from '../core/sim';
 import { DEFAULT_ENV, ENVIRONMENTS, type Environment } from '../core/environment';
 import { damp, noise2, smooth } from '../core/math';
@@ -8,7 +9,7 @@ import { AIR, HAZE_GLSL, makeSky, makeSunGlow, setAir, SUN } from './atmosphere'
 import { addSurface, GeoBuilder, hiddenFaces, NOISE_GLSL, shadowRange, WET } from './build';
 import { CoastView } from './coast';
 import { CoverView } from './covers';
-import { coastTexture, flagAtlas, groundTexture, softDot } from './textures';
+import { coastTexture, fieldTexture, flagAtlas, groundTexture, softDot } from './textures';
 import { Weather } from './weather';
 
 export const TEAM_COLOR = { ally: 0x3c9dff, enemy: 0xff4c38, neutral: 0xd2d3d6 } as const;
@@ -154,6 +155,22 @@ function hills(sea: boolean): THREE.BufferGeometry {
   return g;
 }
 
+/** 낙하산에서 내려다보면 밭이 맵 밖 비탈까지 이어진다 */
+function farmland(m: THREE.Material): void {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFp = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vFp;\n${NOISE_GLSL}`).replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+      vec2 fW = vFp.xz + (vec2(sNoise(vFp.xz * 0.02), sNoise(vFp.xz * 0.02 + 9.0)) - 0.5) * 14.0;
+      vec2 fG = fW / vec2(27.0, 23.0);
+      fG.x += floor(fG.y) * 0.4;
+      float fH = sHash(floor(fG));
+      vec3 fC = fH < 0.25 ? vec3(0.36, 0.25, 0.07) : fH < 0.45 ? vec3(0.16, 0.1, 0.05) : fH < 0.75 ? vec3(0.1, 0.16, 0.045) : vec3(0.15, 0.17, 0.06);
+      vec2 fE = min(fract(fG), 1.0 - fract(fG)) * vec2(27.0, 23.0);
+      fC = mix(fC * (0.8 + 0.4 * sNoise(vFp.xz * 0.3)), vec3(0.06, 0.09, 0.03), 1.0 - smoothstep(0.5, 1.5, min(fE.x, fE.y)));
+      diffuseColor.rgb = mix(fC, diffuseColor.rgb, smoothstep(4.0, 20.0, vFp.y));`);
+  };
+}
+
 /** 후광 점: 가로등·경고등·태양빛 */
 function glows(props: Prop[], colors: number[], time: { value: number }): THREE.Points {
   const g = new THREE.BufferGeometry();
@@ -181,7 +198,7 @@ function glows(props: Prop[], colors: number[], time: { value: number }): THREE.
   return m;
 }
 
-function waterMaterial(time: { value: number }): THREE.ShaderMaterial {
+function waterMaterial(time: { value: number }, at: Rect): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     uniforms: { uTime: time, uAir: AIR },
@@ -209,7 +226,7 @@ function waterMaterial(time: { value: number }): THREE.ShaderMaterial {
         vec3 sky = mix(hazeColor(R), AIR_WATER_SKY, smoothstep(0.08, 0.7, R.y));
         vec3 c = mix(AIR_WATER_DEEP, sky, fres);
         c += AIR_GLINT * pow(max(dot(R, SUN), 0.0), 90.0);
-        float edge = min(vP.x - ${STREAM.x0.toFixed(1)}, ${STREAM.x1.toFixed(1)} - vP.x);
+        float edge = min(vP.x - ${at.x0.toFixed(1)}, ${at.x1.toFixed(1)} - vP.x);
         float foam = smoothstep(0.62, 0.75, noise(uv * 3.0 + vec2(0.0, -uTime * 0.7)) + smoothstep(1.4, 0.0, edge) * 0.3);
         c = mix(c, AIR_FOAM, foam * 0.35);
         c = mix(c, hazeColor(V), hazeAmount(ray));
@@ -301,7 +318,7 @@ export class World {
     scene.add(new THREE.Mesh(lit.build(), this.windows));
 
     // --- 바닥 ---
-    const gmat = new THREE.MeshStandardMaterial({ map: layout.coast ? coastTexture() : groundTexture(), roughness: 0.94, metalness: 0 });
+    const gmat = new THREE.MeshStandardMaterial({ map: layout.coast ? coastTexture() : layout.mode === 'field' ? fieldTexture() : groundTexture(), roughness: 0.94, metalness: 0 });
     addSurface(gmat, true, !mobile);
     const ground = new THREE.Mesh(mergeGeometries([
       floor({ x0: -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }, 0),
@@ -309,17 +326,17 @@ export class World {
     ]), gmat);
     ground.receiveShadow = true;
     scene.add(ground);
-    const hillMesh = new THREE.Mesh(hills(!!layout.coast), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    const hillMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    if (layout.mode === 'field') farmland(hillMat);
+    const hillMesh = new THREE.Mesh(hills(!!layout.coast), hillMat);
     scene.add(hillMesh);
 
     this.coast = layout.coast && new CoastView(layout.coast, this.time);
     if (this.coast) scene.add(this.coast.group);
     else {
-      const water = new THREE.Mesh(
-        new THREE.PlaneGeometry(STREAM.x1 - STREAM.x0, HALF_Z - STREAM.z0).rotateX(-Math.PI / 2),
-        waterMaterial(this.time),
-      );
-      water.position.set((STREAM.x0 + STREAM.x1) / 2, 0.05, (STREAM.z0 + HALF_Z) / 2);
+      const at = layout.mode === 'field' ? RIVER : { ...STREAM, z1: HALF_Z };
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(at.x1 - at.x0, at.z1 - at.z0).rotateX(-Math.PI / 2), waterMaterial(this.time, at));
+      water.position.set((at.x0 + at.x1) / 2, 0.05, (at.z0 + at.z1) / 2);
       scene.add(water);
     }
 

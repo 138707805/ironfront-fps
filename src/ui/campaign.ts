@@ -5,8 +5,8 @@ import type { Layout } from '../core/layout';
 import { JAMMERS } from '../core/jammer';
 import type { Team } from '../core/math';
 import type { Sim } from '../core/sim';
-import { stageName } from '../core/campaign6';
-import { CAMPAIGN, CAMPAIGN6, DIARIES, LOGS, NOVA, SQUADS, teamOf, type ActNo, type Line, type StageNo } from '../story';
+import { isSky, stageName10, STAGES10 } from '../core/campaign10';
+import { CAMPAIGN, CAMPAIGN10, CAMPAIGN6, DIARIES, LOGS, NOVA, SQUADS, teamOf, type ActNo, type Line, type Stage10No } from '../story';
 import { briefMap, frontMap } from './briefmap';
 import { Overlays } from './overlays';
 import { showTab, wireTabs } from './tabs';
@@ -40,7 +40,7 @@ export interface CampaignHooks {
   /** opening: 상륙 연출을 보고 시작할지 */
   start(act: ActNo, opening: boolean): void;
   /** 통합 캠페인의 막으로 출격한다 */
-  launch(stage: StageNo, opening: boolean): void;
+  launch(stage: Stage10No, opening: boolean): void;
   /** 디브리프를 덮었다. next가 아니면 타이틀로 나간다. */
   leave(next: boolean): void;
   reset(): void;
@@ -52,7 +52,7 @@ export class CampaignUi {
   /** 브리핑 카드에 펼친 막 */
   act: ActNo = 1;
   /** 통합 캠페인의 막을 펼쳤다면 그 번호 */
-  private stage: StageNo | null = null;
+  private stage: Stage10No | null = null;
   tab: JournalTab = 'log';
   private readonly brief = $<HTMLDialogElement>('campaign-brief');
   private readonly debrief = $<HTMLDialogElement>('debrief');
@@ -135,17 +135,17 @@ export class CampaignUi {
     return this.brief.open;
   }
   /** stage: 통합 캠페인의 막으로 펼칠 때의 번호. 새로 생긴 막은 글이 따로 있다. */
-  openBrief(act: ActNo, layout: Layout, stage: StageNo | null = null): void {
+  openBrief(act: ActNo, layout: Layout, stage: Stage10No | null = null): void {
     this.act = act;
     this.stage = stage;
-    const own = stage === 0 || stage === 2 || stage === 3 ? CAMPAIGN6.briefs[stage] : null;
+    const own = stage === 0 || stage === 2 || stage === 3 ? CAMPAIGN6.briefs[stage] : stage !== null && isSky(stage) ? CAMPAIGN10.briefs[stage] : null;
     const a = own ?? actOf(act);
     const goals = own ? own.goals.map((g) => ({ label: g.replace('*', ''), optional: g.endsWith('*') })) : objectives(act, null);
     const el = this.brief;
-    const { name, code } = stage === null ? CAMPAIGN : CAMPAIGN6;
+    const { name, code } = stage === null ? CAMPAIGN : CAMPAIGN10;
     el.querySelector('.kicker')!.textContent = `${name} · ${code}`;
-    $('campaign-brief-title').textContent = stage === null ? `제${act}막 ${a.title}` : stageName(stage);
-    el.querySelector('.facts')!.innerHTML = [['코드네임', a.code], ['시각', a.time], ['장소', a.place]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+    $('campaign-brief-title').textContent = stage === null ? `제${act}막 ${a.title}` : stageName10(stage);
+    el.querySelector('.facts')!.innerHTML = [['코드네임', a.code], ['시각', stage === null ? a.time : STAGES10[stage]!.time], ['장소', a.place]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
     el.querySelector('.pages')!.innerHTML = `
       <div class="plan"><div class="brief-map" data-testid="brief-map">${stage === 3 ? frontMap() : briefMap(layout, act, stage)}</div>
         <dl class="forces"><div><dt>아군</dt><dd>${a.forces.ally}</dd></div><div data-team="enemy"><dt>적</dt><dd>${a.forces.enemy}</dd></div></dl></div>

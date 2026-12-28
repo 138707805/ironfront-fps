@@ -34,6 +34,8 @@ const REGEN_RATE = 22;
 /** 봇 탄환 피해 보정: 플레이어가 순삭되지 않으면서 봇끼리는 교전이 늘어지지 않게 */
 export const BOT_VS_PLAYER = 0.42;
 const BOT_VS_BOT = 0.6;
+/** 하늘의 낙하산은 플레이어의 몫이다: 봇은 좀처럼 떨어뜨리지 못한다 */
+const BOT_VS_CHUTE = 0.3;
 /** 봇의 빗나간 탄에 엄폐물이 금세 사라지지 않게 */
 const BOT_VS_COVER = 0.3;
 const SPAWN_SHIELD = 1.5;
@@ -60,6 +62,16 @@ export interface SpawnOption {
   /** 잠긴 이유 (선택 가능하면 빈 문자열) */
   reason: string;
 }
+/**
+ * 보통 규칙 위에 얹는 임무. 적의 등장과 승패를 대신 정하고, 적은 스스로 되살아나지 않는다.
+ * 티켓은 줄지 않는다.
+ */
+export interface Mission {
+  /** 지금 다투는 거점 */
+  live(points: readonly Point[]): readonly Point[];
+  step(sim: Sim, dt: number): void;
+  judge(sim: Sim): Team | null;
+}
 export type Cause = WeaponId | 'grenade' | 'barrel' | 'pillbox';
 
 export interface Soldier extends Body {
@@ -82,6 +94,8 @@ export interface Soldier extends Body {
   deaths: number;
   /** 이름 없는 해변 수비병 */
   garrison: boolean;
+  /** 낙하산에 매달려 있는 동안: 걷지도 쏘지도 않고, 자리는 임무가 정한다 */
+  chute: boolean;
 }
 
 export interface PlayerInput {
@@ -211,8 +225,9 @@ export class Sim {
    * demo: 타이틀 배경용. 플레이어 없이 봇만 싸우고 티켓은 줄지 않는다.
    * fitting: 고른 부착물. 도중에 바꾸면 다음 스폰부터 단다.
    * act: 캠페인의 막. 0이면 자유 모드다.
+   * mission: 캠페인에서만 쓰는 임무 규칙. 없으면 보통 규칙이다.
    */
-  constructor(layout: Layout, readonly nav: Nav, seed: number, readonly demo = false, public fitting: Fitting = noFitting(), readonly act: ActNo | 0 = 0) {
+  constructor(layout: Layout, readonly nav: Nav, seed: number, readonly demo = false, public fitting: Fitting = noFitting(), readonly act: ActNo | 0 = 0, readonly mission: Mission | null = null) {
     this.jammers = (act === 2 ? JAMMERS : []).map(makeJammer);
     this.solids = [...layout.solids, ...this.jammers.map((j) => j.def.solid)];
     this.covers = makeCovers(layout.covers);
@@ -260,7 +275,7 @@ export class Sim {
     return {
       ...makeBody(0, 0, 0), id: this.soldiers.length, name, team, brain, loadout,
       yaw: 0, pitch: 0, hp: MAX_HP, alive: true, ads: 0, respawnT: 0,
-      diedAt: -99, shotAt: -99, hurtAt: -99, spawnAt: 0, kills: 0, deaths: 0, garrison: false,
+      diedAt: -99, shotAt: -99, hurtAt: -99, spawnAt: 0, kills: 0, deaths: 0, garrison: false, chute: false,
     };
   }
 
@@ -270,6 +285,7 @@ export class Sim {
   }
   /** 지금 점령할 수 있는 거점. 해안에서는 열린 단계 하나뿐이다. */
   get live(): readonly Point[] {
+    if (this.mission) return this.mission.live(this.points);
     return this.front ? [this.front.open] : this.points;
   }
 
@@ -422,7 +438,7 @@ export class Sim {
       s.loadout.update(s.brain ? dt : 0);
       if (!s.brain) continue;
       if (s.alive) {
-        if (!this.frozen) updateBot(this, s, dt);
+        if (!this.frozen && !s.chute) updateBot(this, s, dt);
       } else if ((s.respawnT -= dt) <= 0 && !this.spent(s)) this.spawn(s);
     }
     this.stepPillboxes(dt);
@@ -438,10 +454,11 @@ export class Sim {
       if (ev) this.settle(p, ev);
     }
     if (this.demo) return;
+    this.mission?.step(this, dt);
     if (this.uplink.step(dt)) this.events.push({ t: 'uplink', done: true });
     if (this.goalMet) this.outro += dt;
     // 해안에서는 거점이 티켓을 깎지 않고, 쓰러질 때만 줄어든다
-    if (!this.front && !this.outro) drainTickets(this.tickets, this.points, dt);
+    if (!this.front && !this.outro && !this.mission) drainTickets(this.tickets, this.points, dt);
     this.winner = this.judge();
     if (this.winner) this.events.push({ t: 'end', winner: this.winner });
   }
@@ -453,14 +470,15 @@ export class Sim {
   }
   /** 해안은 절벽을 점령하면 승리, 아군 티켓이 떨어지면 패배다. 캠페인은 막의 목표가 승리 조건이다. */
   private judge(): Team | null {
+    if (this.mission) return this.mission.judge(this);
     if (this.act && this.outro) return this.outro >= OUTRO ? 'ally' : null;
     if (!this.front && !this.act) return winnerOf(this.tickets);
     return !this.act && this.front!.done ? 'ally' : this.tickets.ally <= 0 ? 'enemy' : null;
   }
   /** 해안과 캠페인에서 티켓이 바닥난 적은 더 증원되지 않는다. 수비병은 첫 파도에만 나온다. */
   private spent(s: Soldier): boolean {
-    if (s.team !== 'enemy' || (!this.front && !this.act)) return false;
-    return this.tickets.enemy <= 0 || (s.garrison && !this.surging);
+    if (s.team !== 'enemy' || (!this.front && !this.act && !this.mission)) return false;
+    return !!this.mission || this.tickets.enemy <= 0 || (s.garrison && !this.surging);
   }
   /** 절벽을 잡은 뒤 지원을 요청한다. 송신을 막으려고 남은 적이 모두 몰려온다. */
   startUplink(): boolean {
@@ -730,7 +748,7 @@ export class Sim {
     const green = !v.brain && this.ashore && age < GUARD.until;
     const guard = green ? guardOf(age) : 1;
     if (!guard) return;
-    const dmg = raw * guard * (by.brain ? (v.brain ? BOT_VS_BOT : BOT_VS_PLAYER) : 1);
+    const dmg = raw * guard * (by.brain ? (v.brain ? BOT_VS_BOT : BOT_VS_PLAYER) * (v.chute ? BOT_VS_CHUTE : 1) : 1);
     v.hp = green ? Math.max(1, v.hp - dmg) : v.hp - dmg;
     v.hurtAt = this.time;
     const lethal = v.hp <= 0;

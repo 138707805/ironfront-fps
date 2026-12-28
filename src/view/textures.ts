@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import { CLIFF } from '../core/landmap';
 import { grassiness, HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD } from '../core/layout';
 import { mulberry32, noise2, type Rng } from '../core/math';
@@ -148,6 +149,88 @@ export function coastTexture(): THREE.CanvasTexture {
       c.fillStyle = 'rgba(240,236,222,.55)';
       c.fillText(t, 0, 0);
       c.restore();
+    }
+  });
+}
+
+/** 들판 맵의 바닥: 풀밭, 이랑이 보이는 밭, 흙길, 강바닥 */
+export function fieldTexture(): THREE.CanvasTexture {
+  const S = 12;
+  const rng = mulberry32(23);
+  return canvasTexture(HALF_X * 2 * S, HALF_Z * 2 * S, (c) => {
+    terrain(c, S, rng, (x, z) => {
+      const n = noise2(x * 0.4, z * 0.4);
+      const dry = noise2(x * 0.09 + 7, z * 0.09);
+      return mix(mix([104, 118, 60], [76, 98, 50], n), [152, 138, 84], Math.min(1, Math.max(0, (dry - 0.46) * 5)) * 0.7);
+    });
+    c.setTransform(S, 0, 0, S, HALF_X * S, HALF_Z * S);
+    // 밭: 바탕을 깔고 이랑을 따라 결을 긋는다
+    for (const p of PLOTS) {
+      const [base, dark, light] = [['#b79a4e', 'rgba(122,92,38,.5)', 'rgba(232,206,126,.45)'], ['#7d6144', 'rgba(52,36,24,.5)', 'rgba(160,128,92,.4)'], ['#67803f', 'rgba(46,70,30,.35)', 'rgba(150,172,86,.3)']][p.kind]!;
+      const [w, h] = [p.x1 - p.x0, p.z1 - p.z0];
+      c.fillStyle = base!;
+      c.fillRect(p.x0, p.z0, w, h);
+      for (let z = p.z0 + 0.3; z < p.z1; z += 0.62) {
+        for (const [o, col] of [[0, dark!], [0.26, light!]] as const) {
+          c.strokeStyle = col;
+          c.lineWidth = 0.2;
+          c.beginPath();
+          for (let x = p.x0; x <= p.x1; x += 1.5) c.lineTo(x, z + o + (noise2(x * 0.3, z) - 0.5) * 0.24);
+          c.stroke();
+        }
+      }
+      c.strokeStyle = 'rgba(70,62,36,.5)';
+      c.lineWidth = 0.7;
+      c.strokeRect(p.x0, p.z0, w, h);
+    }
+    const speckle = (x0: number, z0: number, x1: number, z1: number, n: number, cols: string[], sz: number): void => {
+      for (let i = 0; i < n; i++) {
+        c.fillStyle = cols[Math.floor(rng() * cols.length)]!;
+        const k = sz * (0.4 + rng());
+        c.fillRect(x0 + rng() * (x1 - x0), z0 + rng() * (z1 - z0), k, k * (0.5 + rng()));
+      }
+    };
+    // 강: 젖은 흙 → 자갈 → 바닥
+    for (const [grow, col] of [[2.4, '#8a734e'], [1.2, '#6c6048'], [0, '#3e5a5c']] as const) {
+      c.fillStyle = col;
+      c.beginPath();
+      for (let z = -HALF_Z; z <= HALF_Z; z++) c.lineTo(RIVER.x0 - grow + Math.sin(z * 0.3) * 0.7 + noise2(z * 0.4, 1), z);
+      for (let z = HALF_Z; z >= -HALF_Z; z--) c.lineTo(RIVER.x1 + grow + Math.sin(z * 0.27 + 2) * 0.7 - noise2(z * 0.4, 5), z);
+      c.fill();
+    }
+    speckle(RIVER.x0 - 2, -HALF_Z, RIVER.x1 + 2, HALF_Z, 800, ['#8b8374', '#5c5548', '#a39a86', '#4c5a55'], 0.36);
+    // 흙길과 두 줄 바퀴 자국
+    for (const [grow, col] of [[0.8, 'rgba(118,98,66,.5)'], [0, 'rgba(158,134,96,.85)']] as const) {
+      c.fillStyle = col;
+      for (const r of LANES) c.fillRect(r.x0 - grow, r.z0 - grow, r.x1 - r.x0 + grow * 2, r.z1 - r.z0 + grow * 2);
+    }
+    for (const r of LANES) {
+      const wide = r.x1 - r.x0 > r.z1 - r.z0;
+      const mid = wide ? (r.z0 + r.z1) / 2 : (r.x0 + r.x1) / 2;
+      const [a, b] = wide ? [r.x0, r.x1] : [r.z0, r.z1];
+      c.strokeStyle = 'rgba(96,74,48,.55)';
+      c.lineWidth = 0.42;
+      for (const s of [-0.85, 0.85]) {
+        c.beginPath();
+        for (let l = a; l <= b; l += 1.5) {
+          const o = mid + s + (noise2(l * 0.2, s) - 0.5) * 0.6;
+          if (wide) c.lineTo(l, o);
+          else c.lineTo(o, l);
+        }
+        c.stroke();
+      }
+      speckle(r.x0, r.z0, r.x1, r.z1, 500, ['rgba(90,72,50,.35)', 'rgba(206,184,144,.35)'], 0.3);
+    }
+    speckle(-HALF_X, -HALF_Z, HALF_X, HALF_Z, 2600, ['rgba(60,72,34,.35)', 'rgba(190,180,104,.3)', 'rgba(224,214,170,.35)'], 0.3);
+    // 포탄 구덩이
+    for (let i = 0; i < 22; i++) {
+      const [x, z, r] = [-34 + rng() * 46, (rng() * 2 - 1) * 46, 1 + rng() * 1.8];
+      const g = c.createRadialGradient(x, z, 0, x, z, r);
+      g.addColorStop(0, 'rgba(30,22,16,.75)');
+      g.addColorStop(0.6, 'rgba(64,46,30,.45)');
+      g.addColorStop(1, 'rgba(64,46,30,0)');
+      c.fillStyle = g;
+      c.fillRect(x - r, z - r, r * 2, r * 2);
     }
   });
 }

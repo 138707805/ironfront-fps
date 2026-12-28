@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { inZone, type Point } from '../core/conquest';
 import { ARC_TIME, bearing, HEAVY_DAMAGE, HitArcs, MAX_ARCS, STREAK_WINDOW, streakLabel } from '../core/feedback';
+import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import { CLIFF, SHORE } from '../core/landmap';
-import { HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD, type Layout } from '../core/layout';
+import { HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD, type Layout, type Rect } from '../core/layout';
 import { STAGES, type Frontline, type StageStatus } from '../core/frontline';
 import { clamp, type Vec3 } from '../core/math';
 import type { Pillbox } from '../core/pillbox';
@@ -112,7 +113,7 @@ export class Hud {
     this.pin('hq', l.bases.ally.x, l.bases.ally.z);
     l.points.forEach((p, i) => {
       this.pin(SPAWN_IDS[i + 1]!, p.x, p.z);
-      this.points[i]!.setAttribute('aria-label', l.coast ? `${p.id} ${p.name}` : `${p.id} 거점`);
+      this.points[i]!.setAttribute('aria-label', l.mode !== 'city' ? `${p.id} ${p.name}` : `${p.id} 거점`);
     });
     $('frontline').hidden = !l.coast;
     this.panel.key = '';
@@ -695,6 +696,17 @@ function drawMap(l: Layout): HTMLCanvasElement {
     c.setLineDash([]);
     c.fillStyle = '#c23a28';
     for (const b of l.coast.pillboxes) c.fillRect(b.x - 0.4, b.z - 1.6, 1.4, 3.2);
+    return el;
+  }
+  if (l.mode === 'field') {
+    const put = (r: Rect, col: string): void => {
+      c.fillStyle = col;
+      c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
+    };
+    for (const p of PLOTS) put(p, ['#94824a', '#6d5842', '#5f6e40'][p.kind]!);
+    put(RIVER, '#3f6f86');
+    for (const r of LANES) put(r, '#9c8a68');
+    drawSolids(c, l);
     return el;
   }
   c.fillStyle = '#3f6f86';

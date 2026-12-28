@@ -1,0 +1,252 @@
+import * as THREE from 'three';
+import { DROP, type Drop } from '../../core/drop';
+import { clamp, damp, lerp, smooth, type Vec3 } from '../../core/math';
+import { GeoBuilder } from '../build';
+import { Chutes, chuteGeo, clothOf, Discs, dollGeo, Fleet } from '../planes';
+import { LandDisc } from '../sky';
+import { canvasTexture } from '../textures';
+
+const BEAM = 330;
+/** 함께 뛰는 분대: 나와의 거리와 높이 차. 착지하면 둘레에 모인다. */
+const SQUAD = [[-15, 9, 7], [-29, -7, 13], [-44, 12, 19], [13, -11, -8], [25, 8, -14], [38, -5, -19], [-58, 2, 27]] as const;
+
+/** 수송기 안: +x가 기수, 문은 -z 벽에 있다. 등불 하나가 비추는 명암을 꼭짓점에 구워 넣는다. */
+function cabinGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder();
+  const [W, R, F] = [0x6d7672, 0x545d5a, 0x4a4f4c];
+  b.b(0, -0.05, 0.75, 9, 0.1, 3.1, F);
+  for (let i = -8; i <= 8; i++) b.b(i * 0.5, 0.012, 0.75, 0.05, 0.03, 3, 0x3b403d);
+  // 문이 난 벽: 문 양옆과 위
+  b.b(-2.65, 1.25, -0.86, 3.7, 2.5, 0.08, W).b(2.65, 1.25, -0.86, 3.7, 2.5, 0.08, W).b(0, 2.27, -0.86, 1.62, 0.36, 0.08, W);
+  b.b(0, 1.25, 2.3, 9, 2.5, 0.08, W).b(0, 2.46, 0.75, 9, 0.08, 3.1, W);
+  for (let x = -4; x <= 4; x += 1) {
+    if (Math.abs(x) > 0.9) b.b(x, 1.1, -0.78, 0.09, 2.2, 0.1, R);
+    b.b(x, 1.1, 2.22, 0.09, 2.2, 0.1, R).b(x, 2.38, 0.75, 0.09, 0.1, 3, R);
+  }
+  b.b(-4.5, 1.2, 0.75, 0.1, 2.5, 3.1, W).b(4.5, 1.2, 0.75, 0.1, 2.5, 3.1, W).b(4.44, 1, 0.75, 0.04, 1.9, 0.85, R);
+  // 문틀과 손잡이
+  for (const s of [-1, 1]) b.b(s * 0.8, 1.05, -0.84, 0.1, 2.1, 0.16, R).b(s * 0.745, 1.05, -0.8, 0.014, 2.04, 0.05, 0xd9b23a).b(s * 0.92, 1.15, -0.72, 0.04, 0.7, 0.05, 0xc7ccc8);
+  b.b(0, 2.08, -0.84, 1.7, 0.1, 0.16, R).b(0, 2.025, -0.8, 1.48, 0.014, 0.05, 0xd9b23a).b(0, 0.02, -0.84, 1.6, 0.05, 0.2, 0xb59a3e);
+  // 긴 의자와 등받이 끈, 머리 위 고리줄
+  for (const x of [-2.8, 2.8]) b.b(x, 0.45, -0.52, 2.9, 0.06, 0.5, 0x7a6a4a);
+  b.b(0, 0.45, 1.96, 8.4, 0.06, 0.5, 0x7a6a4a);
+  for (let x = -4; x <= 4; x += 0.8) b.b(x, 1.1, 2.18, 0.05, 1.2, 0.03, 0x8d7b52);
+  b.b(0, 2.12, 0.55, 8.8, 0.02, 0.02, 0xd2d6d2);
+  for (const x of [-0.5, 0.35, 1.1, -1.4]) b.b(x, 1.94, 0.55, 0.03, 0.34, 0.05, 0xc9a23a).b(x, 1.62, 0.72, 0.025, 0.5, 0.02, 0xd9c070, 0.5);
+  // 문 옆의 신호등 상자
+  b.b(1.12, 1.62, -0.76, 0.2, 0.46, 0.1, 0x25292b);
+  return b.build();
+}
+/** 벽등 아래의 명암과 그늘을 꼭짓점 색에 곱한다 */
+function bake(g: THREE.BufferGeometry, lamps: readonly { at: Vec3; k: number }[], base: number): THREE.BufferGeometry {
+  const [p, n, c] = [g.getAttribute('position'), g.getAttribute('normal'), g.getAttribute('color')] as THREE.BufferAttribute[] as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
+  for (let i = 0; i < p.count; i++) {
+    let l = base;
+    for (const { at, k } of lamps) {
+      const [x, y, z] = [at.x - p.getX(i), at.y - p.getY(i), at.z - p.getZ(i)];
+      const d = Math.hypot(x, y, z) || 1;
+      l += (k * Math.max(0.12, (x * n.getX(i) + y * n.getY(i) + z * n.getZ(i)) / d)) / (0.5 + d * d * 0.55);
+    }
+    c.setXYZ(i, c.getX(i) * l, c.getY(i) * l, c.getZ(i) * l);
+  }
+  return g;
+}
+
+const beamMaterial = (): THREE.ShaderMaterial => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  vertexShader: /* glsl */ `
+    varying float vL; varying vec3 vN; varying vec3 vE; varying vec3 vC;
+    void main() {
+      vL = position.y;
+      mat4 m = modelViewMatrix * instanceMatrix;
+      vN = normalize(mat3(m) * normal);
+      vec4 p = m * vec4(position, 1.0);
+      vE = p.xyz;
+      vC = instanceColor;
+      gl_Position = projectionMatrix * p;
+    }`,
+  fragmentShader: /* glsl */ `
+    varying float vL; varying vec3 vN; varying vec3 vE; varying vec3 vC;
+    void main() {
+      float edge = pow(abs(dot(normalize(vN), normalize(vE))), 1.7);
+      float a = edge * pow(1.0 - vL, 1.3) * smoothstep(0.0, 0.01, vL) * 0.42 * smoothstep(1.0, 16.0, length(vE));
+      gl_FragColor = vec4(vC * a, 1.0);
+    }`,
+});
+const glow = (): THREE.Texture => canvasTexture(64, 64, (c) => {
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.18, 'rgba(255,255,255,.75)');
+  g.addColorStop(0.5, 'rgba(255,255,255,.16)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 64, 64);
+});
+
+const RED = new THREE.Color(1, 0.36, 0.28);
+const GREEN = new THREE.Color(0.1, 0.62, 0.5);
+/** 신호등 알의 색. 번짐 뒤에도 빛깔이 남게 진하다. */
+const BULB = { red: new THREE.Color(0.95, 0.05, 0.03), green: new THREE.Color(0.04, 0.9, 0.2) } as const;
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** 제7막의 하늘: 수송기 문, 밤 들판, 낙하산, 서치라이트 */
+export class DropView {
+  readonly group = new THREE.Group();
+  private readonly cabin = new THREE.Group();
+  private readonly shell: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly door: THREE.Mesh;
+  private readonly lamp: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly land = new LandDisc(2500, 0.86);
+  private readonly discs = new Discs(6);
+  private readonly fleet = new Fleet('transport', 3, this.discs);
+  private readonly own: THREE.Mesh;
+  private readonly chutes = new Chutes(SQUAD.length + 1);
+  private readonly dolls = new THREE.InstancedMesh(dollGeo(0x3d4b5c, 0x23282d), new THREE.MeshLambertMaterial({ vertexColors: true }), SQUAD.length);
+  private readonly beams: THREE.InstancedMesh;
+  private readonly zone = new THREE.Group();
+  /** 하늘에서 집결지를 알려 주는 빛기둥 */
+  private readonly column: THREE.Mesh;
+  private readonly lights: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly tint = new THREE.Color();
+  private planeX = 0;
+
+  constructor() {
+    const lamps = [{ at: { x: 1.12, y: 1.7, z: -0.55 }, k: 1.5 }, { at: { x: -2.6, y: 2.2, z: 0.8 }, k: 1 }, { at: { x: 3, y: 2.2, z: 0.8 }, k: 0.8 }];
+    this.shell = new THREE.Mesh(bake(cabinGeo(), lamps, 0.07), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+    const door = new GeoBuilder().b(0, 1.05, -0.92, 1.6, 2.1, 0.05, 0x67716c).b(0, 1.35, -0.9, 0.5, 0.36, 0.07, 0x1d2830).b(0, 0.55, -0.89, 1.3, 0.05, 0.05, 0x4f5854).b(0.6, 1, -0.88, 0.05, 0.3, 0.06, 0xc7ccc8);
+    this.door = new THREE.Mesh(bake(door.build(), lamps, 0.07), this.shell.material);
+    this.lamp = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 8), new THREE.MeshBasicMaterial({ fog: false, toneMapped: false }));
+    // 문 양옆에서 차례를 기다리는 분대
+    const crew = new GeoBuilder();
+    this.cabin.add(this.shell, this.door, this.lamp);
+    const mate = dollGeo(0x5b6b78, 0x3b4146);
+    for (const [x, z, r] of [[-1.35, 0.5, 0.5], [-2.2, 0.62, 0.3], [-3.1, 0.55, 0.2], [2.1, 0.75, -1.2], [1.7, 1.75, 3], [-0.7, 1.86, 3.1]] as const) crew.geo(mate, new THREE.Matrix4().makeRotationY(r).setPosition(x, 0, z), 0x5a6670);
+    this.cabin.add(new THREE.Mesh(bake(crew.build(), lamps, 0.09), this.shell.material));
+
+    this.own = new THREE.Mesh(chuteGeo(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: 0xa9bccd, emissive: 0x10141a }));
+    this.beams = new THREE.InstancedMesh(new THREE.CylinderGeometry(Math.tan(DROP.beam), 0.004, 1, 28, 1, true).translate(0, 0.5, 0), beamMaterial(), 3);
+    this.beams.frustumCulled = false;
+    this.beams.renderOrder = 5;
+    for (let i = 0; i < 3; i++) this.beams.setColorAt(i, this.tint.setHex(0xffffff));
+    this.dolls.frustumCulled = false;
+
+    // 집결지: 땅의 불빛 고리와 하늘로 솟은 옅은 빛
+    const { x, z, r } = DROP.zone;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.55, r + 0.35, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6dffa8, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+    const column = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 60, 48, 1, true).translate(0, 30, 0), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying float vY; varying vec3 vN; varying vec3 vE; void main() { vY = position.y / 60.0; vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vE = p.xyz; gl_Position = projectionMatrix * p; }',
+      // 옆면이 비껴 보이는 가장자리에서는 스러져 네모나게 보이지 않는다
+      fragmentShader: 'varying float vY; varying vec3 vN; varying vec3 vE; void main() { gl_FragColor = vec4(vec3(0.3, 1.0, 0.6) * pow(1.0 - vY, 2.4) * 0.3 * pow(abs(dot(normalize(vN), normalize(vE))), 1.6), 1.0); }',
+    }));
+    this.column = column;
+    this.zone.add(ring, column);
+    this.zone.position.set(x, 0.14, z);
+    // 고리의 등불, 마을의 창, 멀리 흩어진 집들
+    const at: number[] = [];
+    const hue: number[] = [];
+    const put = (px: number, py: number, pz: number, c: number, k: number): void => {
+      this.tint.setHex(c).multiplyScalar(k);
+      at.push(px, py, pz);
+      hue.push(this.tint.r, this.tint.g, this.tint.b);
+    };
+    for (let i = 0; i < 16; i++) put(x + Math.cos((i / 16) * 6.2832) * r, 0.5, z + Math.sin((i / 16) * 6.2832) * r, 0x9dffc4, 1.4);
+    for (let i = 0; i < 150; i++) {
+      const a = i * 2.39996;
+      const d = 110 + Math.sqrt(i) * 78;
+      put(Math.cos(a) * d + Math.sin(i * 7.1) * 40, 2, Math.sin(a) * d + Math.cos(i * 3.7) * 40, i % 5 ? 0xffc27a : 0xfff0d0, 0.55 + (i % 4) * 0.16);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(hue, 3));
+    this.lights = new THREE.Points(g, new THREE.PointsMaterial({ map: glow(), size: 3.4, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+    this.lights.frustumCulled = false;
+    this.group.add(this.land.mesh, this.cabin, this.fleet.mesh, this.discs.mesh, this.own, this.chutes.mesh, this.dolls, this.beams, this.zone, this.lights);
+  }
+
+  point(p: Vec3): THREE.Vector3 {
+    return new THREE.Vector3(p.x, p.y, p.z);
+  }
+
+  /** rise: 땅에 닿은 뒤 지난 시간. 하늘에 있으면 0. */
+  update(drop: Drop, dt: number, time: number, rise: number, camera: THREE.Camera): void {
+    const plane = drop.phase === 'plane';
+    const down = drop.phase === 'ground';
+    this.land.mesh.visible = !down || rise < 1.5;
+    this.land.follow(camera.position, -1.2);
+    this.cabin.visible = plane;
+    this.column.visible = !down;
+    if (plane) {
+      this.cabin.position.set(drop.x, drop.alt, drop.z);
+      this.planeX = drop.x;
+      this.door.position.x = drop.door * -1.72;
+      this.lamp.position.set(1.12, drop.green ? 1.5 : 1.74, -0.7);
+      this.lamp.material.color.copy(drop.green ? BULB.green : BULB.red);
+      this.shell.material.color.lerp(this.tint.copy(drop.green ? GREEN : RED).lerp(new THREE.Color(1, 0.94, 0.84), 0.34).multiplyScalar(drop.green ? 0.6 : 1), damp(9, dt));
+    } else this.planeX += dt * 30;
+
+    // 타고 온 수송기와 나란히 나는 두 대
+    this.discs.begin();
+    this.fleet.begin();
+    if (!down) {
+      const go = (dx: number, dy: number, dz: number): void => this.fleet.put({ x: this.planeX + dx, y: DROP.alt + dy + Math.sin(time * 0.6 + dz) * 0.6, z: DROP.plane.z + dz, yaw: -Math.PI / 2, bank: Math.sin(time * 0.5 + dz) * 0.02 }, time * 21);
+      if (!plane) go(0, 1.5, 1.6);
+      go(16, 4, -44);
+      go(-34, 12, -86);
+    }
+    this.fleet.end();
+    this.discs.end();
+
+    // 내 낙하산: 펴지면 머리 위를 덮고, 내린 뒤에는 뒤로 주저앉는다
+    const open = down ? 1 : drop.canopy;
+    this.own.visible = open > 0.01 && rise < 40;
+    const flat = smooth(0, 1.4, rise);
+    this.own.position.set(drop.x - flat * 2.2, drop.alt - (down ? lerp(0, -0.05, flat) : 0), drop.z + flat * 1.6);
+    this.own.rotation.set(Math.sin(time * 0.8) * 0.05 * (1 - flat), down ? this.own.rotation.y : camera.rotation.y, Math.cos(time * 0.7) * 0.05 * (1 - flat));
+    this.own.scale.set(0.2 + 0.8 * open, (0.6 + 0.4 * open) * (1 - flat * 0.95), 0.2 + 0.8 * open);
+    this.squad(drop, time, rise);
+
+    drop.lights.forEach((l, i) => {
+      this.q.setFromUnitVectors(UP, new THREE.Vector3(l.dir.x, l.dir.y, l.dir.z).normalize());
+      this.beams.setMatrixAt(i, this.m.compose(new THREE.Vector3(l.x, l.y, l.z), this.q, new THREE.Vector3(BEAM, BEAM, BEAM)));
+      this.beams.setColorAt(i, this.tint.setHex(l.tracking ? 0xffd9a8 : 0xcfe4ff).multiplyScalar(l.tracking ? 1.5 : 1));
+    });
+    this.beams.instanceMatrix.needsUpdate = this.beams.instanceColor!.needsUpdate = true;
+    // 땅에 내린 뒤에는 빛줄기와 집결지 불빛이 잦아든다
+    this.beams.visible = rise < 14;
+    this.zone.visible = rise < 9;
+    const beat = 1 + Math.sin(time * 3) * 0.02;
+    this.zone.scale.set(beat, 1 - smooth(1, 8, rise), beat);
+    this.lights.material.size = 3.4 + clamp(drop.alt / 60, 0, 3);
+    this.lights.visible = rise < 9;
+  }
+
+  /** 앞서거니 뒤서거니 내려오는 분대의 낙하산 */
+  private squad(drop: Drop, time: number, rise: number): void {
+    this.chutes.begin();
+    const down = drop.phase === 'ground';
+    const T = drop.phase === 'fall' ? drop.t : down ? 99 : 0;
+    let n = 0;
+    SQUAD.forEach(([dx, dz, dy], i) => {
+      // 먼저 뛴 분대원은 문이 열렸을 때부터 창밖에 보인다
+      const t = T + (dy < 0 ? 2.4 : -dy * 0.12);
+      if (t <= 0 || drop.phase === 'plane') return;
+      const k = down ? 0.55 : lerp(1, 0.55, clamp(1 - drop.alt / DROP.alt, 0, 1));
+      const y = Math.max(0, drop.alt + dy * (0.35 + 0.65 * k));
+      const x = drop.x + dx * k;
+      const z = drop.z + dz * k + Math.sin(i * 2.2) * 4;
+      const open = smooth(0.8, 2, t);
+      const flat = down ? smooth(0, 1.6, rise - Math.max(0, dy) * 0.02) : y <= 0 ? 1 : 0;
+      const sway = { x: Math.sin(time * 0.8 + i * 1.9) * 0.1 * (1 - flat), z: Math.cos(time * 0.7 + i) * 0.09 * (1 - flat) };
+      if (rise < 30) this.chutes.put(x, y, z, i * 1.3, sway, open, flat, clothOf(i, false));
+      if (down && rise > 0.3) return;
+      this.dolls.setMatrixAt(n++, this.m.makeRotationFromEuler(new THREE.Euler(sway.x, i * 1.3, sway.z)).setPosition(x, y, z));
+    });
+    this.dolls.count = n;
+    this.dolls.visible = n > 0;
+    this.dolls.instanceMatrix.needsUpdate = true;
+    this.chutes.end();
+  }
+}
