@@ -87,6 +87,8 @@ export interface Brain {
   staggerAt: number;
   /** 총성을 듣고 그쪽을 경계하는 남은 시간 */
   alertT: number;
+  /** 임무가 맡긴 자리. 분대 명령처럼 그 안에서만 움직인다. */
+  post?: Area | null;
 }
 
 export function makeBrain(skill: number): Brain {
@@ -114,7 +116,8 @@ function look(sim: Sim, s: Soldier, b: Brain): void {
     if (d > 9 && Math.abs(wrapAngle(yawTo(dx, dz) - s.yaw)) > 1.92 && sim.time - s.hurtAt > 2) continue;
     if (e === b.target) d *= 0.7;
     if (!e.brain && sim.sheltered) d *= 2.5;
-    if (d < bd && !blocked(eye, { x: e.x, y: e.y + e.height * 0.7, z: e.z }, sim.solids)) {
+    const chest = { x: e.x, y: e.y + e.height * 0.7, z: e.z };
+    if (d < bd && !blocked(eye, chest, sim.solids) && (sim.smoke.idle || d < SIGHT * sim.smoke.sight(eye, chest))) {
       bd = d;
       best = e;
     }
@@ -159,7 +162,7 @@ function plan(sim: Sim, s: Soldier, b: Brain, area: Area | null): void {
   const away = !!area && astray(area, s);
   if (b.tactic === 'cover' && b.target) goal = coverSpot(sim, s, b.last, away ? null : area);
   if (area && goal < 0) {
-    b.objective = sim.points.find((p) => p.id === sim.order!.point) ?? null;
+    b.objective = sim.points.find((p) => p.id === sim.order?.point) ?? null;
     if (!b.objective && !away) {
       // 집결해 있는 동안에는 제자리에서 기다린다
       b.repathT = 0.6;
@@ -249,7 +252,7 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
     b.strafe = sim.rng() < 0.5 ? -1 : 1;
   }
 
-  const area = areaOf(sim, s);
+  const area = b.post ?? areaOf(sim, s);
   const away = !!area && astray(area, s);
   const holding = area ? !away : b.objective && inZone(b.objective, s) && b.objective.owner !== s.team;
   if ((b.repathT <= 0 || (!b.path.length && !holding && !t)) && sim.pathBudget > 0) {
@@ -344,7 +347,9 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
   if (gun.slot.mag === 0) gun.reload();
   if (ready && b.burst <= 0 && b.pauseT <= 0) {
     b.burst = gun.def.auto ? 3 + Math.floor(sim.rng() * 4) : 1;
-    const err = (lerp(0.062, 0.02, clamp(b.seenT / 2.2, 0, 1)) * (1.5 - b.skill * 0.7)) as number;
+    let err = (lerp(0.062, 0.02, clamp(b.seenT / 2.2, 0, 1)) * (1.5 - b.skill * 0.7)) as number;
+    // 연기 너머로는 조준이 흩어진다
+    if (!sim.smoke.idle && t) err /= sim.smoke.aim(eyeOf(s), { x: t.x, y: t.y + t.height * 0.7, z: t.z });
     b.errYaw = (sim.rng() * 2 - 1) * err;
     b.errPitch = (sim.rng() * 2 - 1) * err * 0.7;
   }

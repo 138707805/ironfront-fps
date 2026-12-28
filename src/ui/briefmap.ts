@@ -4,8 +4,10 @@ import { JAMMERS } from '../core/jammer';
 import { CLIFF, SHORE } from '../core/landmap';
 import { HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD, type Layout, type Rect } from '../core/layout';
 import { BARRICADES, buildFront, ENEMIES, FRONT, GATE, roadZ, START } from '../core/front';
-import { STAGES10 } from '../core/campaign10';
-import type { ActNo, Stage10No } from '../story';
+import { SECTORS } from '../core/bunkermap';
+import { STAGES12 } from '../core/campaign12';
+import { CROSS_PLOTS, ROUTES } from '../core/crossmap';
+import type { ActNo, Stage12No } from '../story';
 
 type At = readonly [x: number, z: number];
 /** 막마다 그려 넣는 것: 목표 거점, 진격로(굵은 화살표), 우회로(점선), 적이 있는 자리 */
@@ -37,8 +39,8 @@ const PLAN: Record<ActNo, Plan> = {
     foes: [[62, -8], [64, 9], [50, 3], [70, 1], [56, -14]],
   },
 };
-/** 통합 캠페인에만 있는 막. 함포는 바다에서 토치카로, 적 편대는 바다에서 돌파구로 온다. 하늘의 네 막은 나는 길을 그린다. */
-const PLAN10: Partial<Record<Stage10No, Plan>> = {
+/** 통합 캠페인에만 있는 막. 함포는 바다에서 토치카로, 적 편대는 바다에서 돌파구로 온다. 하늘의 네 막은 나는 길을, 땅의 두 막은 벙커 속과 도로를 그린다. */
+const PLAN12: Partial<Record<Stage12No, Plan>> = {
   0: { goals: [], start: [-72, 0], routes: [[[-68, -4], [-40, -26], [2, -24]], [[-68, 0], [-40, 2], [2, 4]], [[-68, 4], [-40, 30], [2, 26]]], flanks: [], foes: [] },
   2: { goals: ['B'], start: [14, 0], routes: [], flanks: [[[-74, -34], [-40, -26], [2, -8]], [[-76, 4], [-44, 4], [0, 1]], [[-74, 40], [-40, 30], [2, 9]]], foes: [[-74, -34], [-76, 4], [-74, 40]] },
   5: { goals: ['A'], start: [-52, 0], routes: [], flanks: [], raids: [[[74, -44], [30, -44], [-6, -24]], [[76, 0], [40, -6], [4, 0]], [[74, 44], [30, 44], [-6, 26]]], foes: [[-6, -28], [-14, -8], [4, 6], [-12, 24], [6, -16], [2, 34]] },
@@ -48,6 +50,11 @@ const PLAN10: Partial<Record<Stage10No, Plan>> = {
   },
   7: { goals: ['B', 'C'], start: [-26, 0], routes: [[[-20, -2], [-10, -8], [2, -1]], [[14, 0], [28, 6], [44, 1]]], flanks: [[[-78, 46], [-40, 30], [-26, 6]]], foes: [[56, -8], [58, 10], [40, -16], [44, 20]] },
   8: { goals: [], start: [-70, 20], routes: [[[-66, 18], [-46, -6], [-10, 14], [6, -20]]], flanks: [], raids: [[[70, -44], [30, -40], [-20, -34]], [[74, 10], [40, 20], [10, 14]]], foes: [[70, -44], [74, 10], [38, -40], [26, 30]] },
+  9: {
+    goals: [], start: [-55, 0], routes: [[[-52, 0], [-34, -1], [-28, 1], [-27, 9]], [[-23, 11], [-17, 13], [-12, 12]], [[18, 12], [23, 12], [23, 0]]],
+    flanks: [[[-9, 12], [2, 13], [8, 12]], [[-7, 9], [-7, 0], [4, 1], [9, 6]]], foes: SECTORS.flatMap((q) => q.foes.map(({ x, z }) => [x, z] as const)),
+  },
+  10: { goals: [], start: [-39, 7], routes: [], flanks: [[[-36, 5], [-28, 0], [-20, -20]], [[-36, 9], [-30, 14], [-20, 21]]], raids: [[[76, 4], [44, -12], [20, -3]], [[8, -4], [-6, -14], [-7, -36]], [[8, 4], [-6, 14], [-7, 36]]], foes: [[68, -4], [58, -8], [44, -11]] },
 };
 const f = (n: number): string => n.toFixed(1);
 const path = (p: readonly At[]): string => (p.length === 3 ? `M${p[0]}Q${p[1]} ${p[2]}` : `M${p[0]}C${p.slice(1).join(' ')}`);
@@ -57,36 +64,43 @@ const rect = (r: Rect, cls: string): string => `<rect class="${cls}" x="${f(r.x0
 const defs = (seed: number): string => `<defs><filter id="ink" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="${seed}"/><feDisplacementMap in="SourceGraphic" scale="1.700"/></filter>
 ${['tip', 'foe-tip'].map((id) => `<marker id="${id}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10L3 5Z"/></marker>`).join('')}</defs>`;
 /** 손으로 그린 작전도. 실제 맵 데이터를 종이 위에 옮기고 이번 막의 계획을 덧그린다. */
-export function briefMap(layout: Layout, act: ActNo, stage: Stage10No | null = null): string {
-  const plan = (stage === null ? undefined : PLAN10[stage]) ?? PLAN[act];
-  const no = stage === null ? `제${act}막` : STAGES10[stage]!.no;
+export function briefMap(layout: Layout, act: ActNo, stage: Stage12No | null = null): string {
+  const plan = (stage === null ? undefined : PLAN12[stage]) ?? PLAN[act];
+  const no = stage === null ? `제${act}막` : STAGES12[stage]!.no;
   const { coast } = layout;
-  const W = HALF_X * 2;
-  const H = HALF_Z * 2;
+  const bunker = layout.mode === 'bunker';
+  // 벙커는 맵의 가운데만 크게 그린다
+  const [X, Z, W, H] = bunker ? [-62, -36, 108, 75.6] : [-HALF_X, -HALF_Z, HALF_X * 2, HALF_Z * 2];
   const land = coast
     ? `${rect({ x0: -HALF_X, z0: -HALF_Z, x1: SHORE, z1: HALF_Z }, 'sea')}${[0, 5, 11].map((d) => `<path class="wave" d="M${SHORE - d} -56q-3 14 0 28t0 28 0 28 0 28"/>`).join('')}<path class="cliff" d="M${CLIFF.x} -56V56${Array.from({ length: 28 }, (_, i) => `M${CLIFF.x} ${-54 + i * 4}l-3.500 0`).join('')}"/>`
     : layout.mode === 'field'
     ? `${rect(RIVER, 'sea')}${PLOTS.map((p) => rect(p, 'plot')).join('')}${LANES.map((r) => rect(r, 'road')).join('')}`
+    : layout.mode === 'crossroads'
+    ? `${CROSS_PLOTS.map((p) => rect(p, 'plot')).join('')}${Object.values(ROUTES).map((r) => `<path class="lane" d="M${r.filter(([x], i) => x < 84 && i % 4 === 0).map(([x, z]) => `${f(x)} ${f(z)}`).join('L')}"/>`).join('')}`
+    : bunker
+    ? SECTORS.map((q) => `${q.rooms.map((r) => rect(r, 'road')).join('')}<text class="tag" x="${q.rooms[0]!.x0 + 3}" y="${q.rooms[0]!.z0 - 1.5}">${q.no}</text>`).join('')
     : `${rect({ ...STREAM, z1: HALF_Z }, 'sea')}${ROADS.map((r) => rect(r, 'road')).join('')}${rect(YARD, 'road')}<circle class="road" r="${PLAZA_R}"/>`;
   const walls = layout.solids
-    .filter((s) => s.y0 < 7 && s.y1 - s.y0 > 2.2 && s.y1 < 30 && (s.x1 - s.x0) * (s.z1 - s.z0) > 7 && s.x1 - s.x0 < 36 && s.x0 > (coast ? SHORE : -HALF_X))
+    .filter((s) => s.y0 < (bunker ? 0.5 : 7) && s.y1 - s.y0 > 2.2 && s.y1 < 30 && (s.x1 - s.x0) * (s.z1 - s.z0) > (bunker ? 0.2 : 7) && s.x1 - s.x0 < 36 && s.x0 > (coast ? SHORE : -HALF_X))
     .map((s) => rect(s, 'wall')).join('');
   const wires = (coast?.wires ?? []).map((w) => `<path class="wire" d="M${f((w.x0 + w.x1) / 2)} ${f(w.z0)}V${f(w.z1)}"/>`).join('');
   const guns = (coast && act === 1 && (stage ?? 1) < 2 ? coast.pillboxes : []).map((b) => `<path class="gun" d="M${f(b.x + 4)} ${f(b.z - 4)}v8l-7 -4Z"/>`).join('');
   const relays = act === 2 ? JAMMERS.map(({ x, z }) => `<path class="relay" d="M${x} ${z + 4}V${z - 3}M${x - 3} ${z + 4}L${x} ${z - 1}L${x + 3} ${z + 4}M${x - 4} ${z - 6}q4 -4 8 0M${x - 2.4} ${z - 3.6}q2.400 -2.400 4.800 0"/>`).join('') : '';
-  const points = layout.points.map((p) => {
+  // 거점이 없는 맵은 표식을 땅 밑에 둔다
+  const points = layout.points.filter((p) => p.y > -9).map((p) => {
     const on = plan.goals.includes(p.id);
     return `<g class="goal${on ? ' on' : ''}"><circle cx="${p.x}" cy="${p.z}" r="${p.r}"/>${on ? `<path class="mark" d="M${p.x - p.r - 2} ${p.z - 2}a${p.r + 2} ${p.r + 1.5} 8 1 1 1 5"/>` : ''}<text x="${p.x}" y="${p.z + 3.4}">${p.id}</text></g>`;
   }).join('');
-  const foes = plan.foes.map(([x, z]) => `<path class="foe" d="M${x - 2} ${z - 2}l4 4M${x + 2} ${z - 2}l-4 4"/>`).join('');
-  return `<svg viewBox="${-HALF_X} ${-HALF_Z} ${W} ${H}" role="img" aria-label="${no} 전술 지도">
+  const m = bunker ? 1 : 2;
+  const foes = plan.foes.map(([x, z]) => `<path class="foe" d="M${x - m} ${z - m}l${m * 2} ${m * 2}M${x + m} ${z - m}l${-m * 2} ${m * 2}"/>`).join('');
+  return `<svg viewBox="${X} ${Z} ${W} ${H}" role="img" aria-label="${no} 전술 지도">
 ${defs(act)}
-<rect class="paper" x="${-HALF_X}" y="${-HALF_Z}" width="${W}" height="${H}"/>
+<rect class="paper" x="${X}" y="${Z}" width="${W}" height="${H}"/>
 <g filter="url(#ink)">${land}${plan.extra ?? ''}${walls}${wires}${points}${guns}${relays}${foes}
 ${plan.flanks.map((p) => `<path class="flank" d="${path(p)}" marker-end="url(#tip)"/>`).join('')}${(plan.raids ?? []).map((p) => `<path class="flank raid" d="${path(p)}" marker-end="url(#foe-tip)"/>`).join('')}${plan.routes.map((p) => `<path class="route" d="${path(p)}" marker-end="url(#tip)"/>`).join('')}
 <circle class="start" cx="${plan.start[0]}" cy="${plan.start[1]}" r="3"/></g>
 <path class="grid" d="${[-40, 0, 40].map((x) => `M${x} -56V56`).join('')}${[-28, 0, 28].map((z) => `M-80 ${z}H80`).join('')}"/>
-<g class="compass" transform="translate(-70 44)"><circle r="7"/><path d="M0 -6L2 0L0 6L-2 0Z"/><text y="-8.500">북</text></g>
+<g class="compass" transform="translate(${X + 10} ${Z + H - 12})"><circle r="7"/><path d="M0 -6L2 0L0 6L-2 0Z"/><text y="-8.500">북</text></g>
 </svg>`.replace(/\n/g, '');
 }
 

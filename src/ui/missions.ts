@@ -1,6 +1,8 @@
 import type * as THREE from 'three';
 import type { Airdrop } from '../core/airdrop';
+import { ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
 import { BOMBER, type Bomber } from '../core/bomber';
+import { DOORS, sectorAt, SECTORS, type CqbMission } from '../core/cqb';
 import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
 import { DROP, type Drop } from '../core/drop';
 import { gap } from '../core/flight';
@@ -43,7 +45,7 @@ abstract class SkyUi {
     text(this.q('warn').lastElementChild!, msg);
     this.warnEnd = time + sec;
   }
-  private flash(el: HTMLElement, cls: string): void {
+  protected flash(el: HTMLElement, cls: string): void {
     el.classList.remove(cls);
     void el.offsetWidth;
     el.classList.add(cls);
@@ -55,6 +57,14 @@ abstract class SkyUi {
   }
   protected blink(part: string): void {
     this.flash(this.q(part), 'hurt');
+  }
+  /** 보병의 체력. 원래의 체력 칸 자리에 그대로 놓인다. */
+  protected vital(hp: number): void {
+    const el = this.q('hp');
+    const left = Math.max(0, Math.ceil(hp));
+    text(el.firstElementChild!, String(left));
+    el.classList.toggle('low', left <= 35);
+    bar(el, left / 100);
   }
   protected clock(time: number): void {
     this.q('msg').classList.toggle('show', time < this.msgEnd);
@@ -245,5 +255,89 @@ export class DuelUi extends SkyUi {
   private bore({ me }: Dogfight): Vec3 {
     const c = Math.cos(me.pitch);
     return { x: me.x - Math.sin(me.yaw) * c * 200, y: me.y + Math.sin(me.pitch) * 200, z: me.z - Math.cos(me.yaw) * c * 200 };
+  }
+}
+
+/** 제9막: 구역과 남은 적, 문 안내 */
+export class CqbUi extends SkyUi {
+  constructor() {
+    super('cqb');
+  }
+  /** near: 소리를 듣고 다가오는 적, nade: 발밑의 수류탄, door: 손이 닿는 문의 안내 */
+  update(m: CqbMission, p: Vec3 & { hp: number }, cam: THREE.PerspectiveCamera, { near, nade, door }: { near: boolean; nade: boolean; door: string }): void {
+    const { sector } = m;
+    text(this.q('sector'), `구역 ${sector.no}/${SECTORS.length} · ${sector.name}`);
+    text(this.q('enemies'), `남은 적 ${m.left}`);
+    // 아직 앞 구역에 있으면 들어갈 문부터 가리킨다
+    const gate = !m.over && (sectorAt(p)?.no ?? 0) < sector.no ? DOORS.find((d) => (sector.no === 1 ? d.id === 'entry' : d.gate === sector.no - 1))! : null;
+    text(this.q('objective'), m.done ? '벙커를 모두 비웠습니다' : m.failed ? '쓰러졌습니다' : gate ? `${sector.name}로 들어가는 철문을 여세요` : m.gunner ? '연막으로 기관총의 눈을 가리고 통로를 건너세요' : '모퉁이를 확인하며 구역을 비우세요');
+    this.hud.querySelectorAll('.steps li').forEach((li, i) => (li.className = i < m.secured ? 'done' : i === m.secured ? 'on' : ''));
+    const goal = this.q('goal');
+    this.pin(goal, gate && !door ? { x: gate.x, y: 1.3, z: gate.z } : null, cam);
+    if (gate) text(goal.lastElementChild!, `${Math.round(Math.hypot(gate.x - p.x, gate.z - p.z))}m`);
+    const alarm = [near && '적 접근', nade && '수류탄!'].filter(Boolean).join(' · ');
+    if (alarm) this.warn(alarm, m.time, 0.3);
+    text(this.q('hint'), door);
+    this.vital(p.hp);
+    this.clock(m.time);
+  }
+}
+
+const SIGHT_TEXT: Record<ArmorZone, string> = { front: '정면 · 도탄', side: '측면 · 유효', rear: '후면 · 치명' };
+/** 제10막: 발사기와 조준경, 부위 판정, 다가오는 장갑 */
+export class AtkUi extends SkyUi {
+  private hitEnd = 0;
+  constructor() {
+    super('atk');
+  }
+  override reset(): void {
+    super.reset();
+    this.hitEnd = 0;
+  }
+  strike(zone: ArmorZone, killed: boolean, time: number): void {
+    const el = this.q('hit');
+    text(el, ZONE_TEXT[zone] + (killed ? ' · 격파' : ''));
+    el.dataset.zone = zone;
+    this.hitEnd = time + 2;
+    const mark = this.q('mark');
+    mark.classList.toggle('dead', killed);
+    if (zone !== 'front') this.flash(mark, 'show');
+  }
+  update(m: AntitankMission, hp: number, sight: Sight | null, cam: THREE.PerspectiveCamera, zoom: number): void {
+    const { launcher: l } = m;
+    text(this.q('rockets'), `로켓 ${l.left}/${ROCKET.count}`);
+    this.q('rockets').classList.toggle('low', l.left <= 1);
+    const load = this.q('reload');
+    const busy = l.reloadT > 0;
+    load.dataset.state = l.loaded ? 'ready' : busy ? 'busy' : 'none';
+    text(load.firstElementChild!, l.loaded ? '장전됨' : busy ? `재장전 중 · ${l.reloadT.toFixed(1)}초` : l.left ? '빈 발사기' : '로켓 없음');
+    bar(load, l.loaded ? 1 : busy ? 1 - l.reloadT / ROCKET.reload : 0);
+    text(this.q('wave'), `파도 ${Math.max(1, m.wave)}/${WAVES.length}`);
+    text(this.q('targets'), `남은 장갑 ${m.left}`);
+    text(this.q('objective'), m.done ? '교차로를 지켰습니다' : m.failed ? '쓰러졌습니다' : !l.left ? '보급이 올 때까지 엄폐하세요' : m.alive.length ? '옆과 뒤의 약점을 노리세요' : '동쪽 도로를 살피세요');
+
+    const on = sight?.hit ? sight.zone : '';
+    this.hud.dataset.zone = on;
+    text(this.q('sight'), sight ? `${SIGHT_TEXT[sight.zone]}  ${Math.round(sight.range)}m` : '');
+    this.q('sight').classList.toggle('faint', !on);
+    const deep = zoom > 0.6;
+    this.q('scope').classList.toggle('show', deep);
+    const ladder = this.q('ladder');
+    ladder.classList.toggle('show', deep);
+    if (deep) {
+      // 거리마다 로켓이 처지는 만큼 아래에 놓은 눈금
+      const px = innerHeight / 2 / Math.tan((cam.fov * Math.PI) / 360);
+      [...ladder.children].forEach((el, i) => ((el as HTMLElement).style.top = `${(Math.tan(rocketPitch((i + 1) * 50, 0)) * px).toFixed(1)}px`));
+    }
+    const v = sight?.v ?? null;
+    const mark = this.q('focus');
+    this.pin(mark, v && { x: v.x, y: 1.1, z: v.z }, cam, false);
+    if (v) {
+      text(mark.lastElementChild!, VEHICLES[v.kind].label);
+      mark.style.setProperty('--s', `${Math.round(clamp((innerHeight * 3.4) / sight!.range / Math.tan((cam.fov * Math.PI) / 360), 26, 260))}px`);
+    }
+    this.q('hit').classList.toggle('show', m.time < this.hitEnd);
+    this.vital(hp);
+    this.clock(m.time);
   }
 }

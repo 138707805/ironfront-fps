@@ -17,14 +17,14 @@ const at = (m: THREE.Matrix4, x: number, y: number, z: number, rx = 0, ry = 0, r
   m.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(rx, ry, rz)), one);
 
 /** 색 넷: 차체, 어두운 차체, 밝은 차체, 식별 띠 */
-type Paint = readonly [body: number, dark: number, light: number, mark: number];
+export type Paint = readonly [body: number, dark: number, light: number, mark: number];
 const OURS: Paint = [0x55697a, 0x3d4d5b, 0x6c8294, 0x3c9dff];
-const THEIRS: Paint = [0x7a5a48, 0x563d31, 0x94705a, 0xff4c38];
+export const THEIRS: Paint = [0x7a5a48, 0x563d31, 0x94705a, 0xff4c38];
 const STEEL = 0x25282b;
 
 /* 원점은 땅에 닿는 바닥 가운데, 앞쪽이 -z */
 /** 궤도 위의 차체: 경사 장갑, 흙받기, 바퀴, 공구함, 견인 고리, 배기관 */
-function hullGeo(p: Paint, w: number, len: number, h: number): THREE.BufferGeometry {
+export function hullGeo(p: Paint, w: number, len: number, h: number): THREE.BufferGeometry {
   const b = new GeoBuilder(true, 0.25);
   const [B, D, L, M] = p;
   const f = len / 2;
@@ -48,7 +48,7 @@ function hullGeo(p: Paint, w: number, len: number, h: number): THREE.BufferGeome
   return b.build();
 }
 /** 회전 포탑. 원점은 회전축, 포신은 따로 붙는다(ally) 또는 함께 굳어 있다(적). */
-function turretGeo(p: Paint, k: number, gun: number): THREE.BufferGeometry {
+export function turretGeo(p: Paint, k: number, gun: number): THREE.BufferGeometry {
   const b = new GeoBuilder(false, 0.25);
   const [B, D, L, M] = p;
   b.cyl({ x: 0, y: 0.04, z: 0, r0: 0.98 * k, r1: 1.04 * k, h: 0.14, c: D, seg: 16 });
@@ -73,7 +73,7 @@ function gunGeo(): THREE.BufferGeometry {
   return b.tube(0.34, 0.02, -1.62, 0.035, 0.7, STEEL, 7).build();
 }
 /** 바퀴 여섯의 장갑차 */
-function carGeo(): THREE.BufferGeometry {
+export function carGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder(true, 0.25);
   const [B, D, L, M] = THEIRS;
   b.b(0, 1.08, 0.1, 2.1, 0.78, 4.6, B).b(0, 1.52, 0.5, 1.8, 0.3, 3.2, L).b(0, 1.18, -2.2, 2, 0.12, 1.1, L, -0.62).b(0, 1.28, -1.62, 1.3, 0.34, 0.1, 0x1b2026, -0.5);
@@ -96,7 +96,7 @@ function atGunGeo(): THREE.BufferGeometry {
   return b.build();
 }
 /** 궤도 한 줄. 옆에서 본 고리를 따라 aPath가 늘고, 셰이더가 그 값으로 마디를 흘린다. */
-function trackGeo(): THREE.BufferGeometry {
+export function trackGeo(): THREE.BufferGeometry {
   // 옆모습: 땅에 닿는 바닥, 앞뒤의 큰 바퀴를 감는 비탈, 윗면
   const loop = [[-2.1, 0.02], [2.1, 0.02], [2.75, 0.42], [2.95, 0.74], [2.72, 1.06], [0, 1.0], [-2.72, 1.06], [-2.95, 0.74], [-2.75, 0.42]] as const;
   const p: number[] = [];
@@ -127,7 +127,7 @@ function trackGeo(): THREE.BufferGeometry {
   g.computeVertexNormals();
   return g;
 }
-function trackMaterial(): THREE.Material {
+export function trackMaterial(): THREE.Material {
   const m = new THREE.MeshLambertMaterial({ color: 0x3b3834, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPath; attribute float aRoll; varying float vPath;')

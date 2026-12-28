@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { inZone, type Point } from '../core/conquest';
 import { ARC_TIME, bearing, HEAVY_DAMAGE, HitArcs, MAX_ARCS, STREAK_WINDOW, streakLabel } from '../core/feedback';
+import { SECTORS } from '../core/bunkermap';
+import { CROSS_PLOTS, ROUTES } from '../core/crossmap';
 import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import { CLIFF, SHORE } from '../core/landmap';
 import { HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD, type Layout, type Rect } from '../core/layout';
@@ -13,6 +15,8 @@ import { scoped, spreadOf, WEAPONS } from '../core/weapons';
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const TEAM_CSS = { ally: 'var(--ally)', enemy: 'var(--enemy)', neutral: 'var(--neutral)' } as const;
 const MAP_PX = 4;
+/** 거점이 없는 맵은 표식을 땅 밑에 둔다 */
+const shown = (q: Point): boolean => q.y > -9;
 const v = new THREE.Vector3();
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 /** 전파 방해로 지도에 끼는 잡음 */
@@ -258,6 +262,12 @@ export class Hud {
       $('nades').innerHTML = Array.from({ length: MAX_GRENADES }, (_, i) => `<i class="${i < sim.grenadeCount ? 'on' : ''}"></i>`).join('');
     }
 
+    text($('smokes'), `연막 ${sim.smokeCount}`);
+    text($('t-smoke').lastElementChild as HTMLElement, String(sim.smokeCount));
+    $('t-smoke').classList.toggle('empty', !sim.smokeCount);
+    $('smokes').classList.toggle('empty', !sim.smokeCount);
+    $('conceal').hidden = sim.smoke.idle || !p.alive || sim.smokeView().conceal < 0.35;
+
     // 크로스헤어: 실제 탄퍼짐 각도를 화면 픽셀로 환산
     const spread = spreadOf(g.def, { ads: p.ads, speed: Math.hypot(p.vx, p.vz), airborne: !p.grounded, bloom: g.bloom });
     const gap = (Math.tan((spread * Math.PI) / 180) / Math.tan((cam.fov * Math.PI) / 360)) * (H / 2);
@@ -265,7 +275,7 @@ export class Hud {
     this.cross.style.opacity = String(p.alive ? clamp(1 - p.ads * 1.6, 0, 1) : 0);
     this.cross.classList.toggle('foe', look.foe >= 0);
     $('assist').classList.toggle('show', look.assist && p.alive);
-    const lens = p.alive && scoped(p);
+    const lens = p.alive && scoped(p) && !sim.unarmed;
     $('scope').classList.toggle('show', lens);
     if (lens) {
       // 눈금이 실제 각도와 맞도록 현재 시야각에 맞춰 크기를 정한다
@@ -453,7 +463,8 @@ export class Hud {
     const edge: number[] = [];
     const seen: { x: number; y: number }[] = [];
     // 전선의 거점은 한 줄로 늘어서 있어, 열린 곳부터 놓고 그 위에 겹치는 표시는 감춘다
-    for (const q of [...sim.points].sort((a, b) => Number(sim.live.includes(b)) - Number(sim.live.includes(a)))) {
+    sim.points.forEach((q, i) => (this.markers[i]!.style.display = shown(q) ? '' : 'none'));
+    for (const q of sim.points.filter(shown).sort((a, b) => Number(sim.live.includes(b)) - Number(sim.live.includes(a)))) {
       const el = this.markers[sim.points.indexOf(q)]!;
       const d = Math.hypot(q.x - sim.player.x, q.z - sim.player.z);
       const live = sim.live.includes(q);
@@ -496,7 +507,7 @@ export class Hud {
     c.translate(-p.x, -p.z);
     c.globalAlpha = 0.92;
     c.drawImage(this.map, -HALF_X, -HALF_Z, HALF_X * 2, HALF_Z * 2);
-    for (const q of sim.points) {
+    for (const q of sim.points.filter(shown)) {
       c.globalAlpha = 0.28;
       c.fillStyle = MAP_COLOR[q.owner];
       c.beginPath();
@@ -538,7 +549,7 @@ export class Hud {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.font = '800 21px "Arial", sans-serif';
-    for (const q of sim.points) {
+    for (const q of sim.points.filter(shown)) {
       c.globalAlpha = sim.live.includes(q) || q.owner === 'ally' ? 1 : 0.55;
       let [x, y] = toMap(q.x, q.z);
       x = clamp(x, 18, S - 18);
@@ -707,6 +718,30 @@ function drawMap(l: Layout): HTMLCanvasElement {
     put(RIVER, '#3f6f86');
     for (const r of LANES) put(r, '#9c8a68');
     drawSolids(c, l);
+    return el;
+  }
+  if (l.mode === 'crossroads') {
+    for (const p of CROSS_PLOTS) {
+      c.fillStyle = ['#94824a', '#6d5842', '#5f6e40'][p.kind]!;
+      c.fillRect(p.x0, p.z0, p.x1 - p.x0, p.z1 - p.z0);
+    }
+    c.strokeStyle = '#a8946c';
+    c.lineWidth = 8;
+    for (const r of Object.values(ROUTES)) {
+      c.beginPath();
+      for (const [x, z] of r) c.lineTo(x, z);
+      c.stroke();
+    }
+    drawSolids(c, l);
+    return el;
+  }
+  if (l.mode === 'bunker') {
+    // 바위 속에 방과 복도만 밝게 판다. 천장은 그리지 않는다.
+    c.fillStyle = '#2e2b2a';
+    c.fillRect(-HALF_X, -HALF_Z, HALF_X * 2, HALF_Z * 2);
+    c.fillStyle = '#6d6a62';
+    for (const r of [{ x0: -62, z0: -7.5, x1: -46.5, z1: 7.5 }, ...SECTORS.flatMap((q) => q.rooms)]) c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
+    drawSolids(c, { ...l, solids: l.solids.filter((q) => q.y0 < 1 && q.y1 < 4) });
     return el;
   }
   c.fillStyle = '#3f6f86';
