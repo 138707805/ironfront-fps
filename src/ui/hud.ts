@@ -68,6 +68,9 @@ function restart(el: HTMLElement, cls: string): void {
   el.className = cls;
 }
 
+/** 머리 위에 말풍선을 띄울 수 있는 사람 */
+type Speaker = Pick<Soldier, 'team' | 'x' | 'y' | 'z' | 'alive'>;
+
 export class Hud {
   private readonly mini = $<HTMLCanvasElement>('minimap').getContext('2d')!;
   private map!: HTMLCanvasElement;
@@ -79,7 +82,7 @@ export class Hud {
   private lensFov = 0;
   private readonly deploy = $('respawn').querySelector('canvas')!.getContext('2d')!;
   private readonly spots: Record<SpawnId, HTMLButtonElement>;
-  private readonly callouts: { el: HTMLElement; who: Soldier; until: number }[] = [];
+  private readonly callouts: { el: HTMLElement; who: Speaker; until: number }[] = [];
   private confirmed = false;
   private flash = 0;
   private burst = 0;
@@ -217,7 +220,7 @@ export class Hud {
   }
 
   /** 병사 머리 위의 짧은 외침 */
-  callout(who: Soldier, msg: string, time: number): void {
+  callout(who: Speaker, msg: string, time: number): void {
     const el = document.createElement('div');
     el.className = `callout ${who.team}`;
     el.textContent = msg;

@@ -41,6 +41,7 @@ import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import { Hud } from './ui/hud';
 import { Panels } from './ui/panels';
 import { StoryUi } from './ui/story';
+import { Beach } from './beach';
 import { LastLight } from './campaign12';
 import { isSky, STAGES10 } from './core/campaign10';
 import { buildBunker } from './core/cqb';
@@ -144,6 +145,7 @@ export class Game {
   progress: Progress = readProgress(load(KEY.campaign));
   readonly campaign: CampaignUi;
   readonly tide: Tide;
+  private readonly beach = new Beach(this);
   readonly six: LastLight;
   private readonly relays = new JammerView();
   talk = new Dialogue();
@@ -164,7 +166,7 @@ export class Game {
   private burst = 0;
   private boardT = 0;
   private briefing = new Briefing();
-  private radio = new Radio();
+  radio = new Radio();
   record = new BattleRecord();
   private report: Report | null = null;
   /** 브리핑이 끝나면 되돌아갈 타이틀 배경 전투 */
@@ -304,7 +306,7 @@ export class Game {
     return this.phase === 'playing' && !this.landing.active && !this.manned && this.sim.player.alive;
   }
   /** 함포·대공포·전차·터렛·조종석에 앉아 보병 전장이 멈춰 있다 */
-  private get manned(): boolean {
+  get manned(): boolean {
     return this.tide.manned || this.six.manned;
   }
   /** 시점이 바뀌는 컷신 */
@@ -583,6 +585,7 @@ export class Game {
     this.debriefing = false;
     this.campaign.reset();
     this.landing.reset();
+    this.beach.close();
     this.hud.reset();
     this.trauma = this.punch = this.recover = this.roll = this.tilt = 0;
     this.aim = null;
@@ -686,6 +689,7 @@ export class Game {
     // 연출 동안에는 건너뛰기 단추를 누를 수 있게 커서를 풀어 둔다
     this.input.unlock();
     this.landing.start();
+    this.beach.open();
     this.poseSquad();
   }
   private poseSquad(): void {
@@ -717,6 +721,7 @@ export class Game {
   }
   skipLanding(): boolean {
     if (this.phase !== 'playing' || !this.landing.skip()) return false;
+    this.beach.wave?.skip();
     this.poseSquad();
     this.beginAssault();
     return true;
@@ -739,6 +744,7 @@ export class Game {
     this.six.leave();
     this.tide.leave();
     this.landing.reset();
+    this.beach.close();
     // 캠페인이 바꿔 둔 맵과 하늘을 고른 대로 되돌린다
     this.forced = null;
     this.use(this.free);
@@ -851,9 +857,11 @@ export class Game {
           this.radio.hear(e, sim);
         }
         this.onEvent(e);
+        this.beach.hear(e);
       }
       sim.events.length = 0;
     }
+    if (dt) this.beach.step(dt);
     if (dt && !landing.active && this.phase === 'playing') this.transmit();
     if (landing.active) this.landingCamera();
     else if (six.seat) six.seat.camera(dt, six.cut ? six.flow.elapsed : null);
@@ -879,14 +887,14 @@ export class Game {
       focus.set(lx, 0, lz);
     }
     this.world.update(dt, sim, this.camera, focus, h);
-    this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away);
+    this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away, this.beach.wave, this.beach.holdout?.active ? this.beach.holdout.posts : undefined);
     if (dt) this.stepShore(dt);
     if (dt) this.ambient(dt);
     this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
     this.fx.update(dt, this.camera, h);
     // 함포와 대공포에 앉은 동안에는 멈춰 선 보병들을 그리지 않는다
     this.troops.group.visible = this.tactics.mesh.visible = !manned;
-    this.troops.update(sim, dt, this.camera);
+    this.troops.update(sim, dt, this.camera, this.beach.cast, this.beach.clock);
     this.tactics.update(sim);
     this.relays.update(sim.jammers);
     // 연막탄은 수류탄과 한 묶음으로 그리고 색만 다르다. 바닥에 닿은 통에서는 가스가 새기 시작한다.
@@ -980,7 +988,8 @@ export class Game {
     const sway = this.still.matches ? 0 : Math.sin(this.landing.elapsed * 2.1) * 0.06;
     this.camera.position.set(x, y + sway, z);
     this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(lx, ly, lz);
+    const look = this.beach.glance({ x: lx, y: ly, z: lz });
+    this.camera.lookAt(look.x, look.y, look.z);
     this.setFov(lerp(62, BASE_FOV, smooth(3, 5, this.landing.elapsed)));
   }
 
@@ -1396,7 +1405,7 @@ export class Game {
   }
 
   /** 빗나간 기관총탄: 물에서는 물방울, 모래에서는 모래가 튄다 */
-  private splat({ x, y, z }: Vec3): void {
+  splat({ x, y, z }: Vec3): void {
     const water = x < SHORE;
     const rnd = (a: number): number => (Math.random() * 2 - 1) * a;
     for (let i = 0; i < 6; i++) {
@@ -1493,7 +1502,7 @@ export class Game {
     return {
       phase: this.phase,
       mode: this.mode,
-      landing: this.landing.state(),
+      landing: { ...this.landing.state(), ...this.beach.state() },
       frontline: sim.front && {
         stage: sim.front.stage, name: STAGES[sim.front.stage - 1]!.label, stages: sim.front.stages(),
         allySpawn: { x: sim.bases.ally.x, z: sim.bases.ally.z }, enemySpawn: { x: sim.bases.enemy.x, z: sim.bases.enemy.z },

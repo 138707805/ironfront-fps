@@ -777,6 +777,31 @@ export class Sound {
       if (noise) this.hiss(o, t + at - (at ? 0.03 : 0), 0.05, 'bandpass', [[0, noise], [0.05, noise * 0.8]], 0.35, 1.2);
     }
   }
+  /** 맞은 사람의 짧은 외마디: 솟았다 꺾여 내려가는 목소리 */
+  cry(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0 || dist > 60 || !this.ctx) return;
+    const c = this.ctx;
+    const o = this.out(1.3 / (1 + dist * 0.05), pan, 0.35);
+    const pitch = 205 * (0.88 + Math.random() * 0.24);
+    const s = c.createOscillator();
+    s.type = 'sawtooth';
+    this.env(s.frequency, t, [[0, pitch], [0.07, pitch * 1.35], [0.42, pitch * 0.62]]);
+    const g = c.createGain();
+    this.env(g.gain, t, [[0, 1e-4], [0.03, 1], [0.2, 0.7], [0.44, 1e-4]]);
+    s.connect(g);
+    for (const f of [760, 1180]) {
+      const b = c.createBiquadFilter();
+      b.type = 'bandpass';
+      b.frequency.value = f;
+      b.Q.value = 4;
+      g.connect(b).connect(o);
+    }
+    s.start(t);
+    s.stop(t + 0.5);
+    this.track(s);
+    this.hiss(o, t, 0.3, 'bandpass', [[0, 1700], [0.3, 700]], 0.22, 1, 0.02);
+  }
   /** 수류탄 접근 경고음. 신관이 짧을수록 높다. */
   warn(ttl: number): void {
     const t = this.now();

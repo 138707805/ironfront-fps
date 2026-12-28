@@ -6,7 +6,8 @@ import { BOT_NADE } from '../core/ai';
 import type { WeaponId } from '../core/weapons';
 import { GeoBuilder, NOISE_GLSL } from './build';
 
-const MAX = 18;
+/** 매치의 병사 18명 + 상륙 첫 파도와 방벽 위의 단역 */
+const MAX = 36;
 const HIP = 0.86;
 const THIGH = 0.42;
 
@@ -128,6 +129,12 @@ const flash = new THREE.Color();
 const trs = (m: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number): THREE.Matrix4 =>
   m.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), one);
 
+/** 그리는 데 필요한 것만 추린 병사. 규칙에 끼지 않는 단역도 같은 몸으로 그린다. */
+export type Figure = Pick<Soldier, 'id' | 'team' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'height' | 'alive' | 'ads' | 'diedAt' | 'shotAt' | 'hurtAt' | 'chute'> & {
+  brain: { windT: number } | null;
+  loadout: { reloadT: number; def: { id: WeaponId } };
+};
+
 interface Pose {
   phase: number;
   run: number;
@@ -192,7 +199,7 @@ export class SoldierView {
   }
 
   /** 3인칭 병사의 총구 위치 */
-  muzzle(s: Soldier, out: THREE.Vector3): THREE.Vector3 {
+  muzzle(s: Figure, out: THREE.Vector3): THREE.Vector3 {
     const y = s.y + HIP * (s.height / PHYS.height) + 0.46;
     out.set(0.1, 0, -1).applyEuler(e.set(s.pitch, 0, 0));
     const c = Math.cos(s.yaw);
@@ -200,19 +207,21 @@ export class SoldierView {
     return out.set(s.x + out.x * c + out.z * n, y + out.y, s.z - out.x * n + out.z * c);
   }
 
-  update(sim: Sim, dt: number, camera: THREE.Camera): void {
+  /** extras: 단역들. 저마다의 시계(clock)로 움직이고, 쓰러진 자리에 그대로 남으며 머리 위 표식이 없다. */
+  update(sim: Sim, dt: number, camera: THREE.Camera, extras: readonly Figure[] = [], clock = 0): void {
     const mesh = this.meshes;
     let count = 0;
     let mark = 0;
-    for (const s of sim.soldiers) {
+    const place = (s: Figure, extra: boolean): void => {
+      const now = extra ? clock : sim.time;
       // 1인칭인 플레이어는 쓰러졌을 때만 보인다
-      if (!s.brain && (s.alive || sim.demo)) continue;
+      if (!s.brain && (s.alive || sim.demo)) return;
       const i = count++;
       for (const t of this.teams) for (let j = i * (t.count / MAX); j < (i + 1) * (t.count / MAX); j++) t.setX(j, s.team === 'enemy' ? 1 : 0);
       let o = this.poses.get(s.id);
       if (!o) this.poses.set(s.id, (o = { phase: s.id, run: 0, crouch: 0, x: s.x, z: s.z, drop: null }));
       const dead = !s.alive;
-      const since = sim.time - s.diedAt;
+      const since = now - s.diedAt;
       const moved = Math.min(1, Math.hypot(s.x - o.x, s.z - o.z));
       o.x = s.x;
       o.z = s.z;
@@ -226,7 +235,7 @@ export class SoldierView {
 
       // 쓰러짐: 뒤로 넘어간 뒤 바닥으로 가라앉는다
       const fall = dead ? smooth(0, 0.45, since) : 0;
-      const sink = dead ? smooth(3.4, 4.8, since) * 0.6 : 0;
+      const sink = dead && !extra ? smooth(3.4, 4.8, since) * 0.6 : 0;
       const bob = Math.abs(Math.sin(o.phase)) * 0.05 * o.run;
       const hip = HIP - o.crouch * 0.36 + bob;
       trs(base, s.x, s.y - sink, s.z, 0, s.yaw, 0);
@@ -234,7 +243,7 @@ export class SoldierView {
       base.multiply(a);
 
       // 피격 경직: 상체가 뒤로 젖혀졌다 돌아온다
-      const hit = clamp((sim.time - s.hurtAt) / 0.36, 0, 1);
+      const hit = clamp((now - s.hurtAt) / 0.36, 0, 1);
       const flinch = dead ? 0 : Math.sin(Math.PI * Math.pow(hit, 0.55));
       const turn = s.id % 2 ? 1 : -1;
       const lean = -o.run * 0.24 - o.crouch * 0.16 + flinch * 0.36;
@@ -245,7 +254,7 @@ export class SoldierView {
       mesh.head.setMatrixAt(i, a);
       // 달릴 때는 총을 내리고, 재장전 중엔 기울인다
       const reload = s.loadout.reloadT > 0 ? 0.5 : 0;
-      const kick = Math.max(0, 1 - (sim.time - s.shotAt) * 12) * 0.05;
+      const kick = Math.max(0, 1 - (now - s.shotAt) * 12) * 0.05;
       // 수류탄 투척 준비: 팔을 치켜든다
       const wind = s.brain && s.brain.windT > 0 && !dead ? Math.sin(Math.PI * (1 - s.brain.windT / BOT_NADE.windup) * 0.75) : 0;
       trs(a, 0, 0.5, kick, s.pitch - lean - o.run * (1 - s.ads) * 0.55 - reload - fall * 0.8 + wind * 1.5 - flinch * 0.35 + hang * 1.7, o.run * (1 - s.ads) * 0.5 - wind * 0.5, reload * 0.6).premultiply(body);
@@ -264,7 +273,7 @@ export class SoldierView {
 
       for (const side of [0, 1]) {
         const w = Math.sin(o.phase + side * Math.PI);
-        const sway = hang * (0.32 + Math.sin(sim.time * 1.6 + s.id + side * 2.4) * 0.2);
+        const sway = hang * (0.32 + Math.sin(now * 1.6 + s.id + side * 2.4) * 0.2);
         const thigh = w * 0.85 * o.run + o.crouch * (side ? 1.25 : 0.35) + fall * (side ? 0.3 : -0.1) + sway;
         const knee = -Math.max(0, -Math.cos(o.phase + side * Math.PI)) * 1.25 * o.run - o.crouch * (side ? 1.35 : 1.5) - fall * 0.25 - sway * 1.6;
         trs(a, side ? 0.1 : -0.1, hip, 0, thigh, 0, (side ? 1 : -1) * 0.04).premultiply(base);
@@ -273,19 +282,21 @@ export class SoldierView {
         mesh.shin.setMatrixAt(i * 2 + side, b);
       }
       // 피격 섬광
-      const hurt = 1 + Math.max(0, 1 - (sim.time - s.hurtAt) * 9) * 2.4;
+      const hurt = 1 + Math.max(0, 1 - (now - s.hurtAt) * 9) * 2.4;
       flash.setScalar(hurt);
       mesh.torso.setColorAt(i, flash);
       mesh.head.setColorAt(i, flash);
       mesh.arms.setColorAt(i, flash);
 
-      if (s.team === 'ally' && s.brain && s.alive && !sim.demo) {
+      if (s.team === 'ally' && s.brain && s.alive && !sim.demo && !extra) {
         const d = camera.position.distanceTo(p.set(s.x, s.y, s.z));
         a.compose(p.set(s.x, s.y + 2.05 + d * 0.012, s.z), camera.quaternion, one.setScalar(clamp(d / 13, 0.7, 3.4)));
         one.setScalar(1);
         this.marks.setMatrixAt(mark++, a);
       }
-    }
+    };
+    for (const s of sim.soldiers) place(s, false);
+    for (const s of extras) place(s, true);
     for (const [key, m] of Object.entries(mesh)) {
       m.count = count * (key === 'thigh' || key === 'shin' ? 2 : 1);
       m.instanceMatrix.needsUpdate = m.instanceColor!.needsUpdate = true;

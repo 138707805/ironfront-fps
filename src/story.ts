@@ -263,6 +263,14 @@ export const RADIO = {
     ['곰', '사격이 몰린다! 엄폐물 뒤로!'],
     ['까치', '탄이 튄다! 모래주머니에 붙어!'],
   ],
+  boatDown: [['노바', '옆 배가 맞았다. 돌아보지 말고 앞으로.']],
+  manDown: [
+    ['노바', '한 명 쓰러졌다. 멈추면 더 는다.'],
+    ['여우', '옆에서 쓰러졌어. 계속 뛰어.'],
+    ['늑대', '저 몫까지 뛴다.'],
+  ],
+  // 토치카는 다 멎었는데 교두보는 아직일 때
+  holdout: [['노바', '토치카는 멎었다. 방벽 위 기관총이 남았다.']],
 } as const satisfies Record<string, readonly (readonly [by: string, line: string])[]>;
 export type RadioKind = keyof typeof RADIO;
 
