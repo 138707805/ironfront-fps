@@ -5843,15 +5843,19 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 #atk-hud .lock-on b {
   white-space: nowrap;
 }
+/* 발사(92px)와 슬라이딩 단추 사이에 확대·재장전 단추가 양옆 8px씩 띄워 들어간다 */
+#touch #t-atk-fire {
+  --x: 14px;
+}
 #t-atk-zoom {
-  --x: 126px;
+  --x: 114px;
   --y: 96px;
 }
 #t-atk-zoom b {
   font: 800 18px var(--num);
 }
 #t-atk-reload {
-  --x: 126px;
+  --x: 114px;
   --y: 164px;
 }
 #touch button.big {
@@ -6186,6 +6190,12 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   }
   #touch button.big {
     --y: 72px;
+  }
+  #t-atk-zoom {
+    --y: 72px;
+  }
+  #t-atk-reload {
+    --y: 136px;
   }
   #touch #t-dogfight-boost {
     --y: 60px;
