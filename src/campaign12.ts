@@ -1,62 +1,73 @@
+import { STAGES10, total10, type SkyNo } from './core/campaign10';
 import {
-  continueLabel10, ENTRY10, Flow10, freshProgress10, isSky, isStage10, isUnlocked10, markCleared10, readProgress10, settle10, stageName10, stageScore10, STAGES10, total10,
-  type Progress10, type SkyNo, type Stage10No,
-} from './core/campaign10';
+  continueLabel12, ENTRY12, Flow12, freshProgress12, isStage12, isUnlocked12, markCleared12, readProgress12, settle12, stageName12, stageScore12, STAGES12, total12,
+  type GroundNo, type Progress12, type Stage12No,
+} from './core/campaign12';
 import { INTRO_SEC, total6, type Final } from './core/campaign6';
 import { actOf, isFresh } from './core/campaign';
 import { Dialogue } from './core/dialogue';
+import type { Vec3 } from './core/math';
 import type { Game } from './game';
 import { AirdropFront } from './missions/airdrop';
+import { AntitankFront } from './missions/antitank';
 import type { MissionEnd, Seat, SkyMission } from './missions/base';
 import { BomberFront } from './missions/bomber';
+import { CqbFront } from './missions/cqb';
 import { DuelFront } from './missions/dogfight';
 import { DropFront } from './missions/drop';
 import type { TideEntry, TideLink } from './multiview';
 import { CAMPAIGN6, type Scene } from './story';
 import { TankFront } from './tankfront';
-import { Campaign10Ui } from './ui/campaign10';
+import { Campaign12Ui } from './ui/campaign12';
 
 /** 막이 시작되자마자 누르던 손가락이 컷신까지 넘기지 않게 한다(초) */
 const SKIP_AFTER = 0.6;
 const TIDE_AT: readonly TideEntry[] = ['naval', 'assault', 'aa-intro'];
 const CUT = { id: 'c6-cut', title: '', lines: CAMPAIGN6.cut } as unknown as Scene;
 
+/** 규칙과 화면을 따로 가진 막: 하늘의 네 막과 땅의 두 막 */
+type MissionNo = SkyNo | GroundNo;
+const isMission = (n: number): n is MissionNo => n >= 5 && n <= 10;
+
 /**
- * 통합 캠페인 「최후의 불빛」의 진행. 순서·기록·점수는 core/campaign10에 있고, 여기서는
- * 다중 시점, 전차 전선, 보병 전장, 하늘의 네 막(missions/)을 열 단계로 잇고 체크포인트를 남긴다.
+ * 통합 캠페인 「최후의 불빛」의 진행. 순서·기록·점수는 core/campaign12에 있고, 여기서는
+ * 다중 시점, 전차 전선, 보병 전장, 저마다의 규칙을 가진 여섯 막(missions/)을 열두 단계로 잇고 체크포인트를 남긴다.
  */
 export class LastLight {
-  readonly flow = new Flow10();
+  readonly flow = new Flow12();
   readonly front: TankFront;
-  /** 하늘의 네 막 */
   readonly airdrop: AirdropFront;
   readonly bomber: BomberFront;
   readonly drop: DropFront;
   readonly duel: DuelFront;
-  private readonly skies: Record<SkyNo, SkyMission>;
-  readonly ui: Campaign10Ui;
-  progress: Progress10;
+  readonly cqb: CqbFront;
+  readonly antitank: AntitankFront;
+  private readonly skies: Record<MissionNo, SkyMission>;
+  readonly ui: Campaign12Ui;
+  progress: Progress12;
   private final: Final | null = null;
   /** 이번 막에서 새로 열린 일지 */
   private opened: string[] = [];
   /** 대공포 막이 끝났다. 다중 시점이 한 프레임을 다 돈 뒤에 걷어야 해서 다음 걸음으로 미룬다. */
   private landed = false;
 
-  /** old: 여섯 막이던 때의 저장. 새 저장이 비어 있을 때만 이어받고, 그대로 둔다. */
-  constructor(private readonly game: Game, saved: string | null, old: string | null, private readonly save: (s: string) => void) {
-    this.progress = readProgress10(saved, old);
+  /** old10, old6: 열 막, 여섯 막이던 때의 저장. 새 저장이 비어 있을 때만 이어받고, 그대로 둔다. */
+  constructor(private readonly game: Game, saved: string | null, old10: string | null, old6: string | null, private readonly save: (s: string) => void) {
+    this.progress = readProgress12(saved, old10, old6);
     this.front = new TankFront(game, {
       secured: (b) => this.clear(3, b.record),
       done: () => this.card(),
       failed: () => this.lose({ ...this.front.battle!.record }),
     });
-    const end = (stage: SkyNo): MissionEnd => ({ won: (r) => this.clear(stage, r), done: () => this.card(), lost: (r) => this.lose(r) });
+    const end = (stage: MissionNo): MissionEnd => ({ won: (r) => this.clear(stage, r), done: () => this.card(), lost: (r) => this.lose(r) });
     this.airdrop = new AirdropFront(game, end(5));
     this.bomber = new BomberFront(game, end(6));
     this.drop = new DropFront(game, end(7));
     this.duel = new DuelFront(game, end(8));
-    this.skies = { 5: this.airdrop, 6: this.bomber, 7: this.drop, 8: this.duel };
-    this.ui = new Campaign10Ui(() => this.progress, {
+    this.cqb = new CqbFront(game, end(9));
+    this.antitank = new AntitankFront(game, end(10));
+    this.skies = { 5: this.airdrop, 6: this.bomber, 7: this.drop, 8: this.duel, 9: this.cqb, 10: this.antitank };
+    this.ui = new Campaign12Ui(() => this.progress, {
       tap: () => {
         game.sound.start();
         game.sound.ui();
@@ -77,7 +88,7 @@ export class LastLight {
   get active(): boolean {
     return this.flow.active;
   }
-  /** 지금 벌어지는 하늘의 막 */
+  /** 지금 벌어지는, 규칙을 따로 가진 막 */
   get sky(): SkyMission | null {
     return Object.values(this.skies).find((s) => s.on) ?? null;
   }
@@ -88,6 +99,10 @@ export class LastLight {
   get manned(): boolean {
     return !!this.seat;
   }
+  /** 플레이어의 은폐를 잴 적의 눈. 보병 전장 밖에 적이 있는 막만 돌려준다. */
+  get watcher(): Vec3 | null {
+    return this.antitank.watcher;
+  }
   get cut(): boolean {
     return this.flow.phase === 'tank-intro';
   }
@@ -96,13 +111,13 @@ export class LastLight {
   }
   /** 보병 막의 목표 줄과 배너에 적는 이름 */
   get chapter(): string | null {
-    return this.active ? STAGES10[this.flow.stage]!.no : null;
+    return this.active ? STAGES12[this.flow.stage]!.no : null;
   }
 
   /* ---------- 시작과 끝 ---------- */
   /** 그 막부터 시작한다. opening: 상륙·컷신을 보고 시작할지 */
   start(stage: number = this.progress.next, opening = true): boolean {
-    if (!isStage10(stage)) return false;
+    if (!isStage12(stage)) return false;
     this.leave();
     this.enter(stage);
     if (!opening && stage === 1) this.game.skipLanding();
@@ -114,33 +129,35 @@ export class LastLight {
   resume(): boolean {
     return this.flow.phase === 'card' ? this.next() : this.start();
   }
-  private enter(stage: Stage10No): void {
+  private enter(stage: Stage12No): void {
     const { game, flow } = this;
     this.opened = [];
     this.final = null;
     this.sky?.close();
+    // 구역 체크포인트는 막을 새로 시작할 때 지운다
+    if (stage === 9) this.cqb.restart();
     // 다음 막의 화면을 미리 받아 두어 기다리지 않게 한다
-    if (isSky(stage + 1)) this.warm((stage + 1) as SkyNo);
+    if (isMission(stage + 1)) this.warm((stage + 1) as MissionNo);
     if (stage <= 2) {
-      flow.go(ENTRY10[stage]!);
+      flow.go(ENTRY12[stage]!);
       game.tide.enter(TIDE_AT[stage]!, this.link);
     } else if (stage === 3) this.board();
     else {
       this.front.close();
-      flow.go(ENTRY10[stage]!);
+      flow.go(ENTRY12[stage]!);
       this.ui.phase('idle');
       this.march(stage);
       this.ui.close();
     }
   }
-  private warm(stage: SkyNo): void {
+  private warm(stage: MissionNo): void {
     // 못 받았으면 막을 열 때 다시 받는다
     this.skies[stage].warm().catch(() => {});
   }
-  /** 보병 막은 원래 있던 맵에서, 하늘의 막은 저마다의 하늘에서 연다 */
-  private march(stage: Stage10No): void {
-    if (isSky(stage)) return this.skies[stage].open();
-    const act = STAGES10[stage]!.act!;
+  /** 보병 막은 원래 있던 맵에서, 규칙을 따로 가진 막은 저마다의 전장에서 연다 */
+  private march(stage: Stage12No): void {
+    if (isMission(stage)) return this.skies[stage].open();
+    const act = STAGES12[stage]!.act!;
     this.game.launch(actOf(act).mode, act);
   }
   /** 막 사이의 카드와 전장을 걷는다. 저장은 그대로 남는다. */
@@ -155,12 +172,12 @@ export class LastLight {
     this.ui.close();
   }
   /** 막을 끝냈다. 카드나 컷신이 뜨기 전에 체크포인트부터 남긴다. */
-  private clear(stage: Stage10No, record: unknown): void {
-    markCleared10(this.progress, stage, record);
-    const { act } = STAGES10[stage]!;
+  private clear(stage: Stage12No, record: unknown): void {
+    markCleared12(this.progress, stage, record);
+    const { act } = STAGES12[stage]!;
     // 상륙·시가지·절벽은 작전 일지의 세 막이기도 하다
     if (act) this.opened.push(...this.game.learn(act));
-    if (stage === 9) this.final = settle10(this.progress);
+    if (stage === 11) this.final = settle12(this.progress);
     this.store();
   }
   private store(): void {
@@ -168,13 +185,13 @@ export class LastLight {
     this.ui.title();
   }
   reset(): void {
-    this.progress = freshProgress10();
+    this.progress = freshProgress12();
     this.store();
   }
   /** 브리핑 카드를 편다. 잠긴 막이면 false. */
   brief(stage: number): boolean {
-    if (!isStage10(stage) || !isUnlocked10(this.progress, stage)) return false;
-    if (isSky(stage)) this.warm(stage);
+    if (!isStage12(stage) || !isUnlocked12(this.progress, stage)) return false;
+    if (isMission(stage)) this.warm(stage);
     this.game.openStage(stage);
     return true;
   }
@@ -183,7 +200,7 @@ export class LastLight {
   private readonly link: TideLink = {
     name: CAMPAIGN6.name,
     code: CAMPAIGN6.code,
-    views: STAGES10.slice(0, 3).map((s) => `${s.no} · ${s.title}`),
+    views: STAGES12.slice(0, 3).map((s) => `${s.no} · ${s.title}`),
     cleared: (stage) => {
       const { mv } = this.game.tide;
       const { naval, aa, assault } = mv;
@@ -194,9 +211,9 @@ export class LastLight {
         this.landed = true;
         return;
       }
-      this.flow.go(STAGES10[stage + 1]!.key);
+      this.flow.go(STAGES12[stage + 1]!.key);
     },
-    failed: (on) => void this.flow.go(on ? 'failed' : STAGES10[this.flow.stage]!.key),
+    failed: (on) => void this.flow.go(on ? 'failed' : STAGES12[this.flow.stage]!.key),
   };
 
   /* ---------- 제3막: 전차 ---------- */
@@ -253,7 +270,7 @@ export class LastLight {
     const { game, flow } = this;
     if (flow.phase !== 'failed') return false;
     if (flow.stage <= 2) return game.tide.retry();
-    flow.go(STAGES10[flow.stage]!.key);
+    flow.go(STAGES12[flow.stage]!.key);
     if (flow.stage === 3) {
       this.front.reset();
       game.setPhase('playing');
@@ -290,7 +307,7 @@ export class LastLight {
   /** 보병 막의 승패를 가로챈다. 이긴 판만 맡고, 진 판은 원래의 리포트가 뜬다. */
   finish(win: boolean): boolean {
     const { game, flow, sky } = this;
-    // 하늘의 막은 저마다 이긴 순간에 기록을 남겼다. 진 판도 그 막만 다시 한다.
+    // 그런 막은 저마다 이긴 순간에 기록을 남겼다. 진 판도 그 막만 다시 한다.
     if (sky) {
       if (win) this.card();
       else this.lose(sky.record());
@@ -307,7 +324,7 @@ export class LastLight {
       this.card();
       return true;
     }
-    this.clear(9, { uplink: 1, kills, deaths, sec: time });
+    this.clear(11, { uplink: 1, kills, deaths, sec: time });
     flow.go('ending');
     game.setPhase('ended');
     this.ui.openEnding(this.progress, this.final!, this.opened);
@@ -339,6 +356,8 @@ export class LastLight {
       case 'bomber_gunner':
       case 'paratrooper_drop':
       case 'dogfight':
+      case 'cqb':
+      case 'antitank':
         if (game.phase !== 'playing') return false;
         sky!.complete();
         sky!.settle();
@@ -372,9 +391,21 @@ export class LastLight {
     }
   }
 
+  /** 열 막이던 때의 번호로 옮긴 상태. 새 막 둘은 빠지고, 거기서 이어 할 때의 next는 마지막 신호(9)다. */
+  state10() {
+    const { cqb, antitank, ...s } = this.state();
+    const old = (n: number): number | null => STAGES12[n]!.old;
+    const ten = STAGES12.filter((q) => q.old !== null).map((q) => q.id);
+    const had = (list: readonly number[]): number[] => list.map(old).filter((n): n is Exclude<typeof n, null> => n !== null);
+    const records = ten.map((i) => s.records[i]!);
+    return {
+      ...s, stage: s.stage === null ? null : old(s.stage), next: old(s.next) ?? 9, cleared: had(s.cleared), unlocked: had(s.unlocked),
+      records, scores: ten.map((i) => s.scores[i]!), total: total10(records),
+    };
+  }
   /** 여섯 막이던 때의 번호로 옮긴 상태. 옛 검증 도구가 읽는다. */
   state6() {
-    const { airdrop, bomber, drop, dogfight, ...s } = this.state();
+    const { airdrop, bomber, drop, dogfight, ...s } = this.state10();
     const old = (n: number): number | null => STAGES10[n]!.old;
     const six = STAGES10.filter((q) => q.old !== null).map((q) => q.id);
     const had = (list: readonly number[]): number[] => list.map(old).filter((n): n is number => n !== null);
@@ -390,15 +421,15 @@ export class LastLight {
       active: flow.active,
       phase: flow.phase as string,
       stage: (flow.active ? flow.stage : null) as number | null,
-      title: flow.active ? stageName10(flow.stage) : '',
+      title: flow.active ? stageName12(flow.stage) : '',
       elapsed: flow.elapsed,
       next: p.next,
       cleared: [...p.cleared],
-      unlocked: STAGES10.filter((s) => isUnlocked10(p, s.id)).map((s) => s.id as number),
-      label: continueLabel10(p),
+      unlocked: STAGES12.filter((s) => isUnlocked12(p, s.id)).map((s) => s.id as number),
+      label: continueLabel12(p),
       records: p.records.map((r) => (r ? { ...r } : null)),
-      scores: p.records.map((r, i) => stageScore10(i as Stage10No, r)),
-      total: total10(p.records),
+      scores: p.records.map((r, i) => stageScore12(i as Stage12No, r)),
+      total: total12(p.records),
       best: { ...p.best },
       final: this.final && { ...this.final },
       cut: { active: this.cut, elapsed: this.cut ? flow.elapsed : 0, sec: INTRO_SEC },
@@ -408,6 +439,8 @@ export class LastLight {
       bomber: this.bomber.state(),
       drop: this.drop.state(),
       dogfight: this.duel.state(),
+      cqb: this.cqb.state(),
+      antitank: this.antitank.state(),
     };
   }
 }

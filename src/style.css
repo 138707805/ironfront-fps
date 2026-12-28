@@ -1295,6 +1295,32 @@ body:not(.touch) .js-assist {
   background: var(--amber);
   text-shadow: none;
 }
+.throws {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#smokes {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+#smokes.empty {
+  color: var(--dim);
+}
+/* 연기 속에 몸이 가려진 동안 조준선 아래에 뜬다 */
+#conceal {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 62px);
+  translate: -50% 0;
+  padding: 2px 12px;
+  font-size: 15px;
+  color: #10151b;
+  background: rgba(226, 234, 238, 0.86);
+  text-shadow: none;
+}
 .count {
   display: flex;
   align-items: baseline;
@@ -2607,7 +2633,29 @@ body:has(#debrief[open]) #end {
   --x: 178px;
   --y: 142px;
 }
-#touch :is(#t-squad, #t-drone) {
+#t-smoke {
+  --x: 168px;
+  --y: 232px;
+}
+#t-smoke b {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  min-width: 22px;
+  padding: 0 5px;
+  font: 800 14px/22px var(--num);
+  text-align: center;
+  color: var(--ink);
+  background: var(--amber);
+  border-radius: 11px;
+  text-shadow: none;
+  pointer-events: none;
+}
+#t-smoke.empty :is(svg, b) {
+  opacity: 0.45;
+}
+/* 문 단추는 드론이 없는 벙커에서만 켜져 그 자리를 쓴다 */
+#touch :is(#t-squad, #t-drone, #t-use) {
   right: auto;
   left: calc(var(--x) + var(--sl));
 }
@@ -2615,7 +2663,7 @@ body:has(#debrief[open]) #end {
   --x: 18px;
   --y: 222px;
 }
-#t-drone {
+:is(#t-drone, #t-use) {
   --x: 84px;
   --y: 222px;
 }
@@ -3462,6 +3510,12 @@ body:not([data-view="tank-intro"]) #dialogue.show {
   .touch .count span {
     display: none;
   }
+  #t-squad {
+    --x: 8px;
+  }
+  :is(#t-drone, #t-use) {
+    --x: 72px;
+  }
 }
 /* 가로로 눕힌 휴대폰 */
 @media (max-height: 480px) {
@@ -3486,7 +3540,7 @@ body:not([data-view="tank-intro"]) #dialogue.show {
     --x: 150px;
     --y: 62px;
   }
-  #t-drone {
+  :is(#t-drone, #t-use) {
     --x: 150px;
     --y: 128px;
   }
@@ -3639,6 +3693,10 @@ body:not([data-view="tank-intro"]) #dialogue.show {
   }
   #t-swap {
     --y: 114px;
+  }
+  #t-smoke {
+    --x: 168px;
+    --y: 202px;
   }
   .modal {
     gap: 12px;
@@ -5112,11 +5170,20 @@ body[data-view] #end {
 [data-sky="airdrop"] #airdrop-hud,
 [data-view="bomber"] #bomber-hud,
 :is([data-sky="drop"], [data-sky="ground"]) #drop-hud,
-[data-view="dogfight"] #dogfight-hud {
+[data-view="dogfight"] #dogfight-hud,
+[data-sky="cqb"] #cqb-hud,
+[data-sky="antitank"] #atk-hud {
   display: block;
 }
 /* 땅에서 싸우는 동안에는 거점 전투의 눈금을 걷는다 */
 [data-sky] #hud :is(.top, #objectives, #jam, #capture, #frontline, #lamp),
+/* 혼자 싸우는 두 막에는 분대와 드론이 없고, 체력은 막의 HUD가 보여 준다 */
+:is([data-sky="cqb"], [data-sky="antitank"]) :is(#tactics, #t-squad, #t-drone, #cover, [data-testid="hud-hp-panel"]),
+/* 로켓 발사기를 든 동안에는 총의 화면을 걷는다 */
+[data-sky="antitank"] :is(#crosshair, .slots, .count, .nades, #t-fire, #t-ads, #t-reload, #t-swap, #t-grenade),
+body:not([data-sky="antitank"]) :is(#atk-tube, #t-atk-fire, #t-atk-zoom, #t-atk-reload, .keys.antitank, .touch-help.antitank),
+[data-sky="antitank"] #pause :is(.keys, .touch-help):not(.antitank),
+body:not([data-sky="cqb"]) :is(#t-use, .keys .door),
 /* 조종석에 앉은 동안에는 병사의 화면을 걷는다 */
 [data-view="bomber"] #hud > :not(#bomber-hud, .sys, #banner, #dialogue),
 [data-view="drop"] #hud > :not(#drop-hud, .sys, #banner, #dialogue),
@@ -5268,7 +5335,7 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
 .sky-hud .msg.show:not(:empty) {
   opacity: 1;
 }
-#airdrop-hud .msg {
+:is(#airdrop-hud, #cqb-hud, #atk-hud) .msg {
   top: calc(176px + var(--st));
 }
 #airdrop-hud .meter {
@@ -5567,6 +5634,216 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"]) #banner {
   top: 20%;
 }
+/* ---------- 땅의 두 막: 벙커 소탕 · 장갑 저지 ---------- */
+.sky-hud .pair {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  white-space: nowrap;
+}
+.sky-hud .aim .goal {
+  margin-top: 1px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--dim);
+}
+.sky-hud .steps {
+  display: flex;
+  gap: 4px;
+  margin-top: 5px;
+}
+.sky-hud .steps li {
+  flex: 1;
+  height: 6px;
+  background: rgba(246, 236, 216, 0.2);
+}
+.sky-hud .steps .on {
+  background: var(--amber);
+}
+.sky-hud .steps .done {
+  background: #8fe08a;
+}
+.sky-hud .hp .bar {
+  height: 15px;
+  margin: 0;
+}
+.touch .sky-hud .hp .bar {
+  height: 11px;
+}
+#cqb-hud .hint {
+  left: 50%;
+  top: calc(50% + 100px);
+  translate: -50% 0;
+  padding: 4px 16px;
+  font-size: 17px;
+  font-weight: 800;
+  white-space: nowrap;
+  background: rgba(10, 12, 18, 0.74);
+}
+#cqb-hud .hint:empty {
+  display: none;
+}
+#touch #t-use.ready {
+  color: var(--ink);
+  background: var(--amber);
+}
+#t-use span {
+  position: absolute;
+  bottom: 5px;
+  font-size: 11.5px;
+  font-weight: 900;
+  line-height: 1;
+}
+#t-use svg {
+  margin-bottom: 12px;
+}
+#atk-tube {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+}
+#atk-rockets {
+  font-size: 27px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+#atk-rockets.low {
+  color: var(--enemy);
+}
+#atk-reload {
+  width: 168px;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+#atk-reload .bar {
+  height: 8px;
+  color: var(--amber);
+}
+#atk-reload[data-state="ready"] {
+  color: #8fe08a;
+}
+#atk-reload[data-state="ready"] .bar {
+  color: #8fe08a;
+}
+.touch #atk-tube {
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 10px;
+}
+.touch #atk-rockets {
+  font-size: 17px;
+}
+.touch #atk-reload {
+  width: 112px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+/* 겨눈 곳이 정면이면 회색, 옆이면 호박색, 뒤면 붉은색 */
+#atk-hud {
+  --z: rgba(255, 246, 224, 0.92);
+}
+#atk-hud[data-zone="front"] {
+  --z: #aeb6c0;
+}
+#atk-hud[data-zone="side"] {
+  --z: #ffc247;
+}
+#atk-hud[data-zone="rear"] {
+  --z: #ff5a3c;
+}
+#atk-reticle {
+  stroke: var(--z);
+}
+#atk-hud:is([data-zone="side"], [data-zone="rear"]) #atk-reticle {
+  stroke-width: 3;
+}
+#atk-sight {
+  left: calc(50% + 78px);
+  top: calc(50% + 14px);
+  padding: 0 9px;
+  font: 800 16px/1.55 var(--num);
+  white-space: pre;
+  color: var(--z);
+  background: rgba(8, 10, 16, 0.66);
+}
+#atk-sight.faint {
+  opacity: 0.72;
+}
+#atk-sight:empty {
+  display: none;
+}
+#atk-hit {
+  left: 50%;
+  top: calc(50% - 128px);
+  translate: -50% 0;
+  padding: 3px 18px;
+  font-size: 21px;
+  font-weight: 900;
+  white-space: nowrap;
+  color: #12151c;
+  background: #ffc247;
+  text-shadow: none;
+  visibility: hidden;
+}
+#atk-hit.show {
+  visibility: visible;
+}
+#atk-hit[data-zone="front"] {
+  color: #fff;
+  background: rgba(74, 82, 94, 0.94);
+}
+#atk-hit[data-zone="rear"] {
+  color: #fff;
+  background: #cf3a1f;
+}
+#atk-ladder {
+  left: 50%;
+  top: 50%;
+  display: none;
+}
+#atk-ladder.show {
+  display: block;
+}
+#atk-ladder i {
+  position: absolute;
+  width: 34px;
+  height: 2px;
+  margin: -1px -17px;
+  background: rgba(255, 246, 224, 0.95);
+  box-shadow: 0 0 0 1px rgba(8, 10, 16, 0.55);
+}
+#atk-ladder b {
+  position: absolute;
+  right: 40px;
+  top: -9px;
+  font: 800 13px/1.4 var(--num);
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+#atk-scope {
+  --r: min(41vw, 41vh);
+  inset: 0;
+  display: none;
+  background: radial-gradient(circle at center, transparent 0 var(--r), rgba(5, 6, 10, 0.9) calc(var(--r) + 3px));
+}
+#atk-scope.show {
+  display: block;
+}
+#atk-hud .lock-on b {
+  white-space: nowrap;
+}
+#t-atk-zoom {
+  --x: 126px;
+  --y: 96px;
+}
+#t-atk-zoom b {
+  font: 800 18px var(--num);
+}
+#t-atk-reload {
+  --x: 126px;
+  --y: 164px;
+}
 #touch button.big {
   --x: 20px;
   --y: 112px;
@@ -5642,7 +5919,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     left: calc(10px + var(--sl));
     translate: none;
   }
-  #airdrop-hud .msg {
+  :is(#airdrop-hud, #cqb-hud, #atk-hud) .msg {
     top: calc(266px + var(--st));
     font-size: 15px;
   }
@@ -5665,6 +5942,52 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     width: 120px;
     height: 120px;
     margin: -60px;
+  }
+  .sky-hud .pair {
+    gap: 8px;
+  }
+  .sky-hud .aim .goal {
+    font-size: 13.5px;
+    line-height: 1.3;
+    text-align: left;
+  }
+  .touch #atk-tube {
+    grid-auto-flow: row;
+    gap: 0;
+  }
+  #atk-sight {
+    left: 50%;
+    top: calc(50% + 66px);
+    translate: -50% 0;
+    font-size: 15px;
+    white-space: pre;
+  }
+  /* 자막이 조준선 바로 아래까지 올라오므로 알림은 조준선 위에 둔다 */
+  #conceal {
+    top: calc(50% - 82px);
+  }
+  #cqb-hud .hint {
+    top: calc(50% - 124px);
+    font-size: 16px;
+  }
+  #atk-hit {
+    top: calc(50% - 118px);
+    font-size: 18px;
+  }
+  .touch .ammo {
+    gap: 9px;
+  }
+  .touch .throws {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+  }
+  .touch #smokes {
+    font-size: 12.5px;
+  }
+  .touch .nades i {
+    width: 12px;
+    height: 12px;
   }
   #bomber-heat {
     top: calc(50% + 76px);
@@ -5795,7 +6118,8 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     padding: 2px 12px;
     font-size: 15px;
   }
-  #airdrop-hud .warn {
+  #airdrop-hud .warn,
+  :is(#cqb-hud, #atk-hud) .msg {
     top: calc(108px + var(--st));
   }
   #airdrop-hud .msg {
@@ -5820,6 +6144,10 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     bottom: calc(62px + var(--sb));
     top: auto;
     font-size: 16px;
+  }
+  .touch #atk-tube {
+    grid-auto-flow: column;
+    gap: 10px;
   }
   #touch button.big {
     --y: 72px;

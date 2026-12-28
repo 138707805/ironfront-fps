@@ -46,20 +46,20 @@ function trench(b: Builder, z0: number, z1: number): void {
   b.vis(x - 0.2, 0, z, 1.5, 0.06, len, shade(PLANK, 0.85));
 }
 /** 눕힌 둥근 건초더미. up이면 두 단으로 쌓는다. */
-function hay(b: Builder, x: number, z: number, turned: boolean, up = false): void {
+export function hay(b: Builder, x: number, z: number, turned: boolean, up = false): void {
   b.solid(x, 0, z, 1.7, 1.5, 1.7, 'wood');
   b.cyl(x, 0.1, z, 0.82, 0.82, 1.5, STRAW, 12, turned ? { rx: Math.PI / 2 } : { rz: Math.PI / 2 });
   b.cyl(x, 0.1, z, 0.5, 0.5, 1.53, shade(STRAW, 0.82), 10, turned ? { rx: Math.PI / 2 } : { rz: Math.PI / 2 });
   if (up) b.cyl(x + 0.1, 1.45, z, 0.7, 0.7, 1.4, shade(STRAW, 1.06), 12, turned ? { rz: Math.PI / 2 } : { rx: Math.PI / 2 });
 }
 /** 나무 울타리 한 줄. 두 가로대 사이로 쏠 수 있어 통로만 막는다. */
-function fence(b: Builder, a: 'x' | 'z', x: number, z: number, len: number): void {
+export function fence(b: Builder, a: 'x' | 'z', x: number, z: number, len: number): void {
   for (const y of [0.45, 0.85]) b.ax(a, x, y, z, 0, 0, len, 0.1, 0.06, PLANK);
   for (let l = -len / 2; l <= len / 2; l += 2) b.ax(a, x, 0, z, l, 0, 0.14, 1.1, 0.14, shade(PLANK, 0.8));
   b.axSolid(a, x, 0.4, z, 0, 0, len, 0.55, 0.1, 'wood');
 }
 
-function line(b: Builder): void {
+export function line(b: Builder): void {
   // 방어선: 길을 비워 두고 좌우로 참호와 모래주머니가 늘어선다
   trench(b, -34, -5);
   trench(b, 5, 34);

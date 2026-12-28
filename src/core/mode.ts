@@ -1,5 +1,5 @@
-/** field는 캠페인의 새 막에서만 쓰는 들판이라 타이틀 카드에는 없다 */
-export type Mode = 'city' | 'landing' | 'field';
+/** field(들판)·bunker(벙커)·crossroads(교차로)는 캠페인에서만 쓰는 맵이라 타이틀 카드에는 없다 */
+export type Mode = 'city' | 'landing' | 'field' | 'bunker' | 'crossroads';
 
 /** 타이틀의 모드 카드. 순서대로 놓이고, 첫 번째가 기본이다. */
 export const MODES = [

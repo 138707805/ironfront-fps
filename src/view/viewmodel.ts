@@ -129,6 +129,30 @@ function rifle(): Rig {
   return { root, mag, bolt, left, muzzle: new THREE.Vector3(0, 0.004, -0.62), sight: new THREE.Vector3(0, 0.0895, 0), hip: new THREE.Vector3(0.15, -0.165, -0.43), adsZ: -0.255, kick: 0.028 };
 }
 
+/** 어깨에 멘 대전차 로켓 발사기. 앞의 탄두(mag)는 장전됐을 때만 보인다. */
+function tube(): { root: THREE.Group; round: THREE.Mesh } {
+  const root = new THREE.Group();
+  const OLIVE = 0x5d6b4a;
+  const b = gb();
+  // 발사관, 앞뒤의 테, 나팔처럼 벌어진 뒤쪽 분출구
+  b.tube(0, 0, 0, 0.052, 0.86, OLIVE, 16).tube(0, 0, -0.42, 0.06, 0.05, GUN2, 16).tube(0, 0, 0.36, 0.058, 0.05, GUN2, 16).tube(0, 0, 0.48, 0.056, 0.14, DARK, 16, 0.088);
+  // 어깨 받침, 열을 막는 덮개, 식별 띠
+  b.b(0, -0.066, 0.1, 0.06, 0.03, 0.2, DARK).b(0, -0.004, -0.2, 0.108, 0.06, 0.2, TAN2).b(0, 0.012, 0.22, 0.107, 0.04, 0.03, ORANGE);
+  // 앞뒤 손잡이와 방아쇠
+  b.b(0, -0.115, -0.02, 0.032, 0.11, 0.042, DARK, -0.2).b(0, -0.06, -0.06, 0.012, 0.03, 0.05, GUN).b(0, -0.11, -0.24, 0.03, 0.1, 0.036, DARK, 0.1);
+  // 왼쪽에 얹은 조준경
+  b.b(-0.075, 0.05, -0.1, 0.05, 0.02, 0.12, GUN).tube(-0.085, 0.076, -0.1, 0.019, 0.17, GUN, 12).tube(-0.085, 0.076, -0.2, 0.025, 0.04, GUN2, 12, 0.02);
+  mesh(b, root);
+  const right = arm(true, 0.75, 0.42);
+  right.position.set(0.004, -0.12, -0.01);
+  weld(root, right);
+  const left = arm(false, 1.0, -0.6);
+  left.position.set(-0.004, -0.115, -0.25);
+  root.add(left);
+  const round = mesh(gb().tube(0, 0, 0.02, 0.043, 0.12, TAN, 14).tube(0, 0, -0.09, 0.03, 0.1, TAN2, 14, 0.043).tube(0, 0, -0.15, 0.008, 0.03, GUN2, 8, 0.028), root);
+  return { root, round };
+}
+
 /** 팔뚝+소매가 화면 아래로 빠지도록 기울인 손 */
 function arm(right: boolean, pitch: number, yaw: number): THREE.Mesh {
   const b = hand(right);
@@ -317,6 +341,10 @@ export class ViewModel {
   private toss = 0;
   private lift = 0;
 
+  /** 총 대신 드는 로켓 발사기. 규칙이 채우고, 없으면 총을 든다. */
+  launcher: { loaded: boolean; /** 재장전이 된 정도 0..1 */ reload: number } | null = null;
+  private readonly tube = tube();
+
   private readonly sun = new THREE.DirectionalLight();
   private readonly hemi = new THREE.HemisphereLight();
   private readonly ambient = new THREE.AmbientLight();
@@ -337,6 +365,8 @@ export class ViewModel {
       r.root.visible = false;
       this.pivot.add(r.root);
     }
+    this.tube.root.visible = false;
+    this.pivot.add(this.tube.root);
     this.flash.visible = false;
     this.pivot.add(this.flash, this.light);
   }
@@ -360,6 +390,13 @@ export class ViewModel {
     this.flashT = 0.045;
     this.flash.material.rotation = Math.random() * 6.28;
     this.pump = 1;
+  }
+  /** 로켓이 나가며 어깨가 밀린다 */
+  blasted(): void {
+    this.kickZ = 0.16;
+    this.kickR = 0.2;
+    this.flashT = 0.07;
+    this.flash.material.rotation = Math.random() * 6.28;
   }
   landed(speed: number): void {
     this.land = Math.min(0.09, speed * 0.009);
@@ -408,6 +445,11 @@ export class ViewModel {
     this.kickR *= Math.exp(-dt * 11);
     this.land *= Math.exp(-dt * 7);
     this.toss = Math.max(0, this.toss - dt * 2.6);
+    this.tube.root.visible = !!this.launcher;
+    if (this.launcher) {
+      rig.root.visible = false;
+      return this.shoulder(pl, this.launcher, ads, move, dt, cam);
+    }
 
     // 재장전: 총을 눕히고 → 탄창 분리 → 새 탄창 → 노리쇠
     const rt = g.reloadT > 0 ? 1 - g.reloadT / g.def.reload : 1;
@@ -462,6 +504,30 @@ export class ViewModel {
       this.flash.position.copy(tmp);
       this.light.position.copy(tmp).z += 0.1;
       this.flash.scale.setScalar((isPump ? 0.42 : id === 'smg' ? 0.21 : 0.28) * lerp(1, 0.6, ads));
+    }
+    this.camera.quaternion.copy(cam.quaternion);
+  }
+
+  /** 발사기를 멘 자세. 재장전하면 앞을 내려 새 로켓을 밀어 넣고, 조준경을 들여다보면 화면에서 치운다. */
+  private shoulder(pl: Sim['player'], l: NonNullable<ViewModel['launcher']>, ads: number, move: number, dt: number, cam: THREE.PerspectiveCamera): void {
+    const { root, round } = this.tube;
+    const k = l.reload;
+    const dip = k > 0 ? smooth(0, 0.18, k) * (1 - smooth(0.84, 1, k)) : 0;
+    this.lift += ((this.toss > 0.35 ? 1 : 0) - this.lift) * damp(22, dt);
+    this.pivot.visible = pl.alive && ads < 0.7;
+    const bob = Math.sin(this.bobT) * 0.01 * move;
+    root.position.set(0.235 + bob - this.sway.x * 0.4 - this.run * 0.03 - dip * 0.05, -0.175 - Math.abs(Math.cos(this.bobT)) * 0.01 * move + this.sway.y * 0.3 - this.land - this.lift * 0.32 - dip * 0.06 - ads * 0.2, -0.5 + this.kickZ);
+    root.rotation.set(0.03 + this.kickR + this.sway.y * 0.7 - this.lift * 0.8 - this.run * 0.2 - dip * 0.5, 0.05 + this.sway.x + this.run * 0.4 + dip * 0.42, -this.run * 0.1 + dip * 0.25);
+    round.visible = l.loaded || k > 0.32;
+    round.position.z = -0.47 - (l.loaded ? 0 : (1 - smooth(0.34, 0.8, k)) * 0.3);
+    this.flashT -= dt;
+    const on = this.flashT > 0;
+    this.flash.visible = on;
+    this.light.intensity = on ? 3.4 : 0;
+    if (on) {
+      this.flash.position.set(0.17, -0.1, -1);
+      this.light.position.set(0.17, -0.1, -0.8);
+      this.flash.scale.setScalar(0.6);
     }
     this.camera.quaternion.copy(cam.quaternion);
   }

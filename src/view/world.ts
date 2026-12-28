@@ -1,19 +1,27 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALF_X, HALF_Z, STREAM, type Layout, type PointDef, type Prop, type Rect } from '../core/layout';
-import { RIVER } from '../core/fieldmap';
+import { CROSS_PLOTS, roadGap, ROUTES } from '../core/crossmap';
+import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import type { Sim } from '../core/sim';
 import { DEFAULT_ENV, ENVIRONMENTS, type Environment } from '../core/environment';
-import { damp, noise2, smooth } from '../core/math';
+import { damp, lerp, noise2, smooth } from '../core/math';
+import type { Mode } from '../core/mode';
 import { AIR, HAZE_GLSL, makeSky, makeSunGlow, setAir, SUN } from './atmosphere';
 import { addSurface, GeoBuilder, hiddenFaces, NOISE_GLSL, shadowRange, WET } from './build';
 import { CoastView } from './coast';
 import { CoverView } from './covers';
-import { coastTexture, fieldTexture, flagAtlas, groundTexture, softDot } from './textures';
+import { coastTexture, fieldTexture, flagAtlas, groundTexture, softDot, type Land } from './textures';
 import { Weather } from './weather';
 
 export const TEAM_COLOR = { ally: 0x3c9dff, enemy: 0xff4c38, neutral: 0xd2d3d6 } as const;
 const LAMP = 0xffb566;
+/** 풀밭 위에 펼치는 맵마다의 밭과 길. 벙커는 철문 앞마당만 보인다. */
+const LANDS: Partial<Record<Mode, Land>> = {
+  field: { plots: PLOTS, lanes: LANES, river: RIVER },
+  bunker: { plots: [], lanes: [{ x0: -66, z0: -2.6, x1: -44, z1: 2.6 }] },
+  crossroads: { plots: CROSS_PLOTS, lanes: [], tracks: Object.values(ROUTES) },
+};
 const CHUNK = 40;
 /** 남북 구획 경계를 옮겨 세 줄로 떨어지게 한다 */
 const CHUNK_Z = 60;
@@ -106,8 +114,10 @@ function floor({ x0, z0, x1, z1 }: Rect, y: number): THREE.BufferGeometry {
   return g;
 }
 
+/** 맵 밖 땅이 얼마나 솟는지 0..1. 교차로는 큰길을 따라 골짜기를 틔운다(지형 삼각형 한 변보다 넓게). */
+const rise = (mode: Mode, x: number, z: number): number => (mode === 'crossroads' ? smooth(66, 118, roadGap(x, z)) : 1);
 /** sea: 서쪽 산을 바다 밑으로 가라앉힌다 */
-function hills(sea: boolean): THREE.BufferGeometry {
+function hills(sea: boolean, mode: Mode): THREE.BufferGeometry {
   // 맵을 두르는 극좌표 지형: 안쪽은 평지와 이어지고 바깥으로 갈수록 산이 된다
   const seg = 84;
   const rings = [1.02, 1.3, 1.65, 2.05, 2.5, 3.0, 3.6, 4.4];
@@ -128,7 +138,7 @@ function hills(sea: boolean): THREE.BufferGeometry {
     const n2 = noise2(x * 0.06, z * 0.06 + 50);
     const y = k === 0 ? -0.06 : Math.pow((k - 0.3) / (rings.length - 1), 1.5) * (22 + n * 62) + n2 * k * 1.3 - 0.5;
     if (sea) return new THREE.Vector3(x, y - smooth(-28, -110, x) * 120, z);
-    return new THREE.Vector3(x, y, z);
+    return new THREE.Vector3(x, lerp(-0.06, y, rise(mode, x, z)), z);
   };
   const c = new THREE.Color();
   const low = new THREE.Color(0xa39154);
@@ -318,7 +328,7 @@ export class World {
     scene.add(new THREE.Mesh(lit.build(), this.windows));
 
     // --- 바닥 ---
-    const gmat = new THREE.MeshStandardMaterial({ map: layout.coast ? coastTexture() : layout.mode === 'field' ? fieldTexture() : groundTexture(), roughness: 0.94, metalness: 0 });
+    const gmat = new THREE.MeshStandardMaterial({ map: layout.coast ? coastTexture() : layout.mode === 'city' ? groundTexture() : fieldTexture(LANDS[layout.mode]!), roughness: 0.94, metalness: 0 });
     addSurface(gmat, true, !mobile);
     const ground = new THREE.Mesh(mergeGeometries([
       floor({ x0: -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }, 0),
@@ -327,13 +337,13 @@ export class World {
     ground.receiveShadow = true;
     scene.add(ground);
     const hillMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    if (layout.mode === 'field') farmland(hillMat);
-    const hillMesh = new THREE.Mesh(hills(!!layout.coast), hillMat);
+    if (layout.mode !== 'city' && !layout.coast) farmland(hillMat);
+    const hillMesh = new THREE.Mesh(hills(!!layout.coast, layout.mode), hillMat);
     scene.add(hillMesh);
 
     this.coast = layout.coast && new CoastView(layout.coast, this.time);
     if (this.coast) scene.add(this.coast.group);
-    else {
+    else if (layout.mode === 'field' || layout.mode === 'city') {
       const at = layout.mode === 'field' ? RIVER : { ...STREAM, z1: HALF_Z };
       const water = new THREE.Mesh(new THREE.PlaneGeometry(at.x1 - at.x0, at.z1 - at.z0).rotateX(-Math.PI / 2), waterMaterial(this.time, at));
       water.position.set((at.x0 + at.x1) / 2, 0.05, (at.z0 + at.z1) / 2);
@@ -352,7 +362,7 @@ export class World {
     const near = layout.trees.filter(inside);
     const outer = layout.trees.filter((t) => !inside(t));
     const stand = (p: Prop, o: THREE.Object3D): void => {
-      o.position.y = inside(p) ? (p.y > 1 ? p.y : 0) : this.outerHeight(p.x, p.z) - 0.4;
+      o.position.y = inside(p) ? (p.y > 1 ? p.y : 0) : this.outerHeight(p.x, p.z) * rise(layout.mode, p.x, p.z) - 0.4;
       o.scale.set(p.s, p.s * (0.9 + ((p.r * 7) % 1) * 0.3), p.s);
     };
     const tint = (p: Prop, c: THREE.Color): void => {
@@ -398,7 +408,7 @@ export class World {
       ...layout.lamps.filter((l) => l.kind === 0).map(({ x, y, z }) => ({ x, y: y - 0.4, z, point: -1 })),
       ...points.map(({ x, y, z }, point) => ({ x, y: y + 5, z, point })),
     ];
-    this.street = Array.from({ length: mobile ? 2 : 4 }, () => new THREE.PointLight(LAMP, 0, 24, 1.5));
+    this.street = Array.from({ length: mobile ? 2 : 4 }, () => new THREE.PointLight(LAMP, 0, layout.mode === 'bunker' ? 15 : 24, 1.5));
     scene.add(...this.street, this.weather.mesh);
 
     this.glow = glows(layout.lamps, [0xffb65c, 0xff3a22], this.time);

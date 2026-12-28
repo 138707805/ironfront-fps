@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import { CLIFF } from '../core/landmap';
-import { grassiness, HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD } from '../core/layout';
+import { grassiness, HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD, type Rect } from '../core/layout';
 import { mulberry32, noise2, type Rng } from '../core/math';
 
 type Ctx = CanvasRenderingContext2D;
@@ -153,8 +152,15 @@ export function coastTexture(): THREE.CanvasTexture {
   });
 }
 
-/** 들판 맵의 바닥: 풀밭, 이랑이 보이는 밭, 흙길, 강바닥 */
-export function fieldTexture(): THREE.CanvasTexture {
+/** 풀밭에 그려 넣는 것. tracks는 굽은 길의 점들이다. */
+export interface Land {
+  plots: readonly (Rect & { kind: number })[];
+  lanes: readonly Rect[];
+  river?: Rect;
+  tracks?: readonly (readonly (readonly [x: number, z: number])[])[];
+}
+/** 들판의 바닥: 풀밭, 이랑이 보이는 밭, 흙길, 강바닥 */
+export function fieldTexture({ plots, lanes, river, tracks = [] }: Land): THREE.CanvasTexture {
   const S = 12;
   const rng = mulberry32(23);
   return canvasTexture(HALF_X * 2 * S, HALF_Z * 2 * S, (c) => {
@@ -165,7 +171,7 @@ export function fieldTexture(): THREE.CanvasTexture {
     });
     c.setTransform(S, 0, 0, S, HALF_X * S, HALF_Z * S);
     // 밭: 바탕을 깔고 이랑을 따라 결을 긋는다
-    for (const p of PLOTS) {
+    for (const p of plots) {
       const [base, dark, light] = [['#b79a4e', 'rgba(122,92,38,.5)', 'rgba(232,206,126,.45)'], ['#7d6144', 'rgba(52,36,24,.5)', 'rgba(160,128,92,.4)'], ['#67803f', 'rgba(46,70,30,.35)', 'rgba(150,172,86,.3)']][p.kind]!;
       const [w, h] = [p.x1 - p.x0, p.z1 - p.z0];
       c.fillStyle = base!;
@@ -191,20 +197,34 @@ export function fieldTexture(): THREE.CanvasTexture {
       }
     };
     // 강: 젖은 흙 → 자갈 → 바닥
-    for (const [grow, col] of [[2.4, '#8a734e'], [1.2, '#6c6048'], [0, '#3e5a5c']] as const) {
+    for (const [grow, col] of river ? ([[2.4, '#8a734e'], [1.2, '#6c6048'], [0, '#3e5a5c']] as const) : []) {
       c.fillStyle = col;
       c.beginPath();
-      for (let z = -HALF_Z; z <= HALF_Z; z++) c.lineTo(RIVER.x0 - grow + Math.sin(z * 0.3) * 0.7 + noise2(z * 0.4, 1), z);
-      for (let z = HALF_Z; z >= -HALF_Z; z--) c.lineTo(RIVER.x1 + grow + Math.sin(z * 0.27 + 2) * 0.7 - noise2(z * 0.4, 5), z);
+      for (let z = -HALF_Z; z <= HALF_Z; z++) c.lineTo(river!.x0 - grow + Math.sin(z * 0.3) * 0.7 + noise2(z * 0.4, 1), z);
+      for (let z = HALF_Z; z >= -HALF_Z; z--) c.lineTo(river!.x1 + grow + Math.sin(z * 0.27 + 2) * 0.7 - noise2(z * 0.4, 5), z);
       c.fill();
     }
-    speckle(RIVER.x0 - 2, -HALF_Z, RIVER.x1 + 2, HALF_Z, 800, ['#8b8374', '#5c5548', '#a39a86', '#4c5a55'], 0.36);
+    if (river) speckle(river.x0 - 2, -HALF_Z, river.x1 + 2, HALF_Z, 800, ['#8b8374', '#5c5548', '#a39a86', '#4c5a55'], 0.36);
     // 흙길과 두 줄 바퀴 자국
     for (const [grow, col] of [[0.8, 'rgba(118,98,66,.5)'], [0, 'rgba(158,134,96,.85)']] as const) {
       c.fillStyle = col;
-      for (const r of LANES) c.fillRect(r.x0 - grow, r.z0 - grow, r.x1 - r.x0 + grow * 2, r.z1 - r.z0 + grow * 2);
+      for (const r of lanes) c.fillRect(r.x0 - grow, r.z0 - grow, r.x1 - r.x0 + grow * 2, r.z1 - r.z0 + grow * 2);
     }
-    for (const r of LANES) {
+    // 굽은 큰길: 갓길 → 다진 흙 → 바퀴 자국 네 줄
+    for (const [w, col, side] of [[10, 'rgba(112,94,64,.6)', 0], [7.6, '#9a835c', 0], [0.5, 'rgba(84,64,42,.6)', -2.7], [0.5, 'rgba(84,64,42,.6)', -0.7], [0.5, 'rgba(84,64,42,.6)', 0.7], [0.5, 'rgba(84,64,42,.6)', 2.7]] as const) {
+      for (const t of tracks) {
+        c.strokeStyle = col;
+        c.lineWidth = w;
+        c.beginPath();
+        for (let i = 1; i < t.length; i += 2) {
+          const [[px, pz], [x, z]] = [t[i - 1]!, t[i]!];
+          const l = Math.hypot(x - px, z - pz) || 1;
+          c.lineTo(x - ((z - pz) / l) * side, z + ((x - px) / l) * side);
+        }
+        c.stroke();
+      }
+    }
+    for (const r of lanes) {
       const wide = r.x1 - r.x0 > r.z1 - r.z0;
       const mid = wide ? (r.z0 + r.z1) / 2 : (r.x0 + r.x1) / 2;
       const [a, b] = wide ? [r.x0, r.x1] : [r.z0, r.z1];

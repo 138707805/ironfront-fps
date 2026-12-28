@@ -34,17 +34,23 @@ import { squadOf, type OrderType } from './core/squad';
 import { recoilKick } from './core/weapons';
 import { Sound } from './audio';
 import { Input } from './input';
-import { BRIEFING, DAWN, FIELD_PLACES, PLACES, RADIO, TAGLINE, TIDE, type ActNo, type CodexTab, type Place, type RadioKind, type Stage10No } from './story';
+import { BRIEFING, DAWN, FIELD_PLACES, PLACES, RADIO, TAGLINE, TIDE, type ActNo, type CodexTab, type Place, type RadioKind, type Stage12No } from './story';
 import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import { Hud } from './ui/hud';
 import { Panels } from './ui/panels';
 import { StoryUi } from './ui/story';
-import { LastLight } from './campaign10';
+import { LastLight } from './campaign12';
 import { isSky, STAGES10 } from './core/campaign10';
+import { buildBunker } from './core/cqb';
+import { buildCrossroads, type ArmorZone } from './core/antitank';
+import { STAGES12 } from './core/campaign12';
 import { Tide } from './multiview';
 import { installFog, makeSky, SUN } from './view/atmosphere';
 import { LOOKS, Post } from './view/post';
 import { Fx } from './view/fx';
+import { SmokeView } from './view/smoke';
+import { cloudDensity, cloudRadius, SMOKE } from './core/smoke';
+import { r2 } from './missions/base';
 import { JammerView, LAMP_Y } from './view/jammers';
 import { gearColors, SoldierView } from './view/soldiers';
 import { Tactics } from './view/tactics';
@@ -65,11 +71,13 @@ const HOLD_RESPAWN = 0.6;
 /** 대화 장면이 도는 동안에는 이보다 덜 급한 상황 무전을 미룬다 */
 const URGENT_LEVEL = 2;
 
-const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign', multiview: 'ironfront.multiview', campaign6: 'ironfront.campaign6', campaign10: 'ironfront.campaign10' } as const;
-const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES };
-/** 여섯 막이던 때의 번호를 지금의 번호로 */
-const fromOld = (n: number): number => STAGES10.find((s) => s.old === n)?.id ?? -1;
-const buildMap = (mode: Mode): Layout => (mode === 'landing' ? buildLanding() : mode === 'field' ? buildField() : buildLayout());
+const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign', multiview: 'ironfront.multiview', campaign6: 'ironfront.campaign6', campaign10: 'ironfront.campaign10', campaign12: 'ironfront.campaign12' } as const;
+const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES, bunker: FIELD_PLACES, crossroads: FIELD_PLACES };
+/** 열 막, 여섯 막이던 때의 번호를 지금의 번호로 */
+const from10 = (n: number): number => STAGES12.find((s) => s.old === n)?.id ?? -1;
+const from6 = (n: number): number => from10(STAGES10.find((s) => s.old === n)?.id ?? -1);
+const MAPS: Record<Mode, () => Layout> = { city: buildLayout, landing: buildLanding, field: buildField, bunker: buildBunker, crossroads: buildCrossroads };
+const buildMap = (mode: Mode): Layout => MAPS[mode]();
 // 저장소가 막힌 환경(사생활 보호 모드 등)에서도 선택은 이번 접속 동안 유지된다
 const load = (key: string): string | null => {
   try {
@@ -98,6 +106,7 @@ const v2 = new THREE.Vector3();
 const sunUv = new THREE.Vector2();
 const right = new THREE.Vector3();
 const q1 = new THREE.Quaternion();
+const tint = new THREE.Color();
 const eul = new THREE.Euler();
 
 const fitFov = (fov: number, aspect: number): number => {
@@ -124,7 +133,7 @@ export class Game {
   private readonly rng = mulberry32(Date.now());
   readonly fx = new Fx();
   private readonly troops = new SoldierView();
-  private readonly vm = new ViewModel();
+  readonly vm = new ViewModel();
   readonly hud: Hud;
   readonly input: Input;
   readonly sound = new Sound();
@@ -159,6 +168,7 @@ export class Game {
   private backdrop: Sim | null = null;
   readonly still = matchMedia('(prefers-reduced-motion: reduce)');
   private readonly nades: THREE.InstancedMesh;
+  private readonly smoke = new SmokeView();
 
   private last = 0;
   private frameNo = 0;
@@ -206,7 +216,8 @@ export class Game {
     this.post = new Post(!this.mobile);
     this.pmrem = new THREE.PMREMGenerator(r);
     this.sim = this.demo();
-    this.nades = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), new THREE.MeshLambertMaterial({ color: 0x55703a }), 16);
+    this.nades = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), new THREE.MeshLambertMaterial(), 16);
+    this.nades.setColorAt(0, tint.setHex(0x55703a));
     this.nades.frustumCulled = false;
     this.nades.castShadow = true;
     this.tactics = new Tactics(this.world.time);
@@ -243,7 +254,7 @@ export class Game {
       support: () => this.support(),
     });
     this.tide = new Tide(this, load(KEY.multiview), (s) => save(KEY.multiview, s));
-    this.six = new LastLight(this, load(KEY.campaign10), load(KEY.campaign6), (s) => save(KEY.campaign10, s));
+    this.six = new LastLight(this, load(KEY.campaign12), load(KEY.campaign10), load(KEY.campaign6), (s) => save(KEY.campaign12, s));
     $('modes').innerHTML = MODES.map((m) => `<button type="button" class="mode" data-mode="${m.id}" data-testid="mode-${m.id}" aria-pressed="false"><b>${m.name}</b>${m.badge ? `<em>${m.badge}</em>` : ''}<small>${m.about}</small></button>`).join('');
     this.enter();
 
@@ -278,6 +289,14 @@ export class Game {
     });
   }
 
+  /** 분대 없이 혼자 싸우는 막 */
+  private get alone(): boolean {
+    return this.six.cqb.on || this.six.antitank.on;
+  }
+  /** 두 발로 서서 싸우는 중 */
+  private get onFoot(): boolean {
+    return this.phase === 'playing' && !this.landing.active && !this.manned && this.sim.player.alive;
+  }
   /** 함포·대공포·전차·터렛·조종석에 앉아 보병 전장이 멈춰 있다 */
   private get manned(): boolean {
     return this.tide.manned || this.six.manned;
@@ -310,7 +329,7 @@ export class Game {
   private enter(): void {
     const dawn = this.mode === 'landing';
     document.body.dataset.mode = this.mode;
-    this.world.scene.add(this.fx.group, this.troops.group, this.nades, this.tactics.mesh, this.relays.mesh);
+    this.world.scene.add(this.fx.group, this.troops.group, this.nades, this.smoke.mesh, this.tactics.mesh, this.relays.mesh);
     this.hud.setLayout(this.layout);
     this.story.setMode(this.mode);
     this.briefing = new Briefing(dawn ? DAWN.briefing : BRIEFING);
@@ -454,7 +473,7 @@ export class Game {
 
   /** 명령 패널. PC에서는 커서를 풀어 단추도 누를 수 있게 하고, 닫으면 다시 잠근다. 이동은 계속된다. */
   private showOrders(open: boolean): void {
-    if (open === this.panels.ordering || (open && (this.phase !== 'playing' || !this.sim.player.alive || this.manned))) return;
+    if (open === this.panels.ordering || (open && (this.phase !== 'playing' || !this.sim.player.alive || this.manned || this.alone))) return;
     this.panels.showOrders(open);
     if (open) {
       this.input.state.fire = false;
@@ -473,6 +492,9 @@ export class Game {
   }
   private callDrone(): boolean {
     if (this.phase !== 'playing' || !this.sim.player.alive || this.manned) return false;
+    // 분대가 없는 막에서는 드론을 띄우지 않는다. 제10막의 V는 조준경이다.
+    if (this.six.antitank.on) this.six.antitank.zoom();
+    if (this.alone) return false;
     const ok = this.sim.launchDrone();
     if (!ok) this.sound.dry();
     return ok;
@@ -591,12 +613,12 @@ export class Game {
     this.campaign.guard();
   }
   /** 통합 캠페인의 막을 브리핑 카드로 편다 */
-  openStage(stage: Stage10No): void {
-    this.openBrief(STAGES10[stage]!.act ?? 1, stage);
+  openStage(stage: Stage12No): void {
+    this.openBrief(STAGES12[stage]!.act ?? 1, stage);
   }
   /** 타이틀 위에 작전 브리핑 카드를 편다. 맵은 출격할 때 바뀐다. */
-  private openBrief(act: ActNo = this.progress.act, stage: Stage10No | null = null): void {
-    const mode: Mode = stage === 8 ? 'landing' : stage !== null && isSky(stage) ? 'field' : actOf(act).mode;
+  private openBrief(act: ActNo = this.progress.act, stage: Stage12No | null = null): void {
+    const mode: Mode = stage === 8 ? 'landing' : stage === 9 ? 'bunker' : stage === 10 ? 'crossroads' : stage !== null && isSky(stage) ? 'field' : actOf(act).mode;
     this.campaign.openBrief(act, this.fields.get(mode)?.layout ?? buildMap(mode), stage);
     // 멀리서 들리는 전투
     this.sound.farGun(-0.5);
@@ -852,10 +874,18 @@ export class Game {
     this.troops.update(sim, dt, this.camera);
     this.tactics.update(sim);
     this.relays.update(sim.jammers);
-    sim.grenades.forEach((g, i) => this.nades.setMatrixAt(i, new THREE.Matrix4().makeTranslation(g.x, g.y, g.z)));
-    this.nades.count = Math.min(16, sim.grenades.length);
+    // 연막탄은 수류탄과 한 묶음으로 그리고 색만 다르다. 바닥에 닿은 통에서는 가스가 새기 시작한다.
+    const thrown = [...sim.grenades, ...sim.smoke.cans].slice(-16);
+    thrown.forEach((g, i) => {
+      const can = 'landed' in g;
+      this.nades.setMatrixAt(i, new THREE.Matrix4().makeTranslation(g.x, g.y, g.z));
+      this.nades.setColorAt(i, tint.setHex(can ? 0xdfe6ea : 0x55703a));
+      if (can && g.landed && dt) this.fx.emit({ x: g.x, y: g.y + 0.1, z: g.z, vx: Math.random() - 0.5, vy: 1.2, vz: Math.random() - 0.5, life: 0.7, size: 0.18, grow: 1.6, color: 0xe4e6e8, alpha: 0.4, drag: 2 });
+    });
+    this.nades.count = thrown.length;
     this.nades.visible = this.nades.count > 0;
-    this.nades.instanceMatrix.needsUpdate = true;
+    this.nades.instanceMatrix.needsUpdate = this.nades.instanceColor!.needsUpdate = true;
+    this.smoke.update(sim.smoke, sim.solids, this.camera, this.world.time.value, dt);
 
     const r = this.renderer;
     r.shadowMap.needsUpdate = this.frameNo % 2 === 1;
@@ -1017,11 +1047,12 @@ export class Game {
     const strafe = i.mx * speed * 0.0026;
     this.roll = lerp(this.roll, -strafe + (p.slideT > 0 ? 0.055 : 0), damp(8, dt));
 
+    const { optic } = this.six.antitank;
     const sh = this.trauma * this.trauma;
     const t = this.sim.time * 38;
     c.position.set(p.x + Math.sin(t * 0.91) * sh * 0.05, this.eyeY + Math.sin(t * 1.19 + 1) * sh * 0.06, p.z);
     c.rotation.set(
-      i.pitch + this.punch + Math.sin(t * 1.1) * sh * 0.05,
+      i.pitch + this.punch + (optic?.kick ?? 0) + Math.sin(t * 1.1) * sh * 0.05,
       i.yaw + Math.sin(t * 0.83 + 2) * sh * 0.04,
       this.roll + this.tilt + Math.sin(t * 1.27 + 4) * sh * 0.06,
       'YXZ',
@@ -1030,7 +1061,8 @@ export class Game {
     const g = p.loadout.def;
     const k = smooth(0, 1, p.ads);
     const running = i.sprint && speed > 6 && p.ads < 0.1;
-    const base = lerp(BASE_FOV + (running ? 6 : 0) + (p.slideT > 0 ? 4 : 0), g.adsFov, k);
+    const deep = optic ? (Math.atan(Math.tan((BASE_FOV * Math.PI) / 360) / optic.zoom) * 360) / Math.PI : g.adsFov;
+    const base = lerp(BASE_FOV + (running ? 6 : 0) + (p.slideT > 0 ? 4 : 0), deep, k);
     const target = fitFov(base, c.aspect);
     const fov = lerp(c.fov, target, p.ads > 0 ? 1 : damp(12, dt));
     if (Math.abs(fov - c.fov) > 0.01) {
@@ -1137,7 +1169,7 @@ export class Game {
 
   /** 해안의 연기: 모래밭을 가로지르는 연막과 부서진 토치카 */
   private haze(rnd: (a: number) => number): void {
-    // shortcut: 연막은 보이기만 하고 봇의 시야를 막지 않는다, 규칙으로 쓰려면 Sim의 blocked에 연막 구역을 더한다
+    // shortcut: 이 연막은 배경이라 봇의 시야를 막지 않는다(막는 것은 던진 연막탄뿐), 규칙으로 쓰려면 sim.smoke.add로 구름을 놓는다
     if (this.shore.smoking) {
       for (const z of [-15, 14]) {
         this.fx.emit({ x: -18 + rnd(1.5), y: 0.6, z: z + rnd(6), vx: -0.7, vy: 0.35, vz: rnd(0.5), life: 7, size: 2.6, grow: 0.95, color: Math.random() < 0.5 ? 0xd9d4cc : 0xc4beb6, alpha: 0.6 });
@@ -1192,8 +1224,10 @@ export class Game {
           sound.ping();
         }
         if (e.victim === me) {
-          hud.killedBy(e.by, e.cause);
           this.showOrders(false);
+          // 쓰러지면 곧 끝나는 막에서는 배치 화면 대신 실패 카드가 뜬다
+          if (sim.winner) break;
+          hud.killedBy(e.by, e.cause);
           hud.openSpawn();
           sim.openSpawnSelect();
           this.ghostA = me.yaw;
@@ -1326,6 +1360,10 @@ export class Game {
       case 'switch':
         sound.swap();
         break;
+      case 'smoke':
+        if (e.pop) return sound.smokePop(...this.distPan(e.at.x, e.at.y, e.at.z));
+        sound.smokeThrow();
+        return this.vm.threw();
       case 'throw':
         sound.throwIt();
         this.vm.threw();
@@ -1501,9 +1539,21 @@ export class Game {
       story: this.storyState(),
       campaign: this.campaignState(),
       multiview: this.tide.state(),
+      smoke: this.smokeState(),
       campaign6: this.six.state6(),
-      campaign10: this.six.state(),
+      campaign10: this.six.state10(),
+      campaign12: this.six.state(),
       assault: { time: sim.time, surging: sim.surging, sheltered: sim.sheltered, garrison: bots.filter((s) => s.garrison && s.alive).length, pinnedAgo: sim.time - sim.pinnedAt < 99 ? sim.time - sim.pinnedAt : null },
+    };
+  }
+  /** 연막: 구름 목록과, 가장 가까운 적의 눈에 비친 플레이어의 시야·명중 배율 */
+  private smokeState() {
+    const { sim } = this;
+    const { conceal, sight, aim } = sim.smokeView(this.six.watcher ?? undefined);
+    return {
+      count: sim.smokeCount, flying: sim.smoke.cans.length,
+      clouds: sim.smoke.clouds.map((c) => ({ x: r2(c.x), y: r2(c.y), z: r2(c.z), radius: r2(cloudRadius(c)), age: r2(c.age), life: r2(c.life), density: r2(cloudDensity(c)) })),
+      playerInSmoke: conceal > 0, playerConceal: r2(conceal), enemySightMult: r2(sight), enemyAccuracyMult: r2(aim),
     };
   }
   /** 전투 밖에서는 이어서 할 막의 정보다 */
@@ -1544,6 +1594,24 @@ export class Game {
    * 느린 소프트웨어 렌더러에서도 같은 결과가 나오도록 규칙(Sim)을 직접 움직인다.
    */
   readonly debug = {
+    /** 연막탄을 보는 쪽으로 던진다 */
+    throwSmoke: (): boolean => this.onFoot && this.sim.throwSmoke(),
+    /** 가장 최근에 던진 연막탄을 바로 터뜨린다 */
+    smokePop: (): boolean => {
+      const c = this.onFoot ? this.sim.smoke.pop() : null;
+      if (c) this.sim.events.push({ t: 'smoke', at: { x: c.x, y: c.y, z: c.z }, pop: true });
+      return !!c;
+    },
+    /** 다 부푼 구름을 바로 놓는다. 반경과 수명을 비우면 보통 연막이다. */
+    smokeSet: (x: number, z: number, radius: number = SMOKE.radius, life: number = SMOKE.life): boolean => {
+      if (!this.onFoot || ![x, z, radius, life].every(Number.isFinite)) return false;
+      this.sim.smoke.add({ x, y: 0, z }, radius, life + SMOKE.rise).age = SMOKE.rise;
+      return true;
+    },
+    smokeClear: (): boolean => {
+      this.sim.smoke.clear();
+      return true;
+    },
     /** 타이틀에서 모드를 고른다 */
     setMode: (mode: Mode): boolean => readMode(mode) === mode && this.setMode(mode),
     /** 바로 매치를 시작한다. 모드를 비우면 시가전이다. */
@@ -1799,19 +1867,46 @@ export class Game {
     skipMultiviewCut: (): boolean => this.tide.skip(),
     /** 완료 카드에서는 처음부터, 실패 카드에서는 그 시점부터 다시 */
     multiviewAgain: (): boolean => (this.tide.mv.phase === 'debrief' ? this.tide.start() : this.tide.retry()),
-    /** 10단계 캠페인을 그 막(0~9)부터 바로 시작한다. 비우면 서막이다. 잠긴 막도 된다. */
-    startCampaign10: (stage = 0): boolean => this.six.start(stage),
+    /** 12단계 캠페인을 그 막(0~11)부터 바로 시작한다. 비우면 서막이다. 잠긴 막도 된다. */
+    startCampaign12: (stage = 0): boolean => this.six.start(stage),
     /** 이어 하기: 막 완료 카드가 떠 있으면 다음 막으로, 아니면 저장된 막부터 */
-    campaign10Continue: (): boolean => this.six.resume(),
+    campaign12Continue: (): boolean => this.six.resume(),
     /** 막 고르기 시트에서 막을 누른다: 브리핑 카드가 열린다. 잠긴 막이면 false. */
-    selectCampaign10Stage: (n: number): boolean => this.pick(n),
-    exitCampaign10: (): boolean => this.quitCampaign(),
+    selectCampaign12Stage: (n: number): boolean => this.pick(n),
+    exitCampaign12: (): boolean => this.quitCampaign(),
     /** 막 완료 카드에서 다음 막으로 넘어간다. 카드가 없으면 false. */
-    campaign10Next: (): boolean => this.six.next(),
+    campaign12Next: (): boolean => this.six.next(),
     /** 지금 단계를 바로 끝내고 다음 단계로 넘어간다. 되풀이하면 엔딩까지 간다. */
+    campaign12Advance: (): boolean => this.six.advance(),
+    skipCampaign12Cut: (): boolean => this.six.skip(),
+    /** 통합 캠페인의 저장만 지운다. 옛 저장과 작전 일지, 다중 시점 기록은 그대로다. */
+    resetCampaign12: (): void => this.six.reset(),
+
+    /** 제9막. 문을 연다. id를 비우면 가장 가까운 닫힌 문이다. 연 문의 id, 잠겼으면 null. */
+    cqbOpenDoor: (id?: string): string | null => this.six.cqb.openDoor(id),
+    /** 지금 구역의 적 n명(기본 1)을 쓰러뜨린다. 쓰러뜨린 수. */
+    cqbKill: (n?: number): number => this.six.cqb.kill(n),
+    cqbDamage: (n: number): boolean => this.six.cqb.on && this.wound(n),
+    /** 지금 구역을 바로 확보하고 다음 구역 앞에 선다 */
+    cqbNextSector: (): boolean => this.six.cqb.skip(),
+    completeCqb: (): boolean => this.six.cqb.complete(),
+    /** 제10막. 가장 가까운 차의 그 부위를 겨눈다. 보이지 않는 부위면 차를 돌려 세운다. */
+    atkAimZone: (zone: ArmorZone): boolean => this.six.antitank.aim(zone),
+    atkFire: (): boolean => this.six.antitank.fire(),
+    atkFinishReload: (): boolean => this.six.antitank.finishReload(),
+    atkKill: (n?: number): number => this.six.antitank.kill(n),
+    atkDamage: (n: number): boolean => this.six.antitank.on && this.wound(n),
+    completeAntitank: (): boolean => this.six.antitank.complete(),
+
+    /** 열 막이던 때의 이름. 옛 번호(0~9)를 받아 12단계 캠페인으로 잇는다. 옛 9(마지막 신호)는 11막이다. */
+    startCampaign10: (stage = 0): boolean => this.six.start(from10(stage)),
+    campaign10Continue: (): boolean => this.six.resume(),
+    selectCampaign10Stage: (n: number): boolean => this.pick(from10(n)),
+    exitCampaign10: (): boolean => this.quitCampaign(),
+    campaign10Next: (): boolean => this.six.next(),
+    /** 새 두 막도 거쳐 간다 */
     campaign10Advance: (): boolean => this.six.advance(),
     skipCampaign10Cut: (): boolean => this.six.skip(),
-    /** 통합 캠페인의 저장만 지운다. 작전 일지와 다중 시점 기록은 그대로다. */
     resetCampaign10: (): void => this.six.reset(),
 
     /** 제5막. 내려오는 적 n명(기본 1)을 떨어뜨린다. 떨어뜨린 수. */
@@ -1845,10 +1940,10 @@ export class Game {
     dogfightDamage: (n: number): boolean => this.six.duel.damage(n),
     completeDogfight: (): boolean => this.six.duel.complete(),
 
-    /** 여섯 막이던 때의 이름. 옛 번호(0~5)를 받아 10단계 캠페인으로 잇는다. */
-    startCampaign6: (stage = 0): boolean => this.six.start(fromOld(stage)),
+    /** 여섯 막이던 때의 이름. 옛 번호(0~5)를 받아 12단계 캠페인으로 잇는다. */
+    startCampaign6: (stage = 0): boolean => this.six.start(from6(stage)),
     campaign6Continue: (): boolean => this.six.resume(),
-    selectCampaign6Stage: (n: number): boolean => this.pick(fromOld(n)),
+    selectCampaign6Stage: (n: number): boolean => this.pick(from6(n)),
     exitCampaign6: (): boolean => this.quitCampaign(),
     campaign6Next: (): boolean => this.six.advance(),
     skipCampaign6Cut: (): boolean => this.six.skip(),
@@ -1874,6 +1969,14 @@ export class Game {
     },
   };
 
+  /** 플레이어를 다치게 한다 (자동 검증용). 막 배치된 뒤의 무적도 뚫는다. */
+  private wound(n: number): boolean {
+    const { player } = this.sim;
+    if (this.phase !== 'playing' || !player.alive || !(n > 0)) return false;
+    player.spawnAt = -99;
+    this.sim.damage(player, n, player, false, 'grenade');
+    return true;
+  }
   private pick(stage: number): boolean {
     if (this.phase !== 'title') this.toTitle();
     this.openSelect();

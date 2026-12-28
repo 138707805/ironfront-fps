@@ -531,7 +531,7 @@ export class Builder {
   }
 }
 type Side = 'n' | 's' | 'w' | 'e';
-interface Opening {
+export interface Opening {
   at: number;
   w: number;
   y0: number;

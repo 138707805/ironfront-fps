@@ -114,7 +114,7 @@ export const ENVIRONMENTS: Record<EnvId, Environment> = {
     },
   },
 };
-/** 하늘의 막에서만 쓰는 하늘. 고르는 프리셋이 아니다. */
+/** 캠페인의 새 막에서만 쓰는 하늘. 고르는 프리셋이 아니다. */
 /** 제6막: 해를 바라보고 나는 새벽. 적기가 묻히지 않게 빛번짐을 줄인다. */
 export const DAWNLIGHT: Environment = { ...ENVIRONMENTS.dusk, label: '새벽', glare: 0.35, air: { ...ENVIRONMENTS.dusk.air, halo: [0.4, 0.42, 0.5] } };
 /** 제7막: 위에서 내려다보아도 들판과 마을이 읽히는 달밤 */
@@ -133,6 +133,15 @@ export const CLEAR: Environment = {
     foam: [0.95, 0.98, 1], dust: [1, 1, 1],
   },
 };
+/** 제9막: 비상등과 작업등뿐인 땅 밑. 지붕이 해를 막아 하늘빛만 줄이면 어두워진다. */
+export const UNDERGROUND: Environment = {
+  ...ENVIRONMENTS.night, label: '지하 벙커', mist: 0, fog: 0.009, lowFog: 0, sun: { color: 0xff9a58, power: 3 }, sky: { top: 0x8f9cc0, ground: 0x6a5b4c, power: 1.7 },
+  ambient: { color: 0xa8b0c4, power: 1.25 }, fill: { color: 0x8f9ac8, power: 0.3 }, exposure: 1.1, lamp: 1, street: 0.22,
+  // 땅 밑의 먼지와 연막이 하얗게 뜨지 않게 어둡힌다
+  air: { ...ENVIRONMENTS.night.air, haze: [0.17, 0.16, 0.17], hazeW: [0.13, 0.13, 0.15], hazeE: [0.22, 0.2, 0.19], dust: [0.5, 0.48, 0.45] },
+};
+/** 제10막: 먼 도로의 차까지 보이게 안개를 덜어 낸 저녁 */
+export const EVENING: Environment = { ...ENVIRONMENTS.dusk, label: '교차로의 저녁', fog: 0.0038, lowFog: 0.0026, glare: 0.7 };
 export const ENV_IDS = ['overcast', 'dusk', 'night'] as const satisfies readonly EnvId[];
 /** 저장된 값이나 자동 검증에서 온 이름. 모르는 이름이면 기본(황혼)이다. */
 export const readEnv = (raw: string | null): EnvId => ENV_IDS.find((id) => id === raw) ?? DEFAULT_ENV;

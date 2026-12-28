@@ -12,6 +12,9 @@ export const MG_KEY = 'KeyE';
 /** 전투기 부스트 단추도 PC의 이 키로 친다 */
 export const BOOST_KEY = 'ShiftLeft';
 
+/** 연막탄 */
+export const SMOKE_KEY = 'Digit5';
+
 export interface InputHooks {
   playing(): boolean;
   /** 현재 배율 (ADS일수록 작아져 감도도 함께 줄어든다) */
@@ -40,7 +43,7 @@ export class Input {
   /** 이번 프레임의 시점 이동량 (무기 스웨이용) */
   readonly look = { x: 0, y: 0 };
   /** 누른 순간. 한 번 눌러 한 발인 함포가 쓰고 나서 지운다. */
-  readonly pressed = { fire: false, ads: false };
+  readonly pressed = { fire: false, ads: false, use: false };
   touch = matchMedia('(pointer: coarse)').matches;
   private readonly keys = new Set<string>();
   private stick = { x: 0, y: 0 };
@@ -76,10 +79,14 @@ export class Input {
     const { yaw, pitch } = this.state;
     Object.assign(this.state, idleInput(), { yaw, pitch });
     this.keys.clear();
-    this.pressed.fire = this.pressed.ads = false;
+    this.pressed.fire = this.pressed.ads = this.pressed.use = false;
     this.stick = { x: 0, y: 0 };
     document.querySelectorAll('#touch .down').forEach((b) => b.classList.remove('down'));
-    document.getElementById('t-ads')!.setAttribute('aria-pressed', 'false');
+    this.setAds(false);
+  }
+  setAds(on: boolean): void {
+    this.state.ads = on;
+    for (const id of ['t-ads', 't-atk-zoom']) document.getElementById(id)!.setAttribute('aria-pressed', String(on));
   }
 
   /** 배치 화면에서 커서를 쓰도록 잠금을 푼다. 일시정지로 이어지지 않게 먼저 표시를 지운다. */
@@ -127,6 +134,9 @@ export class Input {
         else if (e.code === 'KeyF') this.hooks.support();
         else if (e.code === 'Tab') this.hooks.scoreboard(true);
         else if (this.hooks.ordering() && orderOfKey(e.code)) this.hooks.order(orderOfKey(e.code)!);
+        // 연막탄. 무기 슬롯은 1~4뿐이고, 분대 명령을 고르는 동안의 5번은 위에서 가져간다.
+        else if (e.code === SMOKE_KEY) s.smoke = true;
+        else if (e.code === MG_KEY) this.pressed.use = true;
         else if (slotOfKey(e.code) >= 0) {
           // 숫자키는 살아 있으면 무기, 쓰러졌으면 배치 지점
           if (this.hooks.dead()) this.hooks.spawn(SPAWN_IDS[slotOfKey(e.code)]!);
@@ -263,10 +273,10 @@ export class Input {
       });
     };
     button('t-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
-    button('t-ads', () => {
-      s.ads = !s.ads;
-      document.getElementById('t-ads')!.setAttribute('aria-pressed', String(s.ads));
-    });
+    for (const id of ['t-ads', 't-atk-zoom']) button(id, () => this.setAds(!s.ads));
+    button('t-smoke', () => (s.smoke = true));
+    button('t-use', () => (this.pressed.use = true));
+    button('t-atk-reload', () => (s.reload = true));
     button('t-jump', () => (s.jump = true));
     button('t-slide', () => (s.slide = true));
     button('t-reload', () => (s.reload = true));
@@ -276,7 +286,7 @@ export class Input {
     button('t-drone', () => this.hooks.drone());
     button('t-tank-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
     button('t-tank-zoom', () => (this.pressed.ads = true));
-    for (const id of ['t-bomber-fire', 't-dogfight-fire']) button(id, () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
+    for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire']) button(id, () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
     button('t-drop-jump', () => (this.pressed.fire = true));
     button('t-dogfight-boost', () => this.keys.add(BOOST_KEY), () => this.keys.delete(BOOST_KEY));
     button('t-tank-mg', () => this.keys.add(MG_KEY), () => this.keys.delete(MG_KEY));
