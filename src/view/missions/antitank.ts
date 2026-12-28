@@ -148,8 +148,8 @@ export class ArmorView {
     this.drone.count = q.active ? 1 : 0;
     this.rotors.count = q.active ? ARMS.length : 0;
     if (!q.active) return;
-    // 나아가는 쪽으로 기울고, 돌진하면 머리를 박는다
-    at(body, q.x, q.y + Math.sin(time * 4) * 0.05, q.z, q.phase === 'dive' ? -0.95 : -0.16, q.yaw, Math.sin(time * 2.3) * 0.05);
+    // 드론의 눈으로 볼 때 화면 가장자리에 팔과 날개가 걸린다
+    at(body, q.x, q.y - 0.3, q.z, q.pitch, q.yaw);
     body.scale(size.setScalar(1.5));
     this.drone.setMatrixAt(0, body);
     ARMS.forEach(([x, z], i) => this.rotors.setMatrixAt(i, at(m4, x, 0.11, z, 0, time * 60).premultiply(body)));

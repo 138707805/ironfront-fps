@@ -1,7 +1,8 @@
 import { blastAt, type Blast } from './explosion';
-import { AttackDrone, droneDamage, type DroneSpot } from './atdrone';
+import { AttackDrone, DRONE, type DroneSpot, type DroneStick } from './atdrone';
 import { aheadOf, MINE, MineField, mineSpot, reachSpot, under, type Mine } from './atmine';
 import type { Point } from './conquest';
+import { FIRE } from './incendiary';
 import { CROSS_AT, roadAt, roadLen, type Branch } from './crossmap';
 import { clamp, damp, dirFromAngles, wrapAngle, yawTo, type Team, type Vec3 } from './math';
 import { makeBody } from './physics';
@@ -68,6 +69,8 @@ export const WAVES: readonly (readonly [VehicleKind, Branch, gap: number][])[] =
 export const ARMOR_TOTAL = WAVES.reduce((n, w) => n + w.length, 0);
 /** 첫 파도까지, 파도 사이, 이긴 뒤의 여운(초) */
 const PACE = { first: 5, between: 8, outro: 3.6 } as const;
+/** 교차로에서 이보다 먼 길에서는 이만큼 빨리 달린다 */
+const RUSH = { until: 135, speed: 1.6 } as const;
 /** 큰길에서 두 대가 겹치지 않게 비켜 달리는 폭 */
 const LANE: Record<Branch, number> = { north: -1.7, south: 1.7 };
 
@@ -194,15 +197,15 @@ export const muzzleOf = (v: Vehicle): Vec3 => {
   return { x: v.x + d.x * len, y: v.kind === 'tank' ? 2 : 2.05, z: v.z + d.z * len };
 };
 
-/** 차체와 포탑 상자에 광선이 닿는 거리. 빗나가면 null. */
-export function rayVehicle(o: Vec3, d: Vec3, v: Vehicle, maxT: number): number | null {
+/** 차체와 포탑 상자에 광선이 닿는 거리. 빗나가면 null. pad: 상자를 부풀리는 폭. */
+export function rayVehicle(o: Vec3, d: Vec3, v: Vehicle, maxT: number, pad = 0): number | null {
   const c = Math.cos(v.heading);
   const s = Math.sin(v.heading);
   const [dx, dz] = [o.x - v.x, o.z - v.z];
   const lo = { x: dx * c - dz * s, y: o.y, z: dx * s + dz * c };
   const ld = { x: d.x * c - d.z * s, y: d.y, z: d.x * s + d.z * c };
   const { w, l, h } = VEHICLES[v.kind];
-  const box = (x: number, z: number, y0: number, y1: number): Solid => ({ x0: -x, y0, z0: -z, x1: x, y1, z1: z, mat: 'metal' });
+  const box = (x: number, z: number, y0: number, y1: number): Solid => ({ x0: -x - pad, y0: y0 - pad, z0: -z - pad, x1: x + pad, y1: y1 + pad, z1: z + pad, mat: 'metal' });
   const hits = [box(w, l, 0.3, h), box(w * 0.62, l * 0.42, h, h + 0.75)].flatMap((b) => raySolid(lo, ld, b, maxT)?.t ?? []);
   return hits.length ? Math.min(...hits) : null;
 }
@@ -224,12 +227,14 @@ export type AtkEvent =
   | { t: 'cannon'; v: Vehicle; from: Vec3 }
   | { t: 'mg'; v: Vehicle; impact: Impact }
   | { t: 'splash'; at: Vec3; near: boolean }
-  /** 공격 드론. empty: 남은 드론이 없거나 이미 떠 있다 */
-  | { t: 'drone'; ev: 'launch' | 'dive' | 'expire' | 'empty'; at: Vec3 }
+  /** 자폭 드론. empty: 남은 드론이 없다, back: 불러들였다, crash: 차가 아닌 것을 들이받았다 */
+  | { t: 'drone'; ev: 'launch' | 'dive' | 'expire' | 'empty' | 'back' | 'crash'; at: Vec3 }
   | { t: 'drone'; ev: 'hit'; at: Vec3; v: Vehicle; spot: DroneSpot; damage: number; killed: boolean }
   /** 대전차 지뢰. bad: 묻을 수 없는 자리 */
   | { t: 'mine'; ev: 'place' | 'armed' | 'bad' | 'empty'; at: Vec3; id: number }
   | { t: 'mine'; ev: 'blast'; at: Vec3; id: number; v: Vehicle | null; killed: boolean }
+  /** 소이탄이 차체에 바로 맞아 불이 붙었다 */
+  | { t: 'ignite'; at: Vec3; v: Vehicle }
   /** 로켓이 아닌 것에 부서졌다 */
   | { t: 'wreck'; v: Vehicle; by: 'drone' | 'mine' | 'fire' }
   | { t: 'done' | 'fail' };
@@ -264,6 +269,10 @@ export class AntitankMission implements Mission {
   /** 마지막 일격이 어느 부위였는지. other: 드론·지뢰·소이탄 */
   readonly kills: Record<ArmorZone | 'other', number> = { front: 0, side: 0, rear: 0, other: 0 };
   readonly drone = new AttackDrone();
+  /** 드론의 조종간. 화면 쪽이 채운다. */
+  stick: DroneStick = { mx: 0, mz: 0, sprint: false };
+  /** 드론을 띄우기 전에 서 있었는지 */
+  private stood = true;
   readonly mines = new MineField();
   private hp = 100;
   private nextT: number = PACE.first;
@@ -298,6 +307,7 @@ export class AntitankMission implements Mission {
     if (this.ready) return;
     this.ready = true;
     sim.unarmed = true;
+    sim.fire.strike = (from, to) => this.douse(sim, from, to);
     for (const s of sim.soldiers) if (s.brain) Object.assign(s, { alive: false, respawnT: Infinity, diedAt: -99 });
     Object.assign(sim.player, makeBody(-39.3, 0, 7), { yaw: -Math.PI / 2, pitch: 0 });
   }
@@ -314,6 +324,7 @@ export class AntitankMission implements Mission {
     if (!sim.player.alive) {
       this.failed = true;
       this.hp = 0;
+      this.drone.off();
       this.events.push({ t: 'fail' });
       return;
     }
@@ -331,6 +342,7 @@ export class AntitankMission implements Mission {
     }
     if (this.killed >= ARMOR_TOTAL) {
       this.done = true;
+      this.recall();
       this.events.push({ t: 'done' });
     }
   }
@@ -417,36 +429,69 @@ export class AntitankMission implements Mission {
   }
 
   /* ---------- 드론·지뢰·불 ---------- */
-  /** 띄우거나, 떠 있으면 약점으로 돌진시킨다 */
+  /** 띄우거나, 떠 있으면 불러들인다 */
   useDrone(sim: Sim): boolean {
-    return this.drone.active ? this.dive() : this.launch(sim);
+    return this.drone.active ? this.recall() : this.launch(sim);
   }
   launch(sim: Sim): boolean {
     const p = sim.player;
-    if (this.over || !p.alive) return false;
+    if (this.over || !p.alive || this.drone.active) return false;
     const at = sim.eye(p);
-    // 조준 중인 차를 먼저 쫓는다. 아직 아무도 없으면 떠서 기다린다.
-    const ok = this.drone.launch(at, p.yaw, this.sight(sim)?.v ?? this.nearest(sim));
+    const ok = this.drone.launch(at, p.yaw);
     this.events.push({ t: 'drone', ev: ok ? 'launch' : 'empty', at });
+    // 화면을 보는 동안 몸은 엄폐물 뒤로 숙인다
+    if (ok) [this.stood, p.crouch] = [!p.crouch, true];
     return ok;
   }
-  dive(): boolean {
+  recall(): boolean {
     const { x, y, z } = this.drone;
-    if (this.over || this.drone.phase !== 'fly') return false;
-    const ok = this.drone.dive();
-    this.events.push({ t: 'drone', ev: ok ? 'dive' : 'empty', at: { x, y, z } });
-    return ok;
+    if (!this.drone.recall()) return false;
+    this.events.push({ t: 'drone', ev: 'back', at: { x, y, z } });
+    return true;
+  }
+  /** 눈앞으로 들이받는다. v를 주면 그 차를 쫓는다. */
+  dive(v?: Vehicle | null): boolean {
+    const { x, y, z } = this.drone;
+    if (this.over || !this.drone.dive(v ?? undefined)) return false;
+    this.events.push({ t: 'drone', ev: 'dive', at: { x, y, z } });
+    return true;
+  }
+  /** 드론을 내려놓고 띄우기 전의 자세로 돌아온다 */
+  stand(sim: Sim): void {
+    if (this.stood) sim.player.crouch = false;
   }
   private pilot(sim: Sim, dt: number): void {
     if (!this.drone.active) return;
-    const e = this.drone.step(dt, () => this.nearest(sim), sim.solids.filter((s) => s.y1 < 39));
+    const e = this.drone.step(dt, this.stick, this.alive, sim.solids.filter((s) => s.y1 < 39));
     if (!e) return;
-    if (e.t === 'expire') return void this.events.push({ t: 'drone', ev: 'expire', at: e.at });
-    const { at, v, spot } = e;
-    const damage = droneDamage(spot);
-    const killed = this.hurt(sim, v, damage, 'drone');
-    if (killed) this.drone.kills++;
-    this.events.push({ t: 'drone', ev: 'hit', at, v, spot, damage, killed });
+    if (e.t === 'hit') {
+      const { at, v, spot } = e;
+      const { damage } = DRONE;
+      const killed = this.hurt(sim, v, damage, 'drone');
+      if (killed) this.drone.kills++;
+      return void this.events.push({ t: 'drone', ev: 'hit', at, v, spot, damage, killed });
+    }
+    this.events.push({ t: 'drone', ev: e.t, at: e.at });
+    if (e.t !== 'crash') return;
+    // 바로 옆에 떨어져도 차체가 폭풍을 맞는다
+    for (const v of this.alive) {
+      if (Math.hypot(v.x - e.at.x, v.z - e.at.z) < VEHICLES[v.kind].l + DRONE.near && this.hurt(sim, v, DRONE.damage / 2, 'drone')) this.drone.kills++;
+    }
+  }
+  /** 날아가던 소이탄이 차체에 맞았는지. 맞으면 바로 다치고 불이 붙는다. */
+  private douse(sim: Sim, from: Vec3, to: Vec3): { at: Vec3; on: Vehicle } | null {
+    const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+    if (len < 1e-6) return null;
+    const d = { x: (to.x - from.x) / len, y: (to.y - from.y) / len, z: (to.z - from.z) / len };
+    for (const v of this.alive) {
+      const t = rayVehicle(from, d, v, len, 0.15);
+      if (t === null) continue;
+      const at = { x: from.x + d.x * t, y: from.y + d.y * t, z: from.z + d.z * t };
+      this.events.push({ t: 'ignite', at, v });
+      this.hurt(sim, v, FIRE.direct, 'fire');
+      return { at, on: v };
+    }
+    return null;
   }
   /** 바로 앞에 지뢰를 묻는다. 자리를 주면 거기에 묻는다. */
   placeMine(sim: Sim, spot?: { x: number; z: number }): Mine | null {
@@ -500,14 +545,14 @@ export class AntitankMission implements Mission {
     const [hx, hz] = [w * c + l * s * 0.85, w * s + l * c * 0.85];
     sim.solids.push({ x0: v.x - hx, y0: 0, z0: v.z - hz, x1: v.x + hx, y1: h, z1: v.z + hz, mat: 'metal' });
     if (this.alive.length || this.queue.length || this.killed >= ARMOR_TOTAL) return;
-    // 파도 하나를 막으면 로켓과 투척무기를 채우고, 드론과 지뢰를 하나씩 더 받는다
+    // 파도 하나를 막으면 로켓과 투척무기를 채우고, 드론과 지뢰도 더 받는다
     this.nextT = PACE.between;
     this.spareT = 0;
     this.give(ROCKET.count);
     sim.smokeCount = Math.max(sim.smokeCount, 2);
     sim.flashCount = Math.max(sim.flashCount, THROWABLES.flash.count);
     sim.incendiaryCount = Math.max(sim.incendiaryCount, THROWABLES.incendiary.count);
-    this.drone.count++;
+    this.drone.count += DRONE.supply;
     this.mines.left++;
   }
 
@@ -522,7 +567,8 @@ export class AntitankMission implements Mission {
     v.held = null;
     const end = roadLen(v.branch);
     const halt = spec.halts[v.halt];
-    let want = v.s >= end - 1 ? 0 : spec.speed;
+    // 사거리 밖의 먼 길은 서둘러 달려와 기다리는 시간을 줄인다
+    let want = v.s >= end - 1 ? 0 : spec.speed * (v.s < CROSS_AT - RUSH.until ? RUSH.speed : 1);
     if (halt && v.s >= CROSS_AT - halt[0]) {
       want = 0;
       if ((v.haltT += dt) >= halt[1]) {

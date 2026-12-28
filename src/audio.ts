@@ -18,6 +18,8 @@ export class Sound {
   readonly volume = VOLUME;
   private ctx: AudioContext | null = null;
   private master!: GainNode;
+  /** 귀가 먹먹할 때 닫히는 필터 */
+  private ears!: BiquadFilterNode;
   private bus!: GainNode;
   private verb!: GainNode;
   private noise!: AudioBuffer;
@@ -58,7 +60,10 @@ export class Sound {
     comp.attack.value = 0.002;
     comp.release.value = 0.16;
     this.bus = c.createGain();
-    this.bus.connect(comp).connect(this.master).connect(c.destination);
+    this.ears = c.createBiquadFilter();
+    this.ears.type = 'lowpass';
+    this.ears.frequency.value = 20000;
+    this.bus.connect(comp).connect(this.ears).connect(this.master).connect(c.destination);
 
     // 야외 잔향: 감쇠 노이즈로 임펄스 응답을 만든다
     const ir = c.createBuffer(2, c.sampleRate * 1.5, c.sampleRate);
@@ -917,6 +922,24 @@ export class Sound {
     const ear = this.out(0.13 * ring, 0, 0);
     this.tone(ear, t + 0.04, 2.6 * ring + 0.4, 'sine', [[0, 4150], [2.4, 3980]], 1, 0.03);
     this.tone(ear, t + 0.04, 2 * ring + 0.3, 'sine', [[0, 6230], [2, 6050]], 0.4, 0.05);
+  }
+  /** 코앞의 폭발: 온 세상이 먹먹해졌다가 천천히 돌아오고, 귀가 운다 (k: 0~1) */
+  stun(k: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const f = this.ears.frequency;
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(3000 - 2620 * k, t + 0.12);
+    f.exponentialRampToValueAtTime(20000, t + 0.6 + 2.4 * k);
+    this.tone(this.out(0.07 * k, 0, 0), t + 0.1, 0.8 + 2 * k, 'sine', [[0, 3650], [2.6, 3500]], 1, 0.05);
+  }
+  /** 드론의 영상이 끊긴다: 짧고 거친 잡음 */
+  signalLost(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.22, 0, 0);
+    this.hiss(o, t, 0.5, 'highpass', [[0, 900], [0.5, 2600]], 0.9);
+    this.tone(o, t, 0.12, 'square', [[0, 1200], [0.12, 220]], 0.3);
   }
   /** 소이탄이 깨진다: 유리 조각 소리와 확 번지는 불길 */
   ignite(dist: number, pan: number): void {

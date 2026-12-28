@@ -183,6 +183,9 @@ export class Game {
   private eyeY = 1.6;
   private roll = 0;
   trauma = 0;
+  /** 걸음의 박자와 그 크기 */
+  private gait = 0;
+  private bob = 0;
   private punch = 0;
   private recover = 0;
   private sinceShot = 9;
@@ -272,6 +275,7 @@ export class Game {
 
     this.input = new Input(canvas, {
       playing: () => this.phase === 'playing' && !this.panels.equipping && !this.landing.active && !this.cut,
+      seated: () => this.manned,
       zoom: () => Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((fitFov(BASE_FOV, this.camera.aspect) * Math.PI) / 360),
       pause: () => this.pause(),
       mute: () => this.toggleMute(),
@@ -310,11 +314,15 @@ export class Game {
   }
   /** 두 발로 서서 싸우는 중 */
   private get onFoot(): boolean {
-    return this.phase === 'playing' && !this.landing.active && !this.manned && this.sim.player.alive;
+    return this.phase === 'playing' && !this.landing.active && !this.manned && !this.piloting && this.sim.player.alive;
   }
   /** 함포·대공포·전차·터렛·조종석에 앉아 보병 전장이 멈춰 있다 */
   get manned(): boolean {
     return this.tide.manned || this.six.manned;
+  }
+  /** 몸은 엎드려 두고 자폭 드론의 눈으로 보는 중 */
+  private get piloting(): boolean {
+    return this.six.antitank.piloting;
   }
   /** 시점이 바뀌는 컷신 */
   private get cut(): boolean {
@@ -609,7 +617,7 @@ export class Game {
     this.landing.reset();
     this.beach.close();
     this.hud.reset();
-    this.trauma = this.punch = this.recover = this.roll = this.tilt = 0;
+    this.trauma = this.punch = this.recover = this.roll = this.tilt = this.post.shock = 0;
     this.aim = null;
     this.setPhase('playing');
     this.placePlayer();
@@ -872,7 +880,7 @@ export class Game {
       this.aimAssist(dt);
       const me = sim.player;
       if (this.panels.equipping && this.phase === 'playing' && !me.alive) me.respawnT = Math.max(me.respawnT, HOLD_RESPAWN);
-      sim.step(dt, this.phase === 'playing' ? this.input.state : idleInput());
+      sim.step(dt, this.phase !== 'playing' ? idleInput() : this.piloting ? { ...idleInput(), ...this.six.antitank.body } : this.input.state);
       for (const e of sim.events) {
         if (!sim.demo) {
           this.record.add(e, sim);
@@ -888,6 +896,7 @@ export class Game {
     if (landing.active) this.landingCamera();
     else if (six.seat) six.seat.camera(dt, six.cut ? six.flow.elapsed : null);
     else if (tide.manned) tide.camera(dt);
+    else if (this.piloting) six.antitank.camera(dt);
     else if (this.phase === 'playing' || paused) this.playerCamera(dt);
     else if (this.phase === 'briefing') this.flyover();
     else this.cinematic(dt);
@@ -902,7 +911,8 @@ export class Game {
 
     const h = this.renderer.domElement.height;
     const focus = v2.set(this.mode === 'landing' ? -30 : 0, 0, 0);
-    if ((this.phase === 'playing' || paused) && !manned) focus.set(sim.player.x, sim.player.y, sim.player.z).addScaledVector(this.camera.getWorldDirection(v1).setY(0), 24);
+    const seen = this.piloting ? this.camera.position : sim.player;
+    if ((this.phase === 'playing' || paused) && !manned) focus.set(seen.x, sim.player.y, seen.z).addScaledVector(this.camera.getWorldDirection(v1).setY(0), 24);
     else if (six.seat) six.seat.focus(focus, six.cut ? six.flow.elapsed : null);
     else if (this.phase === 'briefing') {
       const { lx, lz } = this.briefing.view();
@@ -944,7 +954,7 @@ export class Game {
       const s = this.input.state;
       this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && s.mz > 0.3 && !s.fire && !s.ads);
       this.input.look.x = this.input.look.y = 0;
-      if (!landing.active && !manned) {
+      if (!landing.active && !manned && !this.piloting) {
         r.clearDepth();
         r.render(this.vm.scene, this.vm.camera);
       }
@@ -964,6 +974,7 @@ export class Game {
       }
     }
     v1.copy(this.camera.position).addScaledVector(SUN, 1000).project(this.camera);
+    this.post.shock = Math.max(0, this.post.shock - dt * 0.55);
     this.post.render(r, this.world.time.value, v1.z < 1 ? sunUv.set(v1.x * 0.5 + 0.5, v1.y * 0.5 + 0.5) : null);
     // 그림자는 두 프레임에 한 번 그리므로, 그린 프레임의 값(최대치)을 남긴다
     if (this.frameNo % 2 === 1) this.stats = { drawCalls: r.info.render.calls, triangles: r.info.render.triangles };
@@ -1097,14 +1108,21 @@ export class Game {
     const strafe = i.mx * speed * 0.0026;
     this.roll = lerp(this.roll, -strafe + (p.slideT > 0 ? 0.055 : 0), damp(8, dt));
 
+    // 걸음에 맞춰 눈높이가 출렁이고, 서 있어도 숨에 따라 조금 흔들린다. 겨누면 잦아든다.
+    const walk = p.grounded && p.slideT <= 0 && !this.still.matches ? (1 - p.ads * 0.85) * Math.min(1, speed / 7) : 0;
+    this.gait += (speed * dt * Math.PI) / 2.7;
+    this.bob = lerp(this.bob, walk, damp(9, dt));
+    const step = Math.sin(this.gait) * this.bob;
+    const breath = this.still.matches ? 0 : Math.sin(this.sim.time * 1.7) * 0.0012 * (1 - p.ads * 0.7);
+
     const { optic } = this.six.antitank;
     const sh = this.trauma * this.trauma;
     const t = this.sim.time * 38;
-    c.position.set(p.x + Math.sin(t * 0.91) * sh * 0.05, this.eyeY + Math.sin(t * 1.19 + 1) * sh * 0.06, p.z);
+    c.position.set(p.x + Math.sin(t * 0.91) * sh * 0.05 + Math.cos(i.yaw) * step * 0.03, this.eyeY + Math.sin(t * 1.19 + 1) * sh * 0.06 - Math.abs(step) * 0.05 + breath, p.z - Math.sin(i.yaw) * step * 0.03);
     c.rotation.set(
       i.pitch + this.punch + (optic?.kick ?? 0) + Math.sin(t * 1.1) * sh * 0.05,
       i.yaw + Math.sin(t * 0.83 + 2) * sh * 0.04,
-      this.roll + this.tilt + Math.sin(t * 1.27 + 4) * sh * 0.06,
+      this.roll + this.tilt + Math.sin(t * 1.27 + 4) * sh * 0.06 + step * 0.006,
       'YXZ',
     );
 
@@ -1460,9 +1478,14 @@ export class Game {
     if (!this.sim.demo) this.sound.splat(water, ...this.distPan(x, y, z));
   }
 
-  /** 가까운 폭발: 렌즈 번짐 + 눈앞에 쏟아지는 흙먼지 */
+  /** 가까운 폭발: 렌즈 번짐 + 눈앞에 쏟아지는 흙먼지. 코앞이면 화면이 겹치고 귀가 먹먹해진다. */
   shower(k: number): void {
     if (k <= 0) return;
+    const hard = clamp((k - 0.4) / 0.6, 0, 1);
+    if (hard) {
+      this.sound.stun(hard);
+      if (!this.still.matches) this.post.shock = Math.max(this.post.shock, hard);
+    }
     this.hud.blast(k);
     const c = this.camera.position;
     const rnd = (a: number): number => (Math.random() * 2 - 1) * a;
@@ -1564,7 +1587,7 @@ export class Game {
       ambient: this.shore.state(this.sound.muted, this.sound.volume),
       player: {
         x: p.x, y: p.y, z: p.z, hp: Math.ceil(p.hp), ammo: p.loadout.slot.mag, reserve: p.loadout.slot.reserve,
-        weapon: p.loadout.def.id, ads: p.ads > 0.5,
+        weapon: p.loadout.def.id, ads: p.ads > 0.5, crouching: p.crouch,
         dead: !p.alive, respawnRemaining: p.alive ? 0 : Math.max(0, p.respawnT), weaponName: p.loadout.def.name,
         attachment: sim.attachment,
         moving: p.alive && Math.hypot(p.vx, p.vz) > 0.5, yaw: p.yaw, pitch: p.pitch, kills: p.kills, deaths: p.deaths, grenades: sim.grenadeCount,
@@ -2058,9 +2081,9 @@ export class Game {
     atkAimZone: (zone: ArmorZone): boolean => this.six.antitank.aim(zone),
     atkFire: (): boolean => this.six.antitank.fire(),
     atkFinishReload: (): boolean => this.six.antitank.finishReload(),
-    /** 공격 드론을 띄운다. 아직 차가 없으면 다음 파도를 불러온다. */
+    /** 자폭 드론을 띄우고 그 눈으로 본다. 아직 차가 없으면 다음 파도를 불러온다. */
     atkDroneLaunch: (): boolean => this.six.antitank.launch(),
-    /** 떠 있는 드론을 약점으로 돌진시킨다 */
+    /** 떠 있는 드론을 가장 가까운 차로 돌진시킨다 */
     atkDroneDive: (): boolean => this.six.antitank.dive(),
     /** 지뢰를 묻는다. 자리를 비우면 플레이어 앞 1.8m. 묻은 지뢰의 id, 못 묻으면 null. */
     atkMinePlace: (x?: number, z?: number): number | null => this.six.antitank.placeMine(x, z),

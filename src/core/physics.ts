@@ -11,13 +11,17 @@ export const PHYS = {
   slideEnd: 4.5,
   slideTime: 0.75,
   slideCooldown: 1.1,
-  minSlideSpeed: 3.5,
+  /** 걷다가 누르면 미끄러지지 않고 숙인다 */
+  minSlideSpeed: 5.5,
   groundAccel: 60,
   airAccel: 14,
   step: 0.5,
   radius: 0.36,
   height: 1.8,
   slideHeight: 1.1,
+  /** 숙이면 모래주머니 뒤에 머리까지 들어간다 */
+  crouch: 2.6,
+  crouchHeight: 1.05,
 } as const;
 
 export interface Body {
@@ -31,6 +35,7 @@ export interface Body {
   grounded: boolean;
   slideT: number;
   slideCd: number;
+  crouch: boolean;
 }
 
 export interface MoveInput {
@@ -40,6 +45,7 @@ export interface MoveInput {
   sprint: boolean;
   ads: boolean;
   jump: boolean;
+  /** 달리는 중이면 슬라이딩, 아니면 숙이기와 일어서기 */
   slide: boolean;
   /** 무기에 따른 이동 속도 배율 */
   pace?: number;
@@ -53,7 +59,7 @@ export interface MoveResult {
 }
 
 export function makeBody(x: number, y: number, z: number): Body {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, height: PHYS.height, grounded: true, slideT: 0, slideCd: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, height: PHYS.height, grounded: true, slideT: 0, slideCd: 0, crouch: false };
 }
 
 export function targetSpeed(i: Pick<MoveInput, 'sprint' | 'ads'>): number {
@@ -90,9 +96,16 @@ export function stepBody(b: Body, i: MoveInput, dt: number, solids: readonly Sol
   b.slideCd = Math.max(0, b.slideCd - dt);
   if (i.slide && b.grounded && b.slideT <= 0 && b.slideCd <= 0 && speed > PHYS.minSlideSpeed) {
     b.slideT = PHYS.slideTime;
+    b.crouch = false;
     b.vx = (b.vx / speed) * PHYS.slideStart;
     b.vz = (b.vz / speed) * PHYS.slideStart;
     res.slid = true;
+  } else if (i.slide && b.grounded && b.slideT <= 0 && !i.sprint) b.crouch = !b.crouch || headBlocked(b, PHYS.height, solids);
+  // 숙인 채 뛰거나 달리려 하면 먼저 일어선다. 머리 위가 막혔으면 그대로 숙인다.
+  let { jump } = i;
+  if (b.crouch && (jump || i.sprint)) {
+    b.crouch = headBlocked(b, PHYS.height, solids);
+    jump = false;
   }
   if (b.slideT > 0) {
     b.slideT = Math.max(0, b.slideT - dt);
@@ -105,7 +118,7 @@ export function stepBody(b: Body, i: MoveInput, dt: number, solids: readonly Sol
     }
     if (b.slideT === 0) b.slideCd = PHYS.slideCooldown;
   } else {
-    const max = targetSpeed(i) * (i.pace ?? 1);
+    const max = (b.crouch ? Math.min(PHYS.crouch, targetSpeed(i)) : targetSpeed(i)) * (i.pace ?? 1);
     const ax = i.dirX * max - b.vx;
     const az = i.dirZ * max - b.vz;
     const need = Math.hypot(ax, az);
@@ -115,7 +128,7 @@ export function stepBody(b: Body, i: MoveInput, dt: number, solids: readonly Sol
     b.vz += az * k;
   }
 
-  if (i.jump && b.grounded) {
+  if (jump && b.grounded) {
     b.vy = PHYS.jumpSpeed;
     b.grounded = false;
     if (b.slideT > 0) {
@@ -125,7 +138,7 @@ export function stepBody(b: Body, i: MoveInput, dt: number, solids: readonly Sol
     res.jumped = true;
   }
 
-  const wantHeight = b.slideT > 0 ? PHYS.slideHeight : PHYS.height;
+  const wantHeight = b.slideT > 0 ? PHYS.slideHeight : b.crouch ? PHYS.crouchHeight : PHYS.height;
   if (wantHeight < b.height || !headBlocked(b, wantHeight, solids)) b.height = wantHeight;
 
   // 수평 이동 후 원-사각형 밀어내기

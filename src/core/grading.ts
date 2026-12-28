@@ -18,9 +18,9 @@ export interface Look {
 
 /** 어두운 곳은 청록, 밝은 곳은 호박색. 세 프리셋이 한 영화처럼 보이게 방향은 같고 세기만 다르다. */
 export const LOOKS: Record<EnvId, Look> = {
-  overcast: { bloom: 0.26, saturation: 0.82, contrast: 1.08, grain: 0.034, vignette: 0.4, splitShadow: 0x3c749c, splitLight: 0xffdcb0, split: 0.3, rays: 0 },
-  dusk: { bloom: 0.34, saturation: 0.9, contrast: 1.1, grain: 0.038, vignette: 0.44, splitShadow: 0x2c6c9c, splitLight: 0xffc68a, split: 0.36, rays: 1 },
-  night: { bloom: 0.6, saturation: 0.86, contrast: 1.1, grain: 0.046, vignette: 0.44, splitShadow: 0x3c749c, splitLight: 0xffd2a0, split: 0.26, rays: 0.3 },
+  overcast: { bloom: 0.26, saturation: 0.7, contrast: 1.16, grain: 0.052, vignette: 0.48, splitShadow: 0x3c749c, splitLight: 0xffdcb0, split: 0.3, rays: 0 },
+  dusk: { bloom: 0.3, saturation: 0.78, contrast: 1.17, grain: 0.056, vignette: 0.52, splitShadow: 0x2c6c9c, splitLight: 0xffc68a, split: 0.36, rays: 1 },
+  night: { bloom: 0.6, saturation: 0.78, contrast: 1.14, grain: 0.058, vignette: 0.5, splitShadow: 0x3c749c, splitLight: 0xffd2a0, split: 0.26, rays: 0.3 },
 };
 
 export type Tone = readonly [number, number, number];

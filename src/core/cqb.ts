@@ -24,7 +24,7 @@ export const CQB = {
   /** 손이 닿는 거리 */
   reach: 2.3,
   /** 소리가 들리는 거리(m): 뛰는 발, 걷는 발, 문, 총. 벽 너머는 muffle배 멀게 들린다. */
-  hear: { run: 9, walk: 3.6, door: 11, shot: 19 },
+  hear: { run: 9, walk: 3.6, crouch: 1.3, door: 11, shot: 19 },
   muffle: 1.5,
   /** 들은 쪽을 뒤지는 시간(초)과 반경 */
   hunt: 9,
@@ -374,9 +374,9 @@ export class CqbMission implements Mission {
     }
     if ((this.stepT -= dt) > 0 || !p.grounded) return;
     const speed = Math.hypot(p.vx, p.vz);
-    if (speed < 2.5) return;
+    if (speed < (p.crouch ? 1 : 2.5)) return;
     this.stepT = 0.4;
-    this.noise(sim, p, speed > 5.6 ? CQB.hear.run : CQB.hear.walk);
+    this.noise(sim, p, p.crouch ? CQB.hear.crouch : speed > 5.6 ? CQB.hear.run : CQB.hear.walk);
   }
   private hunt(sim: Sim, dt: number): void {
     for (const f of this.foes) {

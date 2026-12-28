@@ -79,7 +79,7 @@ export class CqbFront extends SkyMission<BunkerView> {
     pressed.use = pressed.pull = false;
     const { x, y, z } = game.camera.position;
     const inside = x > INSIDE;
-    if (inside !== this.inside) game.sound.room((this.inside = inside));
+    if (inside !== this.inside) game.sound.room((game.fx.roofed = this.inside = inside));
     // 가까운 등에서 전기가 운다
     game.sound.hum(clamp(1 - Math.min(...this.lamps.map((l) => Math.hypot(l.x - x, l.y - y, l.z - z))) / 6, 0, 1));
   }

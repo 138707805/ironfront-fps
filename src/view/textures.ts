@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CLIFF } from '../core/landmap';
 import { grassiness, HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD, type Rect } from '../core/layout';
-import { mulberry32, noise2, type Rng } from '../core/math';
+import { clamp, mulberry32, noise2, smooth, type Rng } from '../core/math';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -448,6 +448,50 @@ export const softDot = (): THREE.CanvasTexture =>
     c.fillStyle = g;
     c.fillRect(0, 0, 64, 64);
   });
+
+/**
+ * 입자 그림 네 칸(2×2): 부드러운 점 하나와 뭉게뭉게 부푼 연기 셋.
+ * rg에는 덩어리의 기울기를 담아 셰이더가 햇빛을 입히고, a는 짙은 정도다.
+ */
+export function puffAtlas(): THREE.DataTexture {
+  const T = 128;
+  const data = new Uint8Array(T * T * 16);
+  const rng = mulberry32(11);
+  for (let tile = 0; tile < 4; tile++) {
+    // 가운데 큰 덩이 하나와 둘레의 작은 덩이들
+    const lumps = Array.from({ length: 15 }, (_, i) => {
+      const [a, d] = [rng() * 6.283, i ? 0.22 + rng() * 0.32 : 0];
+      return [Math.cos(a) * d, Math.sin(a) * d, i ? 0.17 + rng() * 0.17 : 0.42] as const;
+    });
+    // 덩이마다 완만하게 솟아 서로 녹아들고, 잔주름은 노이즈가 만든다
+    const height = (x: number, y: number): number => {
+      const [wx, wy] = [x + (noise2(x * 5 + tile * 31, y * 5) - 0.5) * 0.22, y + (noise2(x * 5, y * 5 + tile * 23) - 0.5) * 0.22];
+      let h = 0;
+      for (const [cx, cy, r] of lumps) h += (Math.max(0, 1 - ((wx - cx) ** 2 + (wy - cy) ** 2) / (r * r)) ** 1.5 * r) ** 3;
+      return Math.cbrt(h) * (0.72 + 0.56 * noise2(x * 11 + tile * 31, y * 11)) * 1.15;
+    };
+    for (let j = 0; j < T; j++) {
+      for (let i = 0; i < T; i++) {
+        const [x, y] = [(i + 0.5) / T * 2 - 1, (j + 0.5) / T * 2 - 1];
+        const r = Math.hypot(x, y);
+        const at = ((tile >> 1) * T + j) * T * 2 * 4 + ((tile & 1) * T + i) * 4;
+        if (!tile) {
+          data.set([128, 128, 0, 255 * Math.max(0, r < 0.25 ? 1 - r * 1.8 : (0.55 * (1 - r)) / 0.75)], at);
+          continue;
+        }
+        const h = height(x, y);
+        const grain = 0.6 + 0.8 * noise2(x * 6 + tile * 17, y * 6 + 5) * noise2(x * 15, y * 15 + tile * 9) * 2;
+        const slope = (k: number): number => clamp(128 + k * 800, 0, 255);
+        data.set([slope(h - height(x + 0.05, y)), slope(h - height(x, y + 0.05)), 0, 255 * clamp(h * 2.5 * grain, 0, 1) * (1 - smooth(0.72, 0.96, r))], at);
+      }
+    }
+  }
+  const tex = new THREE.DataTexture(data, T * 2, T * 2);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = tex.needsUpdate = true;
+  return tex;
+}
 
 export const starFlash = (): THREE.CanvasTexture =>
   canvasTexture(128, 128, (c) => {
