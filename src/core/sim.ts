@@ -727,7 +727,7 @@ export class Sim {
     const w = g.def;
     const o = this.eye(s);
     const spread = spreadOf(w, {
-      ads: s.ads, speed: Math.hypot(s.vx, s.vz), airborne: !s.grounded, bloom,
+      ads: s.ads, speed: Math.hypot(s.vx, s.vz), airborne: !s.grounded, bloom, crouch: s.crouch,
     });
     const aim = dirFromAngles(s.yaw, s.pitch);
     const impacts: Impact[] = [];
@@ -887,10 +887,9 @@ export class Sim {
   private toss(p: Soldier): Omit<Grenade, 'fuse'> {
     const d = dirFromAngles(p.yaw, Math.min(1.3, p.pitch + 0.16));
     const e = this.eye(p);
-    return {
-      x: e.x, y: e.y - 0.1, z: e.z,
-      vx: d.x * GRENADE.throwSpeed + p.vx * 0.5, vy: d.y * GRENADE.throwSpeed, vz: d.z * GRENADE.throwSpeed + p.vz * 0.5,
-    };
+    // 대전차 막에서는 참호에서 도로까지 닿게 멀리 던진다
+    const v = GRENADE.throwSpeed * (this.unarmed ? 1.35 : 1);
+    return { x: e.x, y: e.y - 0.1, z: e.z, vx: d.x * v + p.vx * 0.5, vy: d.y * v, vz: d.z * v + p.vz * 0.5 };
   }
   private throwGrenade(p: Soldier): void {
     this.grenadeCount--;

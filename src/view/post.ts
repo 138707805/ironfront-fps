@@ -38,6 +38,7 @@ uniform vec3 uSun;   // 화면 위 태양 위치(uv)와 빛줄기 세기
 uniform vec4 uLook;  // 블룸, 채도, 대비, 입자
 uniform vec3 uShadow, uLight; // 스플릿 톤: 밝기를 1로 맞춘 곱하는 색
 uniform float uTime, uVignette;
+uniform float uShock; // 코앞의 폭발: 화면이 겹쳐 번지고 색이 빠진다
 varying vec2 vUv;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
@@ -62,18 +63,22 @@ void main() {
     c += rays * uSun.z * 0.04;
   }
 #endif
+  if (uShock > 0.0) {
+    vec2 o = d * uShock * 0.07 + vec2(uShock * 0.007, 0.0);
+    c = c * 0.4 + (texture2D(map, vUv - o).rgb + texture2D(map, vUv + vec2(o.x, -o.y) * 0.5).rgb) * 0.3;
+  }
   vec3 glow = texture2D(bloom, vUv).rgb;
   c += glow * uLook.x;
   // 필름 톤: 채도를 낮추고, 어두운 곳은 차갑게 밝은 곳은 따뜻하게
   float l = dot(c, vec3(0.299, 0.587, 0.114));
-  c = mix(vec3(l), c, uLook.y);
+  c = mix(vec3(l), c, uLook.y * (1.0 - uShock * 0.6));
   // 가운데 밝기는 건드리지 않는다. 두 색이 겹치면 초록이 돈다.
   c *= 1.0 + (uShadow - 1.0) * (1.0 - smoothstep(0.06, 0.42, l)) + (uLight - 1.0) * smoothstep(0.42, 0.8, l);
   // 곱해도 색이 돌지 않는 새까만 곳은 살짝 띄워 청록을 얹는다
   c += (uShadow - 0.6) * 0.022 * (1.0 - smoothstep(0.0, 0.3, l));
   c = clamp((c - 0.5) * uLook.z + 0.5, 0.0, 1.0);
   c = c * c * (3.0 - 2.0 * c) * 0.35 + c * 0.65;
-  c *= 1.0 - smoothstep(0.12, 0.62, edge) * uVignette;
+  c *= 1.0 - smoothstep(0.12, 0.62, edge) * min(1.0, uVignette + uShock * 0.5);
   c += (hash(gl_FragCoord.xy + fract(uTime) * 91.7) - 0.5) * uLook.w * (1.0 - l * 0.6);
   gl_FragColor = vec4(c, 1.0);
 }`;
@@ -94,12 +99,14 @@ export class Post {
   private readonly quad = new FullScreenQuad();
   /** 끄면 장면을 그린 원색 그대로 내보낸다 */
   enabled = true;
+  /** 충격의 세기 0..1. 저절로 가라앉는다. */
+  shock = 0;
 
   constructor(full: boolean) {
     this.grade = pass(GRADE, {
       map: { value: null }, bloom: { value: this.a.texture }, uTexel: { value: new THREE.Vector2() },
       uSun: { value: new THREE.Vector3() }, uLook: { value: new THREE.Vector4() },
-      uShadow: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3() }, uTime: { value: 0 }, uVignette: { value: 0 },
+      uShadow: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3() }, uTime: { value: 0 }, uVignette: { value: 0 }, uShock: { value: 0 },
     }, full ? { FULL: '' } : {});
   }
 
@@ -146,6 +153,7 @@ export class Post {
     u.map!.value = this.frame;
     u.uTexel!.value.set(1 / size.x, 1 / size.y);
     u.uTime!.value = time;
+    u.uShock!.value = this.shock;
     const rays = u.uSun!.value as THREE.Vector3;
     const keep = rays.z;
     // 태양이 화면 밖으로 나가면 빛줄기가 서서히 사라진다

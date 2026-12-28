@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type { Airdrop } from '../core/airdrop';
-import { DRONE, spotAt, SPOT_TEXT } from '../core/atdrone';
+import { DRONE, SPOT_TEXT } from '../core/atdrone';
 import { MINE, mineProgress } from '../core/atmine';
 import { ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
 import { BOMBER, type Bomber } from '../core/bomber';
@@ -314,7 +314,8 @@ export class AtkUi extends SkyUi {
     mark.classList.toggle('dead', killed);
     if (zone !== 'front') this.flash(mark, 'show');
   }
-  update(m: AntitankMission, hp: number, sight: Sight | null, cam: THREE.PerspectiveCamera, zoom: number): void {
+  /** feed: 드론 영상의 거칠기 (0이면 맨눈), lob: 소이탄이 남았는지 */
+  update(m: AntitankMission, hp: number, sight: Sight | null, cam: THREE.PerspectiveCamera, zoom: number, feed: number, lob: boolean): void {
     const { launcher: l } = m;
     text(this.q('rockets'), `로켓 ${l.left}/${ROCKET.count}`);
     this.q('rockets').classList.toggle('low', l.left <= 1);
@@ -325,7 +326,7 @@ export class AtkUi extends SkyUi {
     bar(load, l.loaded ? 1 : busy ? 1 - l.reloadT / ROCKET.reload : 0);
     text(this.q('wave'), `파도 ${Math.max(1, m.wave)}/${WAVES.length}`);
     text(this.q('targets'), `남은 장갑 ${m.left}`);
-    text(this.q('objective'), m.done ? '교차로를 지켰습니다' : m.failed ? '쓰러졌습니다' : !l.left ? '보급이 올 때까지 엄폐하세요' : m.alive.length ? '옆과 뒤의 약점을 노리세요' : '동쪽 도로를 살피세요');
+    text(this.q('objective'), m.done ? '교차로를 지켰습니다' : m.failed ? '쓰러졌습니다' : feed ? '드론으로 전차를 들이받으세요' : lob && sight && sight.range < 28 ? '소이탄이 닿습니다. 차체에 던지세요' : m.alive.length && m.drone.count ? '자폭 드론을 띄우거나 옆과 뒤를 쏘세요' : !l.left ? '보급이 올 때까지 엄폐하세요' : m.alive.length ? '옆과 뒤의 약점을 노리세요' : '동쪽 도로를 살피세요');
 
     const on = sight?.hit ? sight.zone : '';
     this.hud.dataset.zone = on;
@@ -340,17 +341,46 @@ export class AtkUi extends SkyUi {
       const px = innerHeight / 2 / Math.tan((cam.fov * Math.PI) / 360);
       [...ladder.children].forEach((el, i) => ((el as HTMLElement).style.top = `${(Math.tan(rocketPitch((i + 1) * 50, 0)) * px).toFixed(1)}px`));
     }
-    const v = sight?.v ?? null;
+    // 드론을 모는 동안에는 가장 가까운 차를, 화면 밖이면 가장자리에 띄워 길을 알려 준다
+    const { drone: q } = m;
+    const gap = (o: Vec3): number => Math.hypot(o.x - q.x, o.y - q.y, o.z - q.z);
+    const v = feed ? (q.active && (q.target ?? m.alive.sort((a, b) => gap({ ...a, y: 0 }) - gap({ ...b, y: 0 }))[0])) || null : (sight?.v ?? null);
+    const far = v && (feed ? gap({ x: v.x, y: 1, z: v.z }) : sight!.range);
     const mark = this.q('focus');
-    this.pin(mark, v && { x: v.x, y: 1.1, z: v.z }, cam, false);
+    this.pin(mark, v && { x: v.x, y: 1.1, z: v.z }, cam, !!feed);
     if (v) {
-      text(mark.lastElementChild!, VEHICLES[v.kind].label);
-      mark.style.setProperty('--s', `${Math.round(clamp((innerHeight * 3.4) / sight!.range / Math.tan((cam.fov * Math.PI) / 360), 26, 260))}px`);
+      text(mark.lastElementChild!, VEHICLES[v.kind].label + (feed ? ` ${Math.round(far!)}m` : ''));
+      mark.style.setProperty('--s', `${Math.round(clamp((innerHeight * 3.4) / far! / Math.tan((cam.fov * Math.PI) / 360), 26, 260))}px`);
     }
+    this.fpv(q, feed);
     this.q('hit').classList.toggle('show', m.time < this.hitEnd);
     this.gear(m, cam);
     this.vital(hp);
     this.clock(m.time);
+  }
+  /** 드론의 눈: 배터리, 고도와 속도, 잡힌 표적, 거칠어지는 영상 */
+  private fpv(q: AntitankMission['drone'], feed: number): void {
+    const el = this.q('fpv');
+    el.classList.toggle('show', !!feed);
+    const [fire, gear] = ['t-atk-fire', 't-atk-drone'].map((id) => document.getElementById(id)!) as [HTMLElement, HTMLElement];
+    const label = feed ? '드론 돌진' : '로켓 발사';
+    if (fire.getAttribute('aria-label') !== label) {
+      fire.setAttribute('aria-label', label);
+      gear.setAttribute('aria-label', feed ? '드론 불러들이기' : '자폭 드론 띄우기');
+      text(gear.querySelector('span')!, feed ? '복귀' : '드론');
+    }
+    if (!feed) return;
+    el.style.setProperty('--feed', String(feed));
+    const lost = !q.active;
+    const ram = q.phase === 'dive';
+    el.dataset.state = lost ? 'lost' : ram ? 'ram' : q.target ? 'lock' : 'free';
+    const [bat, alt, spd] = el.querySelectorAll('dd');
+    text(bat!, `${Math.ceil(q.battery)}초`);
+    text(alt!, `${Math.round(q.y)}m`);
+    text(spd!, `${Math.round(q.speed * 3.6)}`);
+    bar(el, q.battery / DRONE.battery);
+    el.classList.toggle('low', q.battery < 6);
+    text(el.querySelector('p')!, lost ? '신호 끊김' : ram ? '돌진' : q.target ? `조준 · ${SPOT_TEXT[q.spot]}` : '');
   }
   /** 공격 드론과 지뢰: 남은 수, 배터리와 매설 막대, 약점과 묻은 자리의 표식 */
   private gear({ drone: q, mines }: AntitankMission, cam: THREE.PerspectiveCamera): void {
@@ -361,7 +391,7 @@ export class AtkUi extends SkyUi {
     bar(air, q.active ? q.battery / DRONE.battery : q.count ? 1 : 0);
     air.classList.toggle('low', q.active && q.battery < 3);
     const aim = this.q('drone-mark');
-    this.pin(aim, q.active && q.target ? spotAt(q.target, q.spot) : null, cam, false);
+    this.pin(aim, q.active && q.target ? { x: q.target.x, y: VEHICLES[q.target.kind].h, z: q.target.z } : null, cam, false);
     if (q.target) text(aim.lastElementChild!, SPOT_TEXT[q.spot]);
 
     const pit = this.q('mine-hud');

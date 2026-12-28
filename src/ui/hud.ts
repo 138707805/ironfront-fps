@@ -363,6 +363,9 @@ export class Hud {
       text($('scope').querySelector('b')!, look.range < 200 ? `${Math.round(look.range)}m` : '---');
     }
 
+    const stance = String(p.crouch);
+    if ($('t-slide').getAttribute('aria-pressed') !== stance) $('t-slide').setAttribute('aria-pressed', stance);
+
     // 피격 방향과 비네트
     this.flash = Math.max(0, this.flash - dt * 1.5);
     this.arcs.update(sim.time);

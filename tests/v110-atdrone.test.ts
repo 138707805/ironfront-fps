@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AttackDrone, DRONE, droneDamage, DRONE_MULT, pickSpot, SPOT_TEXT, spotAt, weakSpotOf } from '../src/core/atdrone';
+import { AttackDrone, DRONE, SPOT_TEXT, weakSpotOf, type DroneEvent, type DroneStick } from '../src/core/atdrone';
 import { AntitankMission, ARMOR_TOTAL, buildCrossroads, forwardOf, makeVehicle, VEHICLES, WAVES, type AtkEvent, type Vehicle, type VehicleKind } from '../src/core/antitank';
 import { idleInput, makeNav, Sim } from '../src/core/sim';
 
@@ -53,128 +53,189 @@ describe('약점 판정', () => {
   it('차가 돌아서도 상대 각도만 따진다', () => {
     for (const h of [0.7, 2, -2.6]) expect(weakSpotOf(car('car', h), around(car('car', h), 175))).toBe('rear');
   });
-  it('뒤가 보이면 후면을 먼저 고르고, 앞이나 가려진 뒤라면 상단을 고른다', () => {
-    const v = car();
-    expect(pickSpot(v, around(v, 180))).toBe('rear');
-    expect(pickSpot(v, around(v, 0))).toBe('top');
-    const wall = { x0: -4, y0: 0, z0: 9, x1: 4, y1: 5, z1: 10, mat: 'concrete' } as const;
-    expect(pickSpot(v, around(v, 180), [wall])).toBe('top');
-  });
-  it('약점의 자리는 차체 뒤와 상판 위다', () => {
-    const v = car();
-    expect(spotAt(v, 'rear').z).toBeCloseTo(VEHICLES.tank.l);
-    expect(spotAt(v, 'top').y).toBe(VEHICLES.tank.h);
-  });
-  it('엔진은 260 그대로, 옆은 0.35배, 앞은 0.15배다', () => {
-    expect(DRONE_MULT).toEqual({ top: 1, rear: 1, side: 0.35, front: 0.15 });
-    expect(droneDamage('top')).toBe(DRONE.engineDamage);
-    expect(droneDamage('rear')).toBeGreaterThan(VEHICLES.tank.hp);
-    expect(droneDamage('side')).toBeLessThan(VEHICLES.car.hp);
+  it('들이받으면 전차까지 한 방이고, 바로 옆에 떨어지면 전차는 버틴다', () => {
+    expect(DRONE.damage).toBeGreaterThan(VEHICLES.tank.hp);
+    expect(DRONE.damage / 2).toBeLessThan(VEHICLES.tank.hp);
+    expect(DRONE.damage / 2).toBeGreaterThan(VEHICLES.car.hp);
     expect([SPOT_TEXT.top, SPOT_TEXT.rear]).toEqual(['상단 엔진', '후면 엔진']);
   });
 });
 
-describe('비행과 배터리', () => {
-  const none = (): null => null;
-  it('두 기를 들고 나가고, 떠 있는 동안에는 또 띄우지 못한다', () => {
+describe('직접 모는 비행', () => {
+  const still: DroneStick = { mx: 0, mz: 0, sprint: false };
+  const ahead: DroneStick = { mx: 0, mz: 1, sprint: false };
+  const fly = (d: AttackDrone, sec: number, stick = still, cars: Vehicle[] = [], solids: Parameters<AttackDrone['step']>[3] = []): DroneEvent | null => {
+    for (let t = 0; t < sec - 1e-6; t += DT) {
+      const e = d.step(DT, stick, cars, solids);
+      if (e) return e;
+    }
+    return null;
+  };
+  const up = (yaw = 0, z = 0): AttackDrone => {
     const d = new AttackDrone();
-    expect([d.count, d.phase]).toEqual([2, 'idle']);
-    expect(d.launch({ x: 0, y: 1.6, z: 0 }, 0, null)).toBe(true);
-    expect(d.launch({ x: 0, y: 1.6, z: 0 }, 0, null)).toBe(false);
-    expect([d.count, d.phase, d.battery]).toEqual([1, 'fly', DRONE.battery]);
+    d.launch({ x: 0, y: 1.6, z }, yaw);
+    return d;
+  };
+  it('세 기를 들고 나가고, 떠 있는 동안에는 또 띄우지 못한다', () => {
+    const d = new AttackDrone();
+    expect([d.count, d.phase]).toEqual([3, 'idle']);
+    expect(d.launch({ x: 0, y: 1.6, z: 0 }, 0)).toBe(true);
+    expect(d.launch({ x: 0, y: 1.6, z: 0 }, 0)).toBe(false);
+    expect([d.count, d.phase, d.battery]).toEqual([2, 'fly', DRONE.battery]);
   });
-  it('12초가 지나면 배터리가 다해 떨어진다', () => {
-    const d = new AttackDrone();
-    d.launch({ x: 0, y: 1.6, z: 0 }, 0, null);
-    let end = 0;
-    for (let t = DT; !end && t < 20; t += DT) if (d.step(DT, none, [])?.t === 'expire') end = t;
-    expect(end).toBeCloseTo(DRONE.battery, 0);
+  it('띄우면 저절로 솟은 뒤 그 자리에 뜬다', () => {
+    const d = up();
+    fly(d, 3);
+    expect(d.y).toBeGreaterThan(5);
+    const y = d.y;
+    fly(d, 2);
+    expect(Math.abs(d.y - y)).toBeLessThan(0.3);
+    expect(Math.hypot(d.x, d.z)).toBeLessThan(1);
+  });
+  it('보는 쪽이 앞이다. 고개를 들고 밀면 오르고, 달리기를 누르면 빨라진다', () => {
+    const d = up(-Math.PI / 2);
+    fly(d, 3, ahead);
+    expect(d.x).toBeGreaterThan(30);
+    expect(Math.abs(d.z)).toBeLessThan(1);
+    expect(d.speed).toBeCloseTo(DRONE.cruise, 0);
+    const y = d.y;
+    d.pitch = 0.6;
+    fly(d, 2, { ...ahead, sprint: true });
+    expect(d.y).toBeGreaterThan(y + 10);
+    expect(d.speed).toBeGreaterThan(DRONE.cruise + 5);
+  });
+  it('불러들이면 한 기를 돌려받고, 돌진하는 중에는 되돌리지 못한다', () => {
+    const d = up();
+    expect(d.recall()).toBe(true);
+    expect([d.count, d.active]).toEqual([3, false]);
+    d.launch({ x: 0, y: 1.6, z: 0 }, 0);
+    d.dive();
+    expect(d.recall()).toBe(false);
+    expect(d.count).toBe(2);
+  });
+  it('배터리가 다하면 떨어진다', () => {
+    const d = up();
+    expect(fly(d, DRONE.battery - 1)).toBeNull();
+    expect(fly(d, 2)?.t).toBe('expire');
     expect(d.active).toBe(false);
   });
-  it('띄우면 표적의 뒤쪽 하늘로 돌아가 후면 엔진을 잡는다', () => {
+  it('조준선에 든 차만 잡고, 등지면 놓친다', () => {
     const v = car();
-    const d = new AttackDrone();
-    d.launch({ x: 0, y: 1.6, z: -40 }, Math.PI, v);
-    d.step(DT, none, []);
-    expect(d.spot).toBe('top');
-    for (let t = 0; t < 5; t += DT) d.step(DT, none, []);
-    expect(d.z).toBeGreaterThan(8);
-    expect(d.y).toBeGreaterThan(6);
-    expect(d.spot).toBe('rear');
+    const d = up(Math.PI, -60);
+    fly(d, 2, still, [v]);
+    expect(d.target).toBe(v);
+    d.yaw = 0;
+    fly(d, DT, still, [v]);
+    expect(d.target).toBeNull();
   });
-  it('표적이 없으면 돌진하지 못한다', () => {
-    const d = new AttackDrone();
-    expect(d.dive()).toBe(false);
-    d.launch({ x: 0, y: 1.6, z: 0 }, 0, null);
-    expect(d.dive()).toBe(false);
-    expect(d.dives).toBe(0);
-  });
-  it('앞에서 바로 돌진하면 위로 넘어가 상단 엔진을 친다', () => {
-    for (const speed of [0, 11]) {
-      const v = car('car');
-      const d = new AttackDrone();
-      d.launch({ x: 0, y: 1.6, z: -60 }, Math.PI, v);
-      d.step(DT, none, []);
+  it('조금 빗나가게 돌진해도 잡은 차로 휘어 들어가고, 달리는 차의 앞을 겨눈다', () => {
+    for (const speed of [0, VEHICLES.car.speed]) {
+      const v = Object.assign(car('car', -Math.PI / 2), { speed });
+      const d = up(Math.PI + 0.16, -60);
+      fly(d, 2, still, [v]);
+      expect(d.target).toBe(v);
       expect(d.dive()).toBe(true);
-      let hit = null;
-      for (let t = 0; !hit && t < 9; t += DT) {
-        v.z -= speed * DT;
-        hit = d.step(DT, none, []);
+      let hit: DroneEvent | null = null;
+      for (let t = 0; !hit && t < 5; t += DT) {
+        v.x += speed * DT;
+        hit = d.step(DT, still, [v], []);
       }
-      expect(hit).toMatchObject({ t: 'hit', spot: 'top' });
+      expect(hit).toMatchObject({ t: 'hit', v });
     }
   });
-  it('돌진하던 표적이 먼저 부서지면 다시 떠서 다음 차를 쫓는다', () => {
-    const [a, b] = [car(), Object.assign(car(), { x: 30 })];
-    const d = new AttackDrone();
-    d.launch({ x: 0, y: 1.6, z: -60 }, Math.PI, a);
+  it('표적 없이 돌진하면 눈앞의 벽이나 땅에서 터진다', () => {
+    const wall = { x0: -9, y0: 0, z0: -31, x1: 9, y1: 30, z1: -30, mat: 'concrete' } as const;
+    const d = up();
+    fly(d, 2);
     d.dive();
-    a.alive = false;
-    d.step(DT, () => b, []);
-    expect([d.phase, d.target]).toEqual(['fly', b]);
+    const e = fly(d, 5, still, [], [wall]);
+    expect(e).toMatchObject({ t: 'crash' });
+    expect(e!.at.z).toBeCloseTo(-30, 0);
+    const g = up();
+    fly(g, 2);
+    g.pitch = -0.7;
+    g.dive();
+    expect(fly(g, 5)).toMatchObject({ t: 'crash' });
+  });
+  it('몰다가 벽이나 땅을 스치면 튕길 뿐 터지지 않는다', () => {
+    const wall = { x0: -9, y0: 0, z0: -11, x1: 9, y1: 30, z1: -10, mat: 'concrete' } as const;
+    const d = up();
+    expect(fly(d, 6, ahead, [], [wall])).toBeNull();
+    expect(d.z).toBeGreaterThan(-10);
+    d.pitch = -1.2;
+    expect(fly(d, 4, ahead, [], [wall])).toBeNull();
+    expect(d.y).toBeGreaterThanOrEqual(DRONE.floor);
+  });
+  it('전파가 닿는 거리와 천장을 넘지 못한다', () => {
+    const d = up(-Math.PI / 2);
+    d.pitch = 0.2;
+    fly(d, DRONE.battery - 1, { ...ahead, sprint: true });
+    expect(Math.hypot(d.x, d.z)).toBeLessThanOrEqual(DRONE.range + 1e-6);
+    expect(d.y).toBeLessThanOrEqual(DRONE.ceiling);
   });
 });
 
 describe('대열을 상대로', () => {
-  it('조준 중인 차를 먼저, 아니면 가장 가까운 차를 쫓는다', () => {
-    const { m, s } = front();
-    const near = park(m, 'car', -10, 30);
-    const far = park(m, 'tank', 50, 7);
-    s.player.yaw = -Math.PI / 2;
-    expect(m.launch(s)).toBe(true);
-    expect(m.drone.target).toBe(far);
-    const other = front();
-    const n = park(other.m, 'car', -10, 30);
-    park(other.m, 'tank', 50, 7);
-    other.s.player.yaw = Math.PI / 2;
-    other.m.launch(other.s);
-    expect(other.m.drone.target).toBe(n);
-    expect(near.alive).toBe(true);
-  });
-  it('전차와 장갑차를 엔진 한 방에 부수고 격파로 센다', () => {
+  it('전차와 장갑차를 한 방에 부수고 격파로 센다', () => {
     for (const kind of ['tank', 'car'] as const) {
       const { m, s, go } = front();
       const v = park(m, kind, 30, 0);
       m.launch(s);
-      go(3);
-      expect(m.dive()).toBe(true);
-      const ev = go(3);
+      go(2);
+      expect(m.dive(v)).toBe(true);
+      const ev = go(4);
       expect(v.alive).toBe(false);
       expect(m.kills).toEqual({ front: 0, side: 0, rear: 0, other: 1 });
       expect([m.drone.kills, m.drone.dives, m.killed]).toEqual([1, 1, 1]);
       expect(ev.some((e) => e.t === 'wreck' && e.by === 'drone')).toBe(true);
     }
   });
-  it('같은 키로 띄우고, 다시 누르면 돌진한다', () => {
+  it('조종간과 시선으로 몰아 들이받을 수 있다', () => {
     const { m, s, go } = front();
-    park(m, 'tank', 30, 0);
+    const v = park(m, 'tank', 60, 0, 0);
+    m.launch(s);
+    m.stick = { mx: 0, mz: 1, sprint: false };
+    m.drone.yaw = Math.atan2(-(v.x - m.drone.x), -(v.z - m.drone.z));
+    go(2.5);
+    m.drone.pitch = -Math.atan2(m.drone.y - 1, Math.hypot(v.x - m.drone.x, v.z - m.drone.z));
+    go(DT);
+    expect(m.drone.target).toBe(v);
+    expect(m.dive()).toBe(true);
+    expect(drones(go(4)).at(-1)!.ev).toBe('hit');
+    expect(v.alive).toBe(false);
+  });
+  it('같은 키로 띄우고, 다시 누르면 불러들여 한 기를 돌려받는다', () => {
+    const { m, s, go } = front();
     const ev: AtkEvent[] = [];
     expect(m.useDrone(s)).toBe(true);
     ev.push(...go(2));
     expect(m.useDrone(s)).toBe(true);
-    ev.push(...go(3));
-    expect(drones(ev).map((e) => e.ev)).toEqual(['launch', 'dive', 'hit']);
-    expect(m.drone.phase).toBe('idle');
+    ev.push(...go(1));
+    expect(drones(ev).map((e) => e.ev)).toEqual(['launch', 'back']);
+    expect([m.drone.phase, m.drone.count]).toEqual(['idle', DRONE.count]);
+  });
+  it('모는 동안 몸은 숙이고, 내려놓으면 띄우기 전의 자세로 돌아온다', () => {
+    for (const low of [false, true]) {
+      const { m, s, go } = front();
+      s.player.crouch = low;
+      m.launch(s);
+      go(0.5);
+      expect(s.player.crouch).toBe(true);
+      m.recall();
+      m.stand(s);
+      expect(s.player.crouch).toBe(low);
+    }
+  });
+  it('차 바로 옆에 떨어지면 절반이 들어가고, 멀면 다치지 않는다', () => {
+    for (const [off, want] of [[4.5, VEHICLES.tank.hp - DRONE.damage / 2], [14, VEHICLES.tank.hp]] as const) {
+      const { m, s, go } = front();
+      const v = park(m, 'tank', 30, 0);
+      m.launch(s);
+      Object.assign(m.drone, { x: 30, y: 9, z: off, vx: 0, vz: 0, pitch: -1.5 });
+      m.drone.dive(null);
+      expect(drones(go(2)).at(-1)!.ev).toBe('crash');
+      expect(v.hp).toBe(want);
+    }
   });
   it('배터리가 다하면 아무도 다치지 않고 한 기가 줄어든다', () => {
     const { m, s, go } = front();
@@ -182,22 +243,17 @@ describe('대열을 상대로', () => {
     m.launch(s);
     const ev = go(DRONE.battery + 0.2);
     expect(drones(ev).at(-1)!.ev).toBe('expire');
-    expect([v.hp, m.drone.count]).toEqual([VEHICLES.tank.hp, 1]);
+    expect([v.hp, m.drone.count]).toEqual([VEHICLES.tank.hp, DRONE.count - 1]);
   });
-  it('따라붙을 차가 아직 없으면 돌진하지 않고 떠 있으며, 그렇다고 알린다', () => {
-    const { m, s } = front();
-    expect(m.launch(s)).toBe(true);
-    expect(m.useDrone(s)).toBe(false);
-    expect(drones(m.events).map((e) => e.ev)).toEqual(['launch', 'empty']);
-    expect([m.drone.phase, m.drone.dives, m.drone.count]).toEqual(['fly', 0, 1]);
-  });
-  it('다 쓰면 띄우지 못하고, 파도 하나를 막으면 하나 더 받는다', () => {
+  it('다 쓰면 띄우지 못하고, 파도 하나를 막으면 두 기를 더 받는다', () => {
     const { m, s } = front(false);
     m.drone.count = 0;
     expect(m.launch(s)).toBe(false);
     expect(drones(m.events).at(-1)!.ev).toBe('empty');
     m.kill(s, 2);
-    expect(m.drone.count).toBe(1);
+    expect(m.drone.count).toBe(DRONE.supply);
+    // 한 번쯤 빗나가도 드론만으로 끝낼 수 있다
+    expect(DRONE.count + DRONE.supply * (WAVES.length - 1)).toBeGreaterThan(ARMOR_TOTAL);
   });
   it('격파 수와 남은 수와 기록이 로켓 격파와 함께 맞아떨어진다', () => {
     const { m, s, go } = front(false);
@@ -205,8 +261,8 @@ describe('대열을 상대로', () => {
     m.rouse(s);
     const v = m.nearest(s)!;
     m.launch(s);
-    m.dive();
-    for (let t = 0; t < 11 && v.alive; t += 1) go(1);
+    m.dive(v);
+    for (let t = 0; t < 20 && v.alive; t += 1) go(1);
     expect(m.kills).toMatchObject({ side: 1, other: 1 });
     expect([m.killed, m.left]).toEqual([2, ARMOR_TOTAL - 2]);
     expect(m.record()).toMatchObject({ kills: 2, side: 1, rear: 0, fired: 0 });

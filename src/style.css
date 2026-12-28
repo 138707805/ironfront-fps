@@ -502,6 +502,12 @@ body:not(.touch) .js-assist {
   height: 11px;
   clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
 }
+/* 좁은 PC 창에서 점수 숫자가 지도 밑으로 들어가지 않게 막대를 줄인다 */
+@media (min-width: 761px) {
+  body:not(.touch) .tickets .bar {
+    width: clamp(60px, min(14vw, 50vw - 375px), 210px);
+  }
+}
 .ally {
   color: var(--ally);
 }
@@ -5272,6 +5278,10 @@ body:not([data-sky="cqb"]) :is(#t-use, .keys .door),
 [data-view="bomber"] #hud > :not(#bomber-hud, .sys, #banner, #dialogue),
 [data-view="drop"] #hud > :not(#drop-hud, .sys, #banner, #dialogue),
 [data-view="dogfight"] #hud > :not(#dogfight-hud, .sys, #banner, #dialogue),
+/* 드론의 눈으로 보는 동안에는 발사기와 총의 화면을 걷는다 */
+[data-view="drone"] #hud > :not(#atk-hud, .sys, #banner, #dialogue),
+[data-view="drone"] #atk-hud > :is(#atk-scope, #atk-ladder, #atk-reticle, #atk-sight, #atk-gear, .pit),
+[data-view="drone"] #touch > :not(#look, #stick, #t-atk-fire, #t-atk-drone),
 :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"]) :is(.sys, #pause) .js-score,
 [data-view="drop"] :is(.sys, #pause) .js-assist,
 [data-view="bomber"] #touch > :not(#look, #t-bomber-fire),
@@ -5981,7 +5991,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 }
 #atk-hit {
   left: 50%;
-  top: calc(50% - 128px);
+  top: max(50% - 116px, 64px + var(--st));
   translate: -50% 0;
   padding: 3px 18px;
   font-size: 21px;
@@ -6037,6 +6047,147 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 }
 #atk-hud .lock-on b {
   white-space: nowrap;
+}
+/* 맞힌 결과가 뜨는 동안에는 같은 자리의 경고를 비킨다 */
+#atk-hud:has(#atk-hit.show) #atk-warn {
+  visibility: hidden;
+}
+/* 자폭 드론의 눈: 주사선과 잡음이 낀 영상, 가운데 조준 틀, 왼쪽 위 계기 */
+#atk-fpv {
+  inset: 0;
+  display: none;
+  --c: rgba(255, 246, 224, 0.92);
+  background:
+    radial-gradient(ellipse at center, transparent 52%, rgba(4, 6, 10, 0.62) 100%),
+    repeating-linear-gradient(0deg, rgba(4, 8, 12, 0.13) 0 1px, transparent 1px 3px);
+}
+#atk-fpv.show {
+  display: block;
+}
+#atk-fpv[data-state="lock"] {
+  --c: #ffc247;
+}
+#atk-fpv[data-state="ram"] {
+  --c: #ff5a3c;
+}
+#atk-fpv > * {
+  position: absolute;
+}
+#atk-fpv > i {
+  inset: 0;
+  opacity: calc(var(--feed) * var(--feed));
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9 .45' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .8 0 0 0 0 .84 0 0 0 0 .86 1.8 1.8 0 0 -1.35'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: static 0.4s steps(5) infinite;
+}
+#atk-fpv[data-state="lost"] > i {
+  background-color: rgba(38, 44, 50, 0.78);
+}
+@keyframes static {
+  to {
+    background-position: 610px 370px;
+  }
+}
+#atk-fpv svg {
+  left: 50%;
+  top: 50%;
+  width: 190px;
+  height: 190px;
+  translate: -50% -50%;
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 1.6;
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.8));
+  transition: scale 0.12s;
+}
+#atk-fpv:is([data-state="lock"], [data-state="ram"]) svg {
+  scale: 0.72;
+}
+#atk-fpv[data-state="lost"] :is(svg, dl, .bar, small) {
+  visibility: hidden;
+}
+#atk-fpv circle {
+  fill: var(--c);
+  stroke: none;
+}
+#atk-fpv p {
+  left: 50%;
+  top: calc(50% + 60px);
+  translate: -50% 0;
+  padding: 1px 12px;
+  font-size: 17px;
+  font-weight: 900;
+  white-space: nowrap;
+  color: #12151c;
+  background: var(--c);
+}
+#atk-fpv p:empty {
+  display: none;
+}
+#atk-fpv dl {
+  left: calc(24px + var(--sl));
+  bottom: calc(150px + var(--sb));
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 8px 12px 18px;
+  font: 800 16px/1.4 var(--num);
+  background: rgba(8, 10, 16, 0.5);
+}
+#atk-fpv dt {
+  font-weight: 700;
+  color: var(--dim);
+}
+#atk-fpv dd {
+  margin: 0;
+  text-align: right;
+}
+#atk-fpv .bar {
+  left: calc(36px + var(--sl));
+  bottom: calc(158px + var(--sb));
+  width: 88px;
+  height: 5px;
+  margin: 0;
+  color: var(--amber);
+}
+#atk-fpv.low .bar,
+#atk-fpv.low dd:first-of-type {
+  color: var(--enemy);
+}
+#atk-fpv small {
+  left: 50%;
+  bottom: calc(26px + var(--sb));
+  translate: -50% 0;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* 터치에서는 스틱과 단추를 피해 지도가 있던 자리로 올린다 */
+.touch #atk-fpv dl {
+  left: calc(10px + var(--sl));
+  top: calc(8px + var(--st));
+  bottom: auto;
+  padding: 5px 9px 14px;
+  font-size: 14px;
+}
+.touch #atk-fpv .bar {
+  left: calc(19px + var(--sl));
+  top: calc(83px + var(--st));
+  bottom: auto;
+}
+.touch #atk-fpv small {
+  display: none;
+}
+/* 세로 화면에서는 배너가 조준 글자와 같은 자리에 온다 */
+@media (orientation: portrait) {
+  body.touch[data-sky="antitank"][data-view="drone"]:has(#hud) #banner {
+    top: calc(250px + var(--st));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #atk-fpv > i {
+    animation: none;
+  }
 }
 /* 발사(92px)와 슬라이딩 단추 사이에 확대·재장전 단추가 양옆 8px씩 띄워 들어간다 */
 #touch #t-atk-fire {

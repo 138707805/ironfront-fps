@@ -83,11 +83,13 @@ export interface SpreadState {
   speed: number;
   airborne: boolean;
   bloom: number;
+  crouch?: boolean;
 }
 export function spreadOf(w: WeaponDef, s: SpreadState): number {
   const move = clamp(s.speed / 7, 0, 1) * lerp(1.5, 0.35, s.ads);
   const air = s.airborne ? lerp(3, 1.5, s.ads) : 0;
-  return lerp(w.spreadHip, w.spreadAds, s.ads) + move + air + s.bloom * lerp(1, 0.25, s.ads);
+  // 숙이면 총이 덜 흔들린다
+  return lerp(w.spreadHip, w.spreadAds, s.ads) * (s.crouch ? 0.75 : 1) + move + air + s.bloom * lerp(1, 0.25, s.ads);
 }
 
 /** 원뿔 안에서 균등하게 방향을 흩뜨린다. */

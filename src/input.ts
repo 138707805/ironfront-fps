@@ -23,6 +23,8 @@ export const MINE_KEY = 'Digit7';
 
 export interface InputHooks {
   playing(): boolean;
+  /** 포나 조종석에 앉아 있는지 */
+  seated(): boolean;
   /** 현재 배율 (ADS일수록 작아져 감도도 함께 줄어든다) */
   zoom(): number;
   pause(): void;
@@ -145,7 +147,11 @@ export class Input {
       }
       this.keys.add(e.code);
       if (!e.repeat) {
-        if (e.code === 'Space') s.jump = this.pressed.fire = true;
+        if (e.code === 'Space') {
+          s.jump = true;
+          // 앉아서 쏘는 자리에서만 방아쇠를 겸한다. 서서 싸울 때는 뛰기만 한다.
+          if (this.hooks.seated()) this.pressed.fire = true;
+        }
         else if (e.code === 'KeyC' || e.code === 'ControlLeft') s.slide = true;
         else if (e.code === 'KeyR') s.reload = true;
         else if (e.code === 'KeyG') this.lob();

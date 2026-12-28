@@ -5,8 +5,8 @@ import { GRENADE } from '../core/explosion';
 import { clamp } from '../core/math';
 import type { LiveGrenade } from '../core/sim';
 import type { WeaponId } from '../core/weapons';
-import { AIR, HAZE_GLSL } from './atmosphere';
-import { bulletHole, scorch, softDot, starFlash } from './textures';
+import { AIR, HAZE_GLSL, SUN } from './atmosphere';
+import { bulletHole, puffAtlas, scorch, starFlash } from './textures';
 
 const N = 2400;
 const TRACERS = 72;
@@ -52,7 +52,8 @@ export class Fx {
   readonly group = new THREE.Group();
   private readonly pos = new Float32Array(N * 3);
   private readonly rgba = new Float32Array(N * 4);
-  private readonly misc = new Float32Array(N * 2);
+  /** 크기, 가산 정도, 그림(0이면 점, 아니면 연기의 씨앗값), 나이 0..1 */
+  private readonly misc = new Float32Array(N * 4);
   private readonly vel = new Float32Array(N * 3);
   private readonly dat = new Float32Array(N * 7); // life, maxLife, size, grow, alpha, gravity, drag
   private head = 0;
@@ -98,16 +99,21 @@ export class Fx {
     const dyn = (a: Float32Array, n: number): THREE.BufferAttribute => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', dyn(this.pos, 3));
     g.setAttribute('aColor', dyn(this.rgba, 4));
-    g.setAttribute('aMisc', dyn(this.misc, 2));
+    g.setAttribute('aMisc', dyn(this.misc, 4));
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { map: { value: softDot() }, uScale: { value: 600 }, uAir: AIR },
+      uniforms: { map: { value: puffAtlas() }, uScale: { value: 600 }, uSun: { value: SUN }, uAir: AIR },
       vertexShader: /* glsl */ `
-        attribute vec4 aColor; attribute vec2 aMisc; varying vec4 vC; varying float vAdd; varying vec3 vRay; uniform float uScale;
+        attribute vec4 aColor, aMisc; uniform float uScale; uniform vec3 uSun;
+        varying vec4 vC, vM; varying vec3 vRay, vSun; varying vec2 vRot;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          vC = aColor; vAdd = aMisc.y; vRay = position - cameraPosition;
+          float seed = aMisc.z;
+          float a = fract(seed * 7.31) * 6.283 + aMisc.w * (fract(seed * 13.7) - 0.5) * 1.6;
+          vC = aColor; vRay = position - cameraPosition; vSun = (viewMatrix * vec4(uSun, 0.0)).xyz;
+          vM = vec4(aMisc.y, aMisc.w, seed > 0.0 ? 1.0 + floor(seed * 2.999) : 0.0, 0.0);
+          vRot = vec2(cos(a), sin(a));
           gl_Position = projectionMatrix * mv;
           gl_PointSize = aMisc.x <= 0.0 ? 0.0 : clamp(aMisc.x * uScale / max(0.1, -mv.z), 1.0, 420.0);
           // 화면을 덮을 만큼 가까운 연기는 옅게
@@ -115,12 +121,34 @@ export class Fx {
         }`,
       fragmentShader: /* glsl */ `
         ${HAZE_GLSL}
-        uniform sampler2D map; varying vec4 vC; varying float vAdd; varying vec3 vRay;
+        uniform sampler2D map; varying vec4 vC, vM; varying vec3 vRay, vSun; varying vec2 vRot;
         void main() {
-          float a = texture2D(map, gl_PointCoord).a;
-          a = mix(smoothstep(0.02, 0.5, a), a * 1.6, vAdd) * vC.a;
-          vec3 c = mix(vC.rgb * mix(AIR_DUST, vec3(1.0), min(1.0, vAdd * 4.0)), hazeColor(normalize(vRay)), hazeAmount(vRay) * (1.0 - vAdd));
-          gl_FragColor = vec4(c * a, a * (1.0 - vAdd));
+          vec2 p = gl_PointCoord - 0.5;
+          float add = vM.x, age = vM.y, tile = floor(vM.z + 0.5);
+          vec3 c = vC.rgb;
+          float a;
+          if (tile < 0.5) {
+            a = texture2D(map, gl_PointCoord * 0.5).a;
+            a = mix(smoothstep(0.02, 0.5, a), a * 1.6, add);
+          } else {
+            vec2 q = clamp(vec2(vRot.x * p.x - vRot.y * p.y, vRot.y * p.x + vRot.x * p.y) + 0.5, 0.01, 0.99);
+            vec4 s = texture2D(map, (vec2(mod(tile, 2.0), floor(tile * 0.5)) + q) * 0.5);
+            // 나이를 먹으면 옅은 곳부터 삭아 구멍이 난다
+            float hot = smoothstep(0.04, 0.16, add);
+            float e = age * mix(0.42, 0.7, hot);
+            a = smoothstep(e, e + 0.42, s.a);
+            vec2 g = (s.rg - 0.502) * 4.6;
+            vec3 n = vec3(vRot.x * g.x + vRot.y * g.y, vRot.y * g.x - vRot.x * g.y, 1.0);
+            float lit = dot(normalize(n), vSun) * 0.5 + 0.5;
+            // 불길은 희게 시작해 붉어졌다가 그을음으로 식는다. 연기는 햇빛을 받는 쪽이 밝다.
+            vec3 fire = mix(vec3(1.0, 0.86, 0.56), c, smoothstep(0.0, 0.4, age)) * (0.72 + 0.5 * s.a);
+            fire = mix(fire, vec3(0.15, 0.115, 0.105), smoothstep(0.5, 0.95, age));
+            c = mix(c * (0.52 + 0.84 * lit), fire, hot);
+            add *= 1.0 - 0.7 * age * hot;
+          }
+          a *= vC.a;
+          c = mix(c * mix(AIR_DUST, vec3(1.0), min(1.0, vM.x * 4.0)), hazeColor(normalize(vRay)), hazeAmount(vRay) * (1.0 - add));
+          gl_FragColor = vec4(c * a, a * (1.0 - add));
         }`,
     }));
     this.points.frustumCulled = false;
@@ -162,7 +190,8 @@ export class Fx {
     this.dat.set([e.life, e.life, e.size, e.grow ?? 0, e.alpha ?? 1, e.gravity ?? 0, e.drag ?? 0], i * 7);
     col.setHex(e.color, THREE.LinearSRGBColorSpace); // 화면 색 그대로 사용
     this.rgba.set([col.r, col.g, col.b, 0], i * 4);
-    this.misc[i * 2 + 1] = e.add ?? 0;
+    // 불똥과 알갱이는 점, 나머지는 뭉게연기
+    this.misc.set([0, e.add ?? 0, (e.add ?? 0) > 0.95 || e.size < 0.13 ? 0 : 0.001 + Math.random() * 0.998, 0], i * 4);
   }
 
   /** fat: 굵기와 길이의 배율. 대공포는 소총보다 크다. */
@@ -304,8 +333,10 @@ export class Fx {
     }
   }
 
-  /** big: 드럼통. 불기둥·불티·짙은 연기가 더해진다. */
-  explosion(x: number, y: number, z: number, onGround: boolean, big: boolean): void {
+  /** 지붕 아래. 솟는 흙기둥과 오래 남는 연기를 내지 않는다. */
+  roofed = false;
+  /** big: 드럼통. 불기둥·불티·짙은 연기가 더해진다. k: 멀리서도 보이게 키우는 배율. */
+  explosion(x: number, y: number, z: number, onGround: boolean, big: boolean, k = 1): void {
     Object.assign(this.blasts[this.blHead]!, { x, y: y + 0.12, z, t: 0, size: big ? 12 : 9 });
     const light = this.blastLights[this.blHead % 2]!;
     this.blHead = (this.blHead + 1) % BLASTS;
@@ -313,8 +344,8 @@ export class Fx {
     light.intensity = big ? 270 : 210;
     // 섬광 별 + 수평 렌즈 플레어
     const at = { x, y: y + 0.9, z };
-    this.flare(at, big ? 13 : 9, big ? 13 : 9, Math.random() * 6, 0.13, 0xffc58a);
-    this.flare(at, big ? 34 : 22, big ? 2.4 : 1.6, 0, big ? 0.32 : 0.22, 0xffa050);
+    this.flare(at, (big ? 13 : 9) * k, (big ? 13 : 9) * k, Math.random() * 6, 0.13, 0xffc58a);
+    this.flare(at, (big ? 34 : 22) * k, (big ? 2.4 : 1.6) * k, 0, big ? 0.32 : 0.22, 0xffa050);
     if (big) {
       Object.assign(this.plumes[this.plHead]!, { x, y, z, t: 0, due: 0 });
       this.plHead = (this.plHead + 1) % this.plumes.length;
@@ -324,16 +355,28 @@ export class Fx {
         this.emit({ x, y: y + 0.5, z, vx: Math.cos(a) * s, vy: 6 + Math.random() * 13, vz: Math.sin(a) * s, life: 1 + Math.random() * 1.3, size: 0.1, color: i % 3 ? 0xffa23a : 0xffdf9a, add: 1, gravity: 9, drag: 0.6 });
       }
     }
-    // 뒤에 넣은 입자가 위에 그려지므로 연기 → 먼지 → 불길 → 불똥 순서
-    for (let i = 0; i < 26; i++) {
+    // 뒤에 넣은 입자가 위에 그려지므로 남는 연기 → 흙기둥 → 연기 → 먼지 → 불길 → 불똥 순서
+    if (!this.roofed) {
+      for (let i = 0; i < (big ? 9 : 6); i++) {
+        this.emit({ x: x + rnd(1.2 * k), y: y + 0.8 + Math.random() * 2 * k, z: z + rnd(1.2 * k), vx: 0.5 + rnd(0.7), vy: (1 + Math.random() * 1.6) * k, vz: rnd(0.7), life: 2.6 + Math.random() * 2.4, size: (1.5 + Math.random() * 0.8) * k, grow: 1.1, color: i % 3 ? 0x5a504a : 0x8a7a6c, alpha: 0.36, drag: 0.5, gravity: -0.12 });
+      }
+      // 땅에서 터지면 흙이 기둥으로 솟았다가 쏟아진다
+      for (let i = 0; onGround && i < (big ? 34 : 24); i++) {
+        const a = Math.random() * 6.28;
+        const s = Math.random() * (i % 3 ? 2.2 : 4.6) * k;
+        const up = Math.random();
+        this.emit({ x: x + Math.cos(a) * 0.4 * k, y: y + 0.2, z: z + Math.sin(a) * 0.4 * k, vx: Math.cos(a) * s, vy: (3 + up * up * (big ? 13 : 10)) * Math.sqrt(k), vz: Math.sin(a) * s, life: 1 + Math.random() * 0.9, size: (0.55 - up * 0.3 + Math.random() * 0.35) * k, grow: 1.1, color: [0x3e3026, 0x57442f, 0x6d583e][i % 3]!, alpha: 0.92, gravity: 10.5, drag: 0.25 });
+      }
+    }
+    for (let i = 0; i < 20; i++) {
       const a = Math.random() * 6.28;
       const s = 1 + Math.random() * 5.5;
       const up = Math.random();
-      this.emit({ x: x + Math.cos(a) * 0.6, y: y + 0.3 + up, z: z + Math.sin(a) * 0.6, vx: Math.cos(a) * s, vy: 1 + up * 6, vz: Math.sin(a) * s, life: 1.2 + Math.random() * 1.5, size: 0.9 + Math.random() * 0.5, grow: 1.5, color: [0x5b4c4a, 0x7d6862, 0xa3867a][i % 3]!, alpha: 0.5, drag: 2.1, gravity: -0.5 });
+      this.emit({ x: x + Math.cos(a) * 0.6, y: y + 0.3 + up, z: z + Math.sin(a) * 0.6, vx: Math.cos(a) * s, vy: 1 + up * 6, vz: Math.sin(a) * s, life: 1.2 + Math.random() * 1.5, size: (0.9 + Math.random() * 0.5) * k, grow: 1.5, color: [0x453a38, 0x6b5a54, 0x94796c][i % 3]!, alpha: 0.6, drag: 2.1, gravity: -0.5 });
     }
     // 지면을 훑는 먼지 고리
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * 6.28;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * 6.28;
       this.emit({ x, y: y + 0.2, z, vx: Math.cos(a) * 11, vy: 0.4, vz: Math.sin(a) * 11, life: 0.9, size: 0.7, grow: 2, color: 0xd3ab7c, alpha: 0.4, drag: 3.2 });
     }
     // 불길: 일부만 가산으로 섞어야 하얗게 타지 않고 주황이 남는다
@@ -341,7 +384,7 @@ export class Fx {
       const a = Math.random() * 6.28;
       const s = 1.5 + Math.random() * 6;
       const hot = i > 17;
-      this.emit({ x, y: y + 0.4, z, vx: Math.cos(a) * s, vy: 1 + Math.random() * 6, vz: Math.sin(a) * s, life: 0.24 + Math.random() * (hot ? 0.16 : 0.36), size: hot ? 0.8 : 1, grow: 1.5, color: hot ? 0xffb54a : i % 2 ? 0xff6a1a : 0xd23c14, alpha: 0.62, add: hot ? 0.5 : 0.22, drag: 4 });
+      this.emit({ x, y: y + 0.4, z, vx: Math.cos(a) * s, vy: 1 + Math.random() * 6, vz: Math.sin(a) * s, life: 0.3 + Math.random() * (hot ? 0.2 : 0.5), size: (hot ? 0.9 : 1.25) * k, grow: 1.5, color: hot ? 0xffb54a : i % 2 ? 0xff6a1a : 0xd23c14, alpha: 0.62, add: hot ? 0.5 : 0.22, drag: 4 });
     }
     for (let i = 0; i < 34; i++) {
       const a = Math.random() * 6.28;
@@ -349,20 +392,21 @@ export class Fx {
       this.emit({ x, y: y + 0.3, z, vx: Math.cos(a) * s, vy: 3 + Math.random() * 10, vz: Math.sin(a) * s, life: 0.4 + Math.random() * 0.7, size: 0.12, color: 0xffc861, add: 1, gravity: 16 });
     }
     // 섬광
-    this.emit({ x, y: y + 0.8, z, life: 0.13, size: 5.5, grow: 0.5, color: 0xffd49a, add: 1 });
-    this.debris(x, y + 0.2, z, 0, 1, 0, 0x5a4a3c, 12, 0.13, 7);
+    this.emit({ x, y: y + 0.8, z, life: 0.13, size: 5.5 * k, grow: 0.5, color: 0xffd49a, add: 1 });
+    this.debris(x, y + 0.2, z, 0, 1, 0, 0x5a4a3c, 12, 0.13 * k, 7);
+    if (onGround) this.debris(x, y + 0.2, z, 0, 1.3, 0, 0x3e3026, 14, 0.1 * k, 8, 2.2);
     if (onGround) {
       this.decal(this.burns, this.burnHead, x, y - 0.06, z, n3.set(0, 1, 0), 4.6);
       this.burnHead = (this.burnHead + 1) % SCORCHES;
     }
   }
 
-  /** 불기둥: 폭발 직후 0.7초 동안 불길을, 이후 잠깐 검은 연기를 뿜는다 */
+  /** 불기둥: 폭발 직후 0.7초 동안 불길을, 이후 한동안 검은 연기를 뿜는다 */
   private burn(dt: number): void {
     for (const p of this.plumes) {
-      if (p.t > 2.4) continue;
+      if (p.t > (this.roofed ? 2.4 : 6)) continue;
       p.t += dt;
-      for (p.due += dt * (p.t < 0.7 ? 75 : 16); p.due >= 1; p.due--) {
+      for (p.due += dt * (p.t < 0.7 ? 75 : p.t < 2.4 ? 16 : 6); p.due >= 1; p.due--) {
         const hot = p.t < 0.7;
         const w = hot ? 0.5 : 0.8;
         if (hot) this.emit({ x: p.x + rnd(w), y: p.y + 0.2, z: p.z + rnd(w), vx: rnd(0.8), vy: 5 + Math.random() * 6.5, vz: rnd(0.8), life: 0.4 + Math.random() * 0.4, size: 1.15 * (1 - p.t * 0.5), grow: 0.8, color: [0xff6a1a, 0xdc3f12, 0xffa234][Math.floor(Math.random() * 3)]!, alpha: 0.7, add: 0.18, drag: 1.6 });
@@ -403,7 +447,7 @@ export class Fx {
     }
   }
   /** 화염 구역: 바닥을 덮는 불꽃과 솟는 연기 기둥. 구역이 늘어도 한 번에 내는 입자는 24개까지다. */
-  flames(zones: readonly { x: number; y: number; z: number; r: number; age: number; life: number }[], dt: number): void {
+  flames(zones: readonly { x: number; y: number; z: number; r: number; age: number; life: number; on?: object }[], dt: number): void {
     if (!zones.length || (this.flameT -= dt) > 0) return;
     // 프레임이 느려도 불길이 성기지 않게 밀린 몫을 한꺼번에 낸다
     const due = Math.min(4, 1 + Math.floor(-this.flameT / 0.05));
@@ -411,7 +455,9 @@ export class Fx {
     for (let i = 0; i < Math.min(24, 8 + zones.length * 4) * due; i++) {
       const q = zones[(this.flameNo = (this.flameNo + 1) % zones.length)]!;
       const [a, k] = [Math.random() * 6.28, Math.sqrt(Math.random())];
-      const [x, z] = [q.x + Math.cos(a) * q.r * k, q.z + Math.sin(a) * q.r * k];
+      // 차에 붙은 불은 차체 위에 모인다
+      const r = q.on ? 1.7 : q.r;
+      const [x, z] = [q.x + Math.cos(a) * r * k, q.z + Math.sin(a) * r * k];
       const low = Math.min(1, (q.life - q.age) / 1.2);
       if (i % 4 === 3) this.emit({ x: q.x + (x - q.x) * 0.5, y: q.y + 1.5, z: q.z + (z - q.z) * 0.5, vx: 0.4, vy: 2.4 + Math.random(), vz: 0.2, life: 2.4, size: 0.7, grow: 1.1, color: 0x38322f, alpha: 0.4 * low, drag: 0.5 });
       else this.emit({ x, y: q.y + 0.15, z, vx: Math.random() - 0.5, vy: (1.4 + Math.random() * 2) * (1.2 - k * 0.6), vz: Math.random() - 0.5, life: 0.45 + Math.random() * 0.35, size: (0.75 + Math.random() * 0.55) * low, grow: -0.7, color: i % 2 ? 0xff8a2a : 0xf0501a, alpha: 0.8, add: 0.45, drag: 0.8 });
@@ -427,7 +473,7 @@ export class Fx {
       if (dat[d]! <= 0) continue;
       const life = (dat[d]! -= dt);
       if (life <= 0) {
-        misc[i * 2] = 0;
+        misc[i * 4] = 0;
         continue;
       }
       const k = 1 - life / dat[d + 1]!;
@@ -439,7 +485,8 @@ export class Fx {
       pos[j]! += vel[j]! * dt;
       pos[j + 1] = Math.max(0.03, pos[j + 1]! + vel[j + 1]! * dt);
       pos[j + 2]! += vel[j + 2]! * dt;
-      misc[i * 2] = dat[d + 2]! * (1 + dat[d + 3]! * k * 1.6);
+      misc[i * 4] = dat[d + 2]! * (1 + dat[d + 3]! * k * 1.6);
+      misc[i * 4 + 3] = k;
       rgba[i * 4 + 3] = dat[d + 4]! * Math.min(1, k * 14) * (1 - k * k);
     }
     let live = false;

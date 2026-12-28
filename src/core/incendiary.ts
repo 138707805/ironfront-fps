@@ -16,6 +16,8 @@ export const FIRE = {
   /** 초당 피해: 보병, 차량, 그리고 불을 벗어난 뒤의 엔진 화상 */
   foot: 26,
   armor: 34,
+  /** 차체에 바로 맞으면 한 번에 들어가는 피해 */
+  direct: 60,
   after: 12,
   burn: 4,
   /** 보병의 피해를 모아 주는 간격(초) */
@@ -28,6 +30,8 @@ export interface FireZone extends Vec3 {
   r: number;
   age: number;
   life: number;
+  /** 불이 붙은 차. 차를 따라 움직인다. */
+  on?: { x: number; z: number };
 }
 export type FireEvent = { t: 'bounce' | 'pop' | 'done'; at: Vec3 };
 
@@ -36,6 +40,8 @@ export class FireField {
   readonly zones: FireZone[] = [];
   readonly cans: Canister[] = [];
   private ids = 0;
+  /** 이번에 날아간 길에서 병이 부딪힌 차. 차가 있는 막이 채운다. */
+  strike: ((from: Vec3, to: Vec3) => { at: Vec3; on: { x: number; z: number } } | null) | null = null;
 
   constructor(private readonly solids: readonly Solid[] = []) {}
 
@@ -60,6 +66,7 @@ export class FireField {
     const out: FireEvent[] = [];
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const f = this.zones[i]!;
+      if (f.on) [f.x, f.z] = [f.on.x, f.on.z];
       if ((f.age += dt) < f.life) continue;
       this.zones.splice(i, 1);
       out.push({ t: 'done', at: { x: f.x, y: f.y, z: f.z } });
@@ -67,12 +74,21 @@ export class FireField {
     for (let i = this.cans.length - 1; i >= 0; i--) {
       const g = this.cans[i]!;
       const falling = g.vy < 0;
+      const from = { x: g.x, y: g.y, z: g.z };
       if (stepGrenade(g, dt, this.solids)) {
         // 떨어지다 솟으면 바닥이다. 병이 깨져 바로 번진다.
         if (falling && g.vy > 0) g.fuse = 0;
         else out.push({ t: 'bounce', at: { x: g.x, y: g.y, z: g.z } });
         if (!g.landed) g.fuse = Math.min(g.fuse, FIRE.fuse);
         g.landed = true;
+      }
+      // 차체에 맞은 병은 그 자리에서 깨지고, 불은 차에 붙는다
+      const hit = this.strike?.(from, g);
+      if (hit) {
+        this.cans.splice(i, 1);
+        this.addZone({ ...hit.on, y: hit.at.y }).on = hit.on;
+        out.push({ t: 'pop', at: hit.at });
+        continue;
       }
       if (g.fuse > 0) continue;
       this.cans.splice(i, 1);
