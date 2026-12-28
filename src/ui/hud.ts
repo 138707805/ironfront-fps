@@ -52,6 +52,12 @@ const MAP_COLOR = { ally: '#4fb0ff', enemy: '#ff5b45', neutral: '#e8e8e8' } as c
 /** 거점 표시 색 (맵 위 원과 글자판) */
 const MAP_CHIP = { ally: '#1f74c4', enemy: '#c23a28', neutral: '#5e616b' } as const;
 
+/** 전선이 없는 맵에서 겹침을 볼 때 쓰는 1단계 표시 */
+const STRESS_FRONT: Pick<Frontline, 'stage' | 'stages'> = {
+  stage: 1,
+  stages: () => STAGES.map((s, i) => ({ ...s, status: i ? 'locked' : 'contested', progress: i ? 0 : 0.4, owner: 'enemy' })),
+};
+
 /** 값이 바뀔 때만 DOM을 건드린다. */
 function text(el: HTMLElement, s: string): void {
   if (el.textContent !== s) el.textContent = s;
@@ -61,6 +67,9 @@ function restart(el: HTMLElement, cls: string): void {
   void el.offsetWidth;
   el.className = cls;
 }
+
+/** 머리 위에 말풍선을 띄울 수 있는 사람 */
+type Speaker = Pick<Soldier, 'team' | 'x' | 'y' | 'z' | 'alive'>;
 
 export class Hud {
   private readonly mini = $<HTMLCanvasElement>('minimap').getContext('2d')!;
@@ -73,13 +82,16 @@ export class Hud {
   private lensFov = 0;
   private readonly deploy = $('respawn').querySelector('canvas')!.getContext('2d')!;
   private readonly spots: Record<SpawnId, HTMLButtonElement>;
-  private readonly callouts: { el: HTMLElement; who: Soldier; until: number }[] = [];
+  private readonly callouts: { el: HTMLElement; who: Speaker; until: number }[] = [];
   private confirmed = false;
   private flash = 0;
   private burst = 0;
   private slotKey = '';
   /** 미니맵 묶음의 오른쪽·아래 끝 */
   private panel = { x: 0, y: 0, key: '' };
+  /** 겹침 점검: 배너·전선·수류탄·킬피드를 한꺼번에 띄워 둔다 */
+  private stress = false;
+  private stressAt = 0;
 
   constructor(layout: Layout, onSpawn: (id: SpawnId) => void, onConfirm: () => void) {
     // 방향 호: 50° 부채꼴 + 바깥 테두리
@@ -126,6 +138,30 @@ export class Hud {
     const { style } = this.spots[id];
     style.setProperty('--x', `${((x / HALF_X + 1) * 50).toFixed(1)}%`);
     style.setProperty('--y', `${((z / HALF_Z + 1) * 50).toFixed(1)}%`);
+  }
+
+  get stressed(): boolean {
+    return this.stress;
+  }
+  /** 켜면 다음 화면부터 뜨고, 끄면 억지로 띄운 것을 모두 거둔다 */
+  setStress(on: boolean, sim: Sim): void {
+    if (!on && !this.stress) return;
+    this.stress = on;
+    this.stressAt = 0;
+    if (on) return;
+    $('frontline').hidden = !sim.front;
+    $('killfeed').replaceChildren();
+    $('banner').className = '';
+  }
+  private pressure(sim: Sim, dt: number): void {
+    $('frontline').hidden = false;
+    if (!sim.front) this.frontline(STRESS_FRONT);
+    if ((this.stressAt -= dt) > 0) return;
+    // 배너(2.7초)와 킬피드(6.5초)가 사라지기 전에 다시 띄운다
+    this.stressAt = 2.2;
+    this.banner('A 거점 점령 — 교두보 확보', 'ally');
+    const [a, b] = (['ally', 'enemy'] as const).map((t) => sim.soldiers.filter((s) => s.brain && s.team === t)) as [Soldier[], Soldier[]];
+    for (let i = $('killfeed').children.length; i < 5; i++) this.kill((i % 2 ? b : a)[i]!, (i % 2 ? a : b)[i]!, i === 0, i % 2 ? 'smg' : 'rifle');
   }
 
   reset(): void {
@@ -184,7 +220,7 @@ export class Hud {
   }
 
   /** 병사 머리 위의 짧은 외침 */
-  callout(who: Soldier, msg: string, time: number): void {
+  callout(who: Speaker, msg: string, time: number): void {
     const el = document.createElement('div');
     el.className = `callout ${who.team}`;
     el.textContent = msg;
@@ -304,6 +340,7 @@ export class Hud {
     $('vignette').style.opacity = Math.max(this.flash, low).toFixed(2);
 
     if (sim.front) this.frontline(sim.front);
+    if (this.stress) this.pressure(sim, dt);
     this.warnGrenade(sim, W, H);
     this.warnPillbox(sim);
     this.shouts(sim, cam, W, H);
@@ -394,12 +431,14 @@ export class Hud {
   /** 날아오는 적 수류탄: 화면 중앙 둘레의 방향 아이콘 + 남은 신관·거리 */
   private warnGrenade(sim: Sim, W: number, H: number): void {
     const el = $('nadewarn');
-    const g = sim.incoming();
+    const g = sim.incoming() ?? (this.stress ? { ttl: 1.9, dist: 6, angleDeg: 40 } : null);
     el.classList.toggle('show', !!g);
     if (!g) return;
     const a = (g.angleDeg * Math.PI) / 180;
     const r = Math.min(W, H) * 0.3;
-    el.style.transform = `translate(${(Math.sin(a) * r).toFixed(1)}px, ${(-Math.cos(a) * r).toFixed(1)}px)`;
+    // 눕힌 휴대폰에서는 CSS가 이 자리를 버리고 오른쪽 위 띠에 붙인다
+    el.style.setProperty('--nx', `${(Math.sin(a) * r).toFixed(1)}px`);
+    el.style.setProperty('--ny', `${(-Math.cos(a) * r).toFixed(1)}px`);
     el.style.setProperty('--a', `${g.angleDeg.toFixed(1)}deg`);
     el.classList.toggle('hot', g.ttl < 0.9);
     text(el.querySelector('b')!, `${g.ttl.toFixed(1)}초`);
@@ -420,7 +459,7 @@ export class Hud {
   }
 
   /** 전선 진행: 지금 단계의 이름과 세 단계의 상태 */
-  private frontline(f: Frontline): void {
+  private frontline(f: Pick<Frontline, 'stage' | 'stages'>): void {
     const el = $('frontline');
     const stages = f.stages();
     text(el.querySelector('p')!, `전선 ${f.stage}/3 · ${stages[f.stage - 1]!.label}`);
@@ -460,6 +499,11 @@ export class Hud {
       const r = $('cover').getBoundingClientRect();
       this.panel = { x: r.right + 26, y: r.bottom + 34, key: `${W}x${H}` };
     }
+    // 눕힌 휴대폰은 양옆이 단추라, 표시를 가운데 창 안에만 세운다
+    const low = H <= 480 && document.body.classList.contains('touch');
+    const [L, R] = low ? [246, W - 236] : [34, W - 34];
+    const [T, B] = low ? [154, H - 96] : [sim.front || sim.act ? 176 : 118, H - 210];
+    const praised = low && $('streak').classList.contains('show');
     const edge: number[] = [];
     const seen: { x: number; y: number }[] = [];
     // 전선의 거점은 한 줄로 늘어서 있어, 열린 곳부터 놓고 그 위에 겹치는 표시는 감춘다
@@ -478,14 +522,17 @@ export class Hud {
         x = v.x > 0 ? 0 : W;
         y = H * 0.5;
       }
-      x = clamp(x, 34, W - 34);
+      x = clamp(x, L, R);
       // 왼쪽 위 미니맵·엄폐물 표시와 겹치지 않게 아래로 민다
-      y = clamp(y, x < this.panel.x ? this.panel.y : sim.front || sim.act ? 176 : 118, H - 210);
+      y = clamp(y, !low && x < this.panel.x ? this.panel.y : T, B);
+      // 조준선 바로 위에서는 고깔 모양으로 밀어 올려 표적을 가리지 않는다
+      if (low) y = Math.min(y, H / 2 - 45 + Math.max(0, Math.abs(x - W / 2) - 36) * 1.5);
       // 같은 화면 가장자리에 몰린 거점 표시는 세로로 벌린다
-      if (x <= 34 || x >= W - 34) {
+      if (x <= L || x >= R) {
         while (edge.some((e) => Math.sign(e) === Math.sign(x - W / 2) && Math.abs(Math.abs(e) - y) < 54)) y += 54;
         edge.push(x < W / 2 ? -y : y);
       }
+      if (praised && x > W / 2 + 60 && y < H / 2) el.style.opacity = '0';
       if (!live && seen.some((o) => Math.abs(o.x - x) < 44 && Math.abs(o.y - y) < 54)) el.style.opacity = '0';
       if (el.style.opacity !== '0') seen.push({ x, y });
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;

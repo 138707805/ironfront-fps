@@ -1,4 +1,5 @@
 import { angleOf, clockAt, flyRound, gap, leadOf, len, sub, turnToward, unit, type Mover, type Round } from './flight';
+import type { LossPlan } from './losses';
 import { clamp, dirFromAngles, wrapAngle, type Rng, type Vec3 } from './math';
 
 const DEG = Math.PI / 180;
@@ -39,6 +40,10 @@ export const BOMBER = {
 } as const;
 /** 함께 나는 폭격기: 내 기체에서 본 자리 */
 export const MATES: readonly Vec3[] = [{ x: -31, y: 5, z: -20 }, { x: 33, y: -1, z: -4 }, { x: -36, y: -5, z: 30 }, { x: 25, y: 13, z: 38 }];
+/** 첫 파도가 나타난 뒤 떨어져 나가는 동료(MATES의 차례). 누가 어떻게 쏘든 같은 때에 맞는다. */
+export const WING_LOSS: readonly LossPlan[] = [{ id: 0, at: 10, side: 1 }, { id: 1, at: 25, side: -1 }];
+/** 동료 한 기가 떨어질 때 편대 내구도가 줄어드는 만큼. 이것만으로 실패하지는 않는다. */
+export const WING_COST = 5;
 /** 파도: 나타나는 방위(yaw, 왼쪽 +)와 높이 각, 그 자리에서 오는 수 */
 export const BOMBER_WAVES: readonly (readonly { from: number; up: number; n: number }[])[] = [
   [{ from: 0, up: 0.34, n: 3 }],
@@ -100,6 +105,8 @@ export class Bomber {
   failed = false;
   /** 폭탄을 떨어뜨렸는지 */
   bombed = false;
+  /** 떨어져 나간 동료. 적기는 빈자리 대신 내 기체를 노린다. */
+  readonly gone = new Set<number>();
   events: BomberEvent[] = [];
   private wait = 0;
   private side: 1 | -1 = 1;
@@ -239,7 +246,7 @@ export class Bomber {
   }
 
   private markOf(p: Raider): Vec3 {
-    return p.mark ? MATES[p.mark - 1]! : { x: 0, y: 0, z: 0 };
+    return p.mark && !this.gone.has(p.mark - 1) ? MATES[p.mark - 1]! : { x: 0, y: 0, z: 0 };
   }
   private fly(p: Raider, dt: number): void {
     if (p.state === 'gone') return;

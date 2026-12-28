@@ -63,6 +63,8 @@ export interface Environment {
   window: number;
   /** 가로등·거점 점광원의 세기. 0이면 광원을 아예 끈다. */
   street: number;
+  /** 지붕 아래의 전장 */
+  roofed?: true;
   air: Air;
 }
 
@@ -135,7 +137,7 @@ export const CLEAR: Environment = {
 };
 /** 제9막: 비상등과 작업등뿐인 땅 밑. 지붕이 해를 막아 하늘빛만 줄이면 어두워진다. */
 export const UNDERGROUND: Environment = {
-  ...ENVIRONMENTS.night, label: '지하 벙커', mist: 0, fog: 0.009, lowFog: 0, sun: { color: 0xff9a58, power: 3 }, sky: { top: 0x8f9cc0, ground: 0x6a5b4c, power: 1.7 },
+  ...ENVIRONMENTS.night, label: '지하 벙커', roofed: true, mist: 0, fog: 0.009, lowFog: 0, sun: { color: 0xff9a58, power: 3 }, sky: { top: 0x8f9cc0, ground: 0x6a5b4c, power: 1.7 },
   ambient: { color: 0xa8b0c4, power: 1.25 }, fill: { color: 0x8f9ac8, power: 0.3 }, exposure: 1.1, lamp: 1, street: 0.22,
   // 땅 밑의 먼지와 연막이 하얗게 뜨지 않게 어둡힌다
   air: { ...ENVIRONMENTS.night.air, haze: [0.17, 0.16, 0.17], hazeW: [0.13, 0.13, 0.15], hazeE: [0.22, 0.2, 0.19], dust: [0.5, 0.48, 0.45] },

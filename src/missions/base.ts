@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Environment } from '../core/environment';
 import type { Dialogue } from '../core/dialogue';
+import type { Losses } from '../core/losses';
 import type { Vec3 } from '../core/math';
 import type { Game } from '../game';
 import type { Line, Scene } from '../story';
@@ -41,6 +42,11 @@ export abstract class SkyMission<V extends MissionView = MissionView> implements
   protected won = false;
   private loading: Promise<void> | null = null;
   private chatNo = 0;
+  private soot = 0;
+  /** 맞은 기체가 바로 전에 있던 자리. 연기는 그 길에 남는다. */
+  private readonly wake = new Map<number, Vec3>();
+  /** 떨어진 기체가 남긴 불 */
+  private pyres: (Vec3 & { left: number })[] = [];
 
   constructor(protected readonly game: Game, protected readonly end: MissionEnd) {}
 
@@ -79,6 +85,8 @@ export abstract class SkyMission<V extends MissionView = MissionView> implements
     this.hold = -1;
     this.won = false;
     this.on = true;
+    this.pyres = [];
+    this.wake.clear();
     this.begin();
     if (this.view) this.show(true);
     else this.warm().then(() => this.on && this.show(true), () => this.game.hud.banner('화면을 받지 못했습니다. 연결을 확인하고 다시 시작하세요', 'enemy'));
@@ -168,7 +176,47 @@ export abstract class SkyMission<V extends MissionView = MissionView> implements
   protected puff(p: Vec3, size: number, dark: boolean, fire: boolean, drift = 0, life = 2.4): void {
     const { fx } = this.game;
     fx.emit({ x: p.x + rnd(0.4), y: p.y + rnd(0.4), z: p.z + rnd(0.4), vx: rnd(0.8), vy: 0.8 + rnd(0.6), vz: drift + rnd(0.8), life: life * (0.7 + Math.random() * 0.6), size, grow: size * 1.1, color: dark ? 0x2f2b29 : 0xc8cdd0, alpha: dark ? 0.62 : 0.4 });
-    if (fire) fx.emit({ x: p.x + rnd(0.5), y: p.y + rnd(0.5), z: p.z + rnd(0.5), vz: drift * 0.7, life: 0.35, size: size * 1.2, grow: -size, color: Math.random() < 0.5 ? 0xff7a22 : 0xffb84e, alpha: 0.9, add: 1 });
+    if (fire) fx.emit({ x: p.x + rnd(0.5), y: p.y + rnd(0.5), z: p.z + rnd(0.5), vz: drift * 0.7, life: 0.35, size: size * 1.2, grow: -0.4, color: Math.random() < 0.5 ? 0xff7a22 : 0xffb84e, alpha: 0.9, add: 1 });
+  }
+  /** 하늘에 핀 대공포 구름 하나. 카메라까지의 거리를 돌려준다. */
+  protected flak(p: Vec3, size: number, drift = 0): number {
+    const { fx, sound } = this.game;
+    fx.muzzle(v.set(p.x, p.y, p.z), 7 * size, 0);
+    for (let i = 0; i < 9; i++) fx.emit({ x: p.x + rnd(2 * size), y: p.y + rnd(1.6 * size), z: p.z + rnd(2 * size), vx: rnd(2), vy: rnd(2), vz: drift + rnd(2), life: 2.6 + Math.random(), size: 3.2 * size, grow: 2.4, color: i % 3 ? 0x26262a : 0x3d3a3a, alpha: 0.66 });
+    this.sparks(p, 5, drift);
+    const [d, pan] = this.game.distPan(p.x, p.y, p.z);
+    sound.airburst(d, pan, false);
+    return d;
+  }
+  /** 맞은 기체들의 불길과 연기, 떨어진 자리의 불 */
+  protected burn(dt: number, losses: Losses, at: (id: number) => Vec3, drift = 0): void {
+    const { fx } = this.game;
+    if ((this.soot -= dt) > 0) return;
+    this.soot = 0.045;
+    for (const { id } of losses.plan) {
+      const t = losses.tumble(id);
+      if (!t || t.stage === 'gone') continue;
+      const p = at(id);
+      const was = this.wake.get(id) ?? p;
+      this.wake.set(id, p);
+      // 연기는 지나온 길에, 불길은 기체에 붙어 있다. 불이 연기에 묻히지 않는다.
+      const back = 7 / (Math.hypot(was.x - p.x, was.y - p.y, was.z - p.z) || Infinity);
+      const push = t.stage === 'burning' ? drift : drift * 0.4;
+      for (let i = 0; i < 2; i++) this.puff({ x: p.x + (was.x - p.x) * back + rnd(1.6), y: p.y + (was.y - p.y) * back + rnd(1), z: p.z + (was.z - p.z) * back + (push ? 6 : 0) + rnd(1.6) }, 2.4 + Math.min(1.8, t.age * 0.3), true, false, push, 4.2);
+      for (let i = 0; i < 4; i++) {
+        const k = i / 3;
+        fx.emit({ x: p.x + (was.x - p.x) * back * k + rnd(0.7), y: p.y + 0.5 + (was.y - p.y) * back * k + rnd(0.6), z: p.z + (was.z - p.z) * back * k + rnd(0.7), vy: 1.5, vz: push * 0.5, life: 0.3 + Math.random() * 0.3, size: 4.4 - k * 1.8, grow: -0.25, color: k < 0.4 ? 0xffb040 : 0xff5a14, alpha: 0.95, add: 0.85 });
+      }
+    }
+    this.pyres = this.pyres.filter((f) => (f.left -= 0.045) > 0);
+    for (const f of this.pyres) if (Math.random() < 0.5) this.puff({ x: f.x + rnd(4), y: f.y + 1.5 + Math.random() * 3, z: f.z + rnd(4) }, 4.4, true, true, 0, 6);
+  }
+  /** 땅에 부딪혀 터지고 한동안 탄다 */
+  protected crash(p: Vec3): void {
+    this.blast(p, 3.2);
+    const [d, pan] = this.game.distPan(p.x, p.y, p.z);
+    this.game.sound.shell(d, pan);
+    this.pyres.push({ ...p, left: 16 });
   }
   protected sparks(p: Vec3, n: number, drift = 0): void {
     for (let i = 0; i < n; i++) this.game.fx.emit({ x: p.x + rnd(0.8), y: p.y + rnd(0.6), z: p.z + rnd(0.8), vx: rnd(14), vy: rnd(12), vz: rnd(14) + drift * 0.6, life: 0.25 + Math.random() * 0.3, size: 0.55, color: i % 2 ? 0xffd27a : 0xfff0c0, add: 1, gravity: 9 });

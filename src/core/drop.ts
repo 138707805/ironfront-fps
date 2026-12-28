@@ -1,6 +1,7 @@
 import type { Point } from './conquest';
 import { FIELD_POINTS } from './fieldmap';
 import { angleOf, sub, turnToward } from './flight';
+import type { LossPlan } from './losses';
 import { clamp, dirFromAngles, lerp, smooth, yawTo, type Rng, type Team, type Vec3 } from './math';
 import { makeBody } from './physics';
 import type { Mission, Sim } from './sim';
@@ -43,6 +44,12 @@ export const LIGHTS: readonly { x: number; z: number; yaw: number; swing: number
   { x: 40, z: 38, yaw: 2.2, swing: 0.8, speed: 0.27, phase: 2 },
   { x: -6, z: -46, yaw: Math.PI - 0.3, swing: 1, speed: 0.22, phase: 4 },
 ];
+/** 편대의 다른 수송기. 내 기체에서 앞(동쪽), 위, 남쪽으로 떨어진 거리. 뒤따르는 기체들은 뛰어내린 내 머리 위를 지난다. */
+export const WINGS: readonly Vec3[] = [
+  { x: 16, y: 4, z: -44 }, { x: -34, y: 12, z: -86 }, { x: -72, y: 18, z: -62 }, { x: -130, y: 9, z: 34 }, { x: -205, y: 26, z: -58 }, { x: -300, y: 34, z: 12 }, { x: -352, y: 16, z: -70 },
+];
+/** 대공포에 떨어지는 세 대(WINGS의 차례). 시각은 막이 열린 뒤이고, 모두 내 쪽 반대편(북쪽)으로 기운다. */
+export const PLANE_LOSS: readonly LossPlan[] = ([[0, 4.4], [2, 12.5], [6, 22]] as const).map(([id, at]) => ({ id, at, side: 1, burn: 2.4, depth: DROP.alt + WINGS[id]!.y }));
 export interface Light extends Vec3 {
   /** 빛줄기의 방향 */
   dir: Vec3;

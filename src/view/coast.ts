@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { CRAFT, CRAFTS, type Landing } from '../core/landing';
 import { SHORE } from '../core/landmap';
 import type { Coast } from '../core/layout';
+import type { FirstWave } from '../core/firstwave';
+import { NESTS, type Post } from '../core/resistance';
 import { clamp, damp, lerp, yawTo } from '../core/math';
 import type { Sim } from '../core/sim';
 import { AIR, HAZE_GLSL } from './atmosphere';
@@ -11,6 +13,7 @@ const SPLASHES = 6;
 const SPLASH_SEC = 1.9;
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 const m4 = new THREE.Matrix4();
+const hull = new THREE.Matrix4();
 const euler = new THREE.Euler();
 const quat = new THREE.Quaternion();
 const pos = new THREE.Vector3();
@@ -133,6 +136,18 @@ function rampGeo(): THREE.BufferGeometry {
   return b.build();
 }
 
+/** 방벽 위 기관총 진지: 바다 쪽으로 굽은 모래주머니 세 줄과 탄약통. 원점은 방벽 윗면, 총구는 -x. */
+function nestGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(true, 0.4);
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < 9 - row; i++) {
+      const a = ((i + row * 0.5) / 8 - 0.5) * 2.5;
+      b.b(-Math.cos(a) * 1.12 + 0.3, 0.1 + row * 0.19, Math.sin(a) * 1.35, 0.3, 0.2, 0.48, (i + row) % 2 ? 0xa58c62 : 0x8f7852, 0, a, 0);
+    }
+  }
+  return b.b(0.35, 0.14, 0.95, 0.42, 0.28, 0.22, 0x4a5238).b(0.4, 0.12, -0.9, 0.36, 0.24, 0.2, 0x4a5238).b(-0.5, 0.62, 0, 0.1, 0.1, 0.34, 0x2a2d31).build();
+}
+
 /** 가시 철조망 한 토막(1m): 나선 두 가닥과 말뚝 */
 function wireGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder();
@@ -198,6 +213,7 @@ export class CoastView {
   private readonly hulls: THREE.InstancedMesh;
   private readonly ramps: THREE.InstancedMesh;
   private readonly guns: THREE.InstancedMesh;
+  private readonly nests: THREE.InstancedMesh;
   private readonly aim: { yaw: number; pitch: number }[];
   private readonly splash = splashMesh();
   private readonly life = new Float32Array(SPLASHES).fill(9);
@@ -215,7 +231,9 @@ export class CoastView {
     };
     this.hulls = add(hullGeo(), CRAFTS.length);
     this.ramps = add(rampGeo(), CRAFTS.length);
-    this.guns = add(new GeoBuilder().b(0, 0, -0.1, 0.16, 0.2, 0.9, 0x2a2d31).tube(0, 0.02, -0.85, 0.045, 0.9, 0x1b1d20, 7).tube(0, 0.02, -1.3, 0.07, 0.16, 0x3a3e43, 7).build(), coast.pillboxes.length);
+    this.guns = add(new GeoBuilder().b(0, 0, -0.1, 0.16, 0.2, 0.9, 0x2a2d31).tube(0, 0.02, -0.85, 0.045, 0.9, 0x1b1d20, 7).tube(0, 0.02, -1.3, 0.07, 0.16, 0x3a3e43, 7).build(), coast.pillboxes.length + NESTS.length);
+    this.nests = add(nestGeo(), NESTS.length);
+    NESTS.forEach((n, i) => this.nests.setMatrixAt(i, at(n.x, n.y, n.z)));
     this.aim = coast.pillboxes.map((p) => ({ yaw: p.yaw, pitch: 0 }));
 
     const bits = coast.wires.flatMap((w) => {
@@ -234,7 +252,7 @@ export class CoastView {
 
   /** 다른 전장을 펼친 동안에는 바다와 상륙정만 남긴다 */
   bare(on: boolean): void {
-    this.wire.visible = this.guns.visible = !on;
+    this.wire.visible = this.guns.visible = this.nests.visible = !on;
   }
 
   /** 포탄이 떨어진 자리에 기둥을 세운다 */
@@ -247,17 +265,20 @@ export class CoastView {
     (this.splash.geometry.getAttribute('aLife') as THREE.InstancedBufferAttribute).setY(i, sand ? 1 : 0);
   }
 
-  /** away: 상륙정이 램프를 올린 채 바다에서 기다리는 거리. 비우면 상륙 연출을 따른다. */
-  update(dt: number, sim: Sim, landing: Landing, swell: number, time: number, away?: number): void {
+  /** away: 상륙정이 램프를 올린 채 바다에서 기다리는 거리. 비우면 상륙 연출을 따른다. wave: 맞아 가라앉는 배. posts: 방벽 위 기관총이 겨누는 곳. */
+  update(dt: number, sim: Sim, landing: Landing, swell: number, time: number, away?: number, wave?: FirstWave | null, posts?: readonly Post[]): void {
     this.swell.value = swell;
     // 타이틀에서는 이미 닿아 램프를 내린 모습이다
     const waiting = landing.phase === 'idle';
     const off = away ?? (waiting ? 0 : landing.offshore);
-    const down = lerp(Math.PI * 0.5, -Math.atan2(CRAFT.deck, CRAFT.ramp), away !== undefined ? 0 : waiting ? 1 : landing.ramp);
+    const ramp = away !== undefined ? 0 : waiting ? 1 : landing.ramp;
     CRAFTS.forEach((c, i) => {
       const bob = Math.sin(time * 1.3 + i * 2) * 0.05 * clamp(off, 0, 1);
-      this.hulls.setMatrixAt(i, at(c.x - off, bob, c.z, 0, 0, bob * 0.4));
-      this.ramps.setMatrixAt(i, at(c.x - off + CRAFT.len / 2, CRAFT.deck + bob, c.z, 0, 0, down));
+      const w = wave?.wreck(i);
+      const down = lerp(Math.PI * 0.5, -Math.atan2(CRAFT.deck, CRAFT.ramp), Math.min(ramp, w?.ramp ?? 1));
+      hull.copy(at(c.x - off, bob - (w?.drop ?? 0), c.z, w?.roll ?? 0, 0, bob * 0.4 + (w?.pitch ?? 0)));
+      this.hulls.setMatrixAt(i, hull);
+      this.ramps.setMatrixAt(i, at(CRAFT.len / 2, CRAFT.deck, 0, 0, 0, down).premultiply(hull));
     });
     this.hulls.instanceMatrix.needsUpdate = this.ramps.instanceMatrix.needsUpdate = true;
 
@@ -273,6 +294,13 @@ export class CoastView {
       this.guns.setMatrixAt(i, b.alive ? at(b.def.x + 0.35, b.def.y, b.def.z, a.pitch, a.yaw, 0) : HIDE);
       euler.order = 'XYZ';
     });
+    euler.order = 'YXZ';
+    NESTS.forEach((n, i) => {
+      const p = posts?.[i];
+      const idle = !p || p.downT > 0;
+      this.guns.setMatrixAt(sim.pillboxes.length + i, at(n.x - 0.5, n.y + 0.72, n.z, idle ? -0.45 : p.pitch, idle ? Math.PI / 2 : p.yaw, 0));
+    });
+    euler.order = 'XYZ';
     this.guns.instanceMatrix.needsUpdate = true;
 
     if (!this.splash.visible) return;

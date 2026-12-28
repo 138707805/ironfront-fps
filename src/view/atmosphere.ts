@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DEFAULT_ENV, ENVIRONMENTS, type Air, type Environment } from '../core/environment';
+import { HDRI, paintsSky, SKY_TONE } from '../core/hdri';
 import { mulberry32 } from '../core/math';
 import { canvasTexture } from './textures';
 
@@ -20,14 +21,28 @@ const NAMES = Object.keys(COLORS) as (keyof Air)[];
 export const AIR = { value: new Float32Array((NAMES.length + 5) * 3) };
 const cloud = new THREE.Color();
 
+/** 노을 HDRI. 하늘을 그리는 셰이더들이 함께 본다. x: 하늘에 섞는 정도(0이면 절차적 하늘) */
+const HDR_MAP = { value: null as THREE.Texture | null };
+const HDR_MIX = { value: 0 };
+/** HDRI의 수평선에서 읽은 안개색. 하늘과 안개와 지평선이 이어진다. */
+let horizon: Partial<Air> | null = null;
+/** 다음 setAir부터 이 하늘을 쓴다. 비우면 절차적 하늘로 돌아간다. */
+export function useHdri(map: THREE.Texture | null, air: Partial<Air> | null): void {
+  HDR_MAP.value = map;
+  horizon = map && air;
+}
+
 /** sea: 서쪽이 바다인 맵. 그쪽 하늘의 산줄기를 걷어 수평선을 낸다. 'all'이면 높은 하늘이라 사방의 산줄기를 걷는다. */
 export function setAir(e: Environment, sea: boolean | 'all' = false): void {
   SUN.set(0.62, e.sunY, -0.7).normalize();
   // 구름 색도 다른 하늘색처럼 화면(sRGB) 값 그대로 쓴다. 비가 오면 하늘을 거의 다 덮는다.
   cloud.setHex(e.cloud.color, THREE.LinearSRGBColorSpace);
+  const painted = horizon && paintsSky(e.id);
+  HDR_MIX.value = painted ? 1 : 0;
+  const air = painted ? { ...e.air, ...horizon } : e.air;
   AIR.value.set([
     ...SUN.toArray(), e.fog, e.lowFog, e.stars, e.disc, e.crater, e.cirrus,
-    ...cloud.toArray(), e.rain ? 0.8 : 0.5, e.cloud.opacity, sea === 'all' ? 2 : sea ? 1 : 0, ...NAMES.flatMap((k) => e.air[k]),
+    ...cloud.toArray(), e.rain ? 0.8 : 0.5, e.cloud.opacity, sea === 'all' ? 2 : sea ? 1 : 0, ...NAMES.flatMap((k) => air[k]),
   ]);
 }
 setAir(ENVIRONMENTS[DEFAULT_ENV]);
@@ -55,6 +70,18 @@ float hazeAmount(vec3 ray) {
   float far = dist * AIR_FOG.x;
   float low = 0.5 * (exp(-max(cameraPosition.y, 0.0) / 5.0) + exp(-max(cameraPosition.y + ray.y, 0.0) / 5.0));
   return 1.0 - exp(-far * far - max(dist - 14.0, 0.0) * low * AIR_FOG.y);
+}
+`;
+
+/** 월드 방향 → HDRI의 색(선형). core/hdri의 skyUv와 같은 식이다. */
+const HDR_GLSL = /* glsl */ `
+uniform sampler2D uHdr;
+uniform float uHdrMix;
+vec3 hdrSky(vec3 d) {
+  float az = acos(clamp(dot(normalize(d.xz + 1e-4), normalize(SUN.xz)), -1.0, 1.0));
+  float k = sqrt(az * az + 0.01) - 0.1;
+  float up = pow(asin(clamp(d.y, 0.0, 1.0)) / 1.570796, ${HDRI.bend.toFixed(3)});
+  return texture2D(uHdr, vec2(${HDRI.sunU.toFixed(5)} - (${HDRI.skip.toFixed(4)} + k * ${(HDRI.clean / Math.PI).toFixed(5)}) / 6.283185, 0.5 + mix(${HDRI.floor.toFixed(4)}, 1.570796, up) / 3.141593)).rgb;
 }
 `;
 
@@ -86,7 +113,7 @@ export function makeSky(time: { value: number }): THREE.Mesh {
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: { uTime: time, uAir: AIR },
+    uniforms: { uTime: time, uAir: AIR, uHdr: HDR_MAP, uHdrMix: HDR_MIX },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -95,7 +122,7 @@ export function makeSky(time: { value: number }): THREE.Mesh {
         gl_Position.z = gl_Position.w * 0.99999;
       }`,
     fragmentShader: /* glsl */ `
-      ${HAZE_GLSL}
+      ${HAZE_GLSL}${HDR_GLSL}
       varying vec3 vDir;
       uniform float uTime;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -123,6 +150,12 @@ export function makeSky(time: { value: number }): THREE.Mesh {
         vec3 c = mix(hazeColor(d), mid, smoothstep(0.02, 0.30, h));
         c = mix(c, mix(AIR_HIGH_W, AIR_HIGH_E, east), smoothstep(0.16, 0.42, h));
         c = mix(c, AIR_ZENITH, smoothstep(0.30, 0.85, h));
+        if (uHdrMix > 0.0) {
+          // 노을 사진을 화면 색으로 눌러 담는다. 수평선에서는 같은 사진에서 읽은 안개색으로 녹아든다.
+          vec3 q = pow(1.0 - exp(-hdrSky(d) * ${SKY_TONE.exposure.toFixed(3)}), vec3(${SKY_TONE.gamma.toFixed(3)}));
+          q = clamp(mix(vec3(dot(q, vec3(0.299, 0.587, 0.114))), q, ${SKY_TONE.saturation.toFixed(3)}), 0.0, 1.0);
+          c = mix(c, mix(hazeColor(d), q, smoothstep(0.0, 0.14, h)), uHdrMix);
+        }
         if (AIR_FOG.z > 0.0) {
           vec2 g = vec2(atan(d.z, d.x) * 58.0, d.y * 72.0);
           vec2 cell = floor(g);
@@ -136,7 +169,8 @@ export function makeSky(time: { value: number }): THREE.Mesh {
         float cirrus = smoothstep(0.52, 0.86, n) * smoothstep(0.05, 0.25, h);
         c = mix(c, mix(AIR_CIRRUS_W, AIR_CIRRUS_E, east), cirrus * AIR_SKY.z);
         // 태양: 넓은 빛번짐 + 코로나 + 원반
-        c += AIR_HALO * vec3(1.0, 0.52, 0.20) * pow(s, 7.0) * 0.26;
+        // 노을 사진에는 넓은 빛번짐이 이미 담겨 있다
+        c += AIR_HALO * vec3(1.0, 0.52, 0.20) * pow(s, 7.0) * 0.26 * (1.0 - uHdrMix * 0.75);
         c += AIR_HALO * vec3(1.0, 0.72, 0.36) * pow(s, 60.0) * 0.26;
         c += AIR_HALO * vec3(1.0, 0.86, 0.60) * pow(s, 500.0) * 0.28;
         c = mix(c, vec3(1.0, 1.0, 0.94) * (1.0 - AIR_SKY.y * smoothstep(0.35, 0.75, noise(d.xy * 48.0))), smoothstep(0.9987, 0.9990, s) * AIR_SKY.x);
@@ -173,6 +207,32 @@ export function makeSky(time: { value: number }): THREE.Mesh {
   m.frustumCulled = false;
   m.renderOrder = -10;
   return m;
+}
+
+/** 환경맵을 굽는 하늘: HDRI의 빛을 프리셋의 빛깔로 물들이고, 아래쪽은 땅에서 튀어 오르는 빛으로 채운다 */
+export function makeLightDome(): { mesh: THREE.Mesh; set(tint: readonly number[], warmth: number, ground: number): void } {
+  const uniforms = { uAir: AIR, uHdr: HDR_MAP, uHdrMix: HDR_MIX, uTint: { value: new THREE.Vector4() }, uGround: { value: new THREE.Color() } };
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms,
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: /* glsl */ `
+      ${HAZE_GLSL}${HDR_GLSL}
+      varying vec3 vDir; uniform vec4 uTint; uniform vec3 uGround;
+      void main() {
+        vec3 d = normalize(vDir);
+        vec3 c = hdrSky(d);
+        c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uTint.w) * uTint.rgb;
+        gl_FragColor = vec4(mix(c * uGround * 0.6, c, smoothstep(-0.12, 0.04, d.y)), 1.0);
+      }`,
+  }));
+  mesh.frustumCulled = false;
+  return {
+    mesh,
+    set(tint, warmth, ground) {
+      uniforms.uTint.value.set(tint[0]!, tint[1]!, tint[2]!, warmth);
+      uniforms.uGround.value.setHex(ground);
+    },
+  };
 }
 
 /** 태양 주변 광휘: 건물 윤곽 위로도 번지는 큰 빌보드 */

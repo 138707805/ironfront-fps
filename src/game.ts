@@ -22,6 +22,8 @@ import { gapTo } from './core/covers';
 import { readFitting, type Attachment, type Fittable } from './core/attachments';
 import { DRONE_FULL } from './core/drone';
 import { ENVIRONMENTS, readEnv, type Environment, type EnvId } from './core/environment';
+import { gradingState, LOOKS } from './core/grading';
+import { HDRI, iblOf } from './core/hdri';
 import { ARC_TIME, bearing, closeShake, HEAVY_DAMAGE, Hitstop, streakLabel, winLabel } from './core/feedback';
 import type { Nav } from './core/nav';
 import { raySoldier } from './core/hit';
@@ -39,6 +41,7 @@ import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import { Hud } from './ui/hud';
 import { Panels } from './ui/panels';
 import { StoryUi } from './ui/story';
+import { Beach } from './beach';
 import { LastLight } from './campaign12';
 import { isSky, STAGES10 } from './core/campaign10';
 import { buildBunker } from './core/cqb';
@@ -46,7 +49,8 @@ import { buildCrossroads, type ArmorZone } from './core/antitank';
 import { STAGES12 } from './core/campaign12';
 import { Tide } from './multiview';
 import { installFog, makeSky, SUN } from './view/atmosphere';
-import { LOOKS, Post } from './view/post';
+import { HdriSky } from './view/hdri';
+import { Post } from './view/post';
 import { Fx } from './view/fx';
 import { SmokeView } from './view/smoke';
 import { cloudDensity, cloudRadius, SMOKE } from './core/smoke';
@@ -141,6 +145,7 @@ export class Game {
   progress: Progress = readProgress(load(KEY.campaign));
   readonly campaign: CampaignUi;
   readonly tide: Tide;
+  private readonly beach = new Beach(this);
   readonly six: LastLight;
   private readonly relays = new JammerView();
   talk = new Dialogue();
@@ -161,7 +166,7 @@ export class Game {
   private burst = 0;
   private boardT = 0;
   private briefing = new Briefing();
-  private radio = new Radio();
+  radio = new Radio();
   record = new BattleRecord();
   private report: Report | null = null;
   /** 브리핑이 끝나면 되돌아갈 타이틀 배경 전투 */
@@ -196,9 +201,11 @@ export class Game {
   /** 그림자 패스까지 포함한 프레임의 렌더 통계 */
   private stats = { drawCalls: 0, triangles: 0 };
   private readonly post: Post;
-  /** 총에 비치는 하늘. 프리셋이 바뀔 때만 다시 굽는다. */
+  /** 총과 전장에 비치는 하늘. 프리셋이 바뀔 때만 다시 굽는다. */
   private readonly pmrem: THREE.PMREMGenerator;
   private readonly skyOnly = new THREE.Scene();
+  private readonly hdri: HdriSky;
+  private baked: THREE.WebGLRenderTarget | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     installFog();
@@ -215,6 +222,7 @@ export class Game {
 
     this.post = new Post(!this.mobile);
     this.pmrem = new THREE.PMREMGenerator(r);
+    this.hdri = new HdriSky(this.pmrem, () => this.light());
     this.sim = this.demo();
     this.nades = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), new THREE.MeshLambertMaterial(), 16);
     this.nades.setColorAt(0, tint.setHex(0x55703a));
@@ -298,7 +306,7 @@ export class Game {
     return this.phase === 'playing' && !this.landing.active && !this.manned && this.sim.player.alive;
   }
   /** 함포·대공포·전차·터렛·조종석에 앉아 보병 전장이 멈춰 있다 */
-  private get manned(): boolean {
+  get manned(): boolean {
     return this.tide.manned || this.six.manned;
   }
   /** 시점이 바뀌는 컷신 */
@@ -522,12 +530,21 @@ export class Game {
   }
   private light(): void {
     const e = this.env;
-    this.world.setEnvironment(e);
-    this.vm.setEnvironment(e);
+    const { world, vm } = this;
+    const lit = this.hdri.source === 'hdri';
+    const ibl = iblOf(e);
+    world.setEnvironment(e, lit ? ibl.ambient : 1);
+    vm.setEnvironment(e);
     this.renderer.toneMappingExposure = e.exposure;
     this.post.setLook(LOOKS[e.id]);
-    this.vm.scene.environment?.dispose();
-    this.vm.scene.environment = this.pmrem.fromScene(this.skyOnly).texture;
+    const old = this.baked;
+    this.baked = this.hdri.bake(e) ?? this.pmrem.fromScene(this.skyOnly);
+    old?.dispose();
+    vm.scene.environment = this.baked.texture;
+    // 절차적 하늘은 화면 기준 값이라 총에만 약하게 비춘다. 전장은 HDRI가 있을 때만 환경맵을 받는다.
+    vm.scene.environmentIntensity = lit ? ibl.power : 0.45;
+    world.scene.environment = lit ? this.baked.texture : null;
+    world.scene.environmentIntensity = ibl.power;
   }
 
   setPhase(p: Phase): void {
@@ -568,6 +585,7 @@ export class Game {
     this.debriefing = false;
     this.campaign.reset();
     this.landing.reset();
+    this.beach.close();
     this.hud.reset();
     this.trauma = this.punch = this.recover = this.roll = this.tilt = 0;
     this.aim = null;
@@ -671,6 +689,7 @@ export class Game {
     // 연출 동안에는 건너뛰기 단추를 누를 수 있게 커서를 풀어 둔다
     this.input.unlock();
     this.landing.start();
+    this.beach.open();
     this.poseSquad();
   }
   private poseSquad(): void {
@@ -702,6 +721,7 @@ export class Game {
   }
   skipLanding(): boolean {
     if (this.phase !== 'playing' || !this.landing.skip()) return false;
+    this.beach.wave?.skip();
     this.poseSquad();
     this.beginAssault();
     return true;
@@ -724,6 +744,7 @@ export class Game {
     this.six.leave();
     this.tide.leave();
     this.landing.reset();
+    this.beach.close();
     // 캠페인이 바꿔 둔 맵과 하늘을 고른 대로 되돌린다
     this.forced = null;
     this.use(this.free);
@@ -836,9 +857,11 @@ export class Game {
           this.radio.hear(e, sim);
         }
         this.onEvent(e);
+        this.beach.hear(e);
       }
       sim.events.length = 0;
     }
+    if (dt) this.beach.step(dt);
     if (dt && !landing.active && this.phase === 'playing') this.transmit();
     if (landing.active) this.landingCamera();
     else if (six.seat) six.seat.camera(dt, six.cut ? six.flow.elapsed : null);
@@ -864,14 +887,15 @@ export class Game {
       focus.set(lx, 0, lz);
     }
     this.world.update(dt, sim, this.camera, focus, h);
-    this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away);
+    this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away, this.beach.wave, this.beach.holdout?.active ? this.beach.holdout.posts : undefined);
     if (dt) this.stepShore(dt);
     if (dt) this.ambient(dt);
     this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
     this.fx.update(dt, this.camera, h);
     // 함포와 대공포에 앉은 동안에는 멈춰 선 보병들을 그리지 않는다
     this.troops.group.visible = this.tactics.mesh.visible = !manned;
-    this.troops.update(sim, dt, this.camera);
+    const show = six.airdrop.on ? six.airdrop : this.beach;
+    this.troops.update(sim, dt, this.camera, show.cast, show.clock);
     this.tactics.update(sim);
     this.relays.update(sim.jammers);
     // 연막탄은 수류탄과 한 묶음으로 그리고 색만 다르다. 바닥에 닿은 통에서는 가스가 새기 시작한다.
@@ -965,7 +989,8 @@ export class Game {
     const sway = this.still.matches ? 0 : Math.sin(this.landing.elapsed * 2.1) * 0.06;
     this.camera.position.set(x, y + sway, z);
     this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(lx, ly, lz);
+    const look = this.beach.glance({ x: lx, y: ly, z: lz });
+    this.camera.lookAt(look.x, look.y, look.z);
     this.setFov(lerp(62, BASE_FOV, smooth(3, 5, this.landing.elapsed)));
   }
 
@@ -1381,7 +1406,7 @@ export class Game {
   }
 
   /** 빗나간 기관총탄: 물에서는 물방울, 모래에서는 모래가 튄다 */
-  private splat({ x, y, z }: Vec3): void {
+  splat({ x, y, z }: Vec3): void {
     const water = x < SHORE;
     const rnd = (a: number): number => (Math.random() * 2 - 1) * a;
     for (let i = 0; i < 6; i++) {
@@ -1478,7 +1503,11 @@ export class Game {
     return {
       phase: this.phase,
       mode: this.mode,
-      landing: this.landing.state(),
+      landing: { ...this.landing.state(), ...this.beach.state() },
+      // campaign12 아래의 것과 같다. 하늘 막의 상태를 바로 읽는 검증 도구를 위한 지름길이다.
+      airdrop: this.six.airdrop.state(),
+      bomber: this.six.bomber.state(),
+      drop: this.six.drop.state(),
       frontline: sim.front && {
         stage: sim.front.stage, name: STAGES[sim.front.stage - 1]!.label, stages: sim.front.stages(),
         allySpawn: { x: sim.bases.ally.x, z: sim.bases.ally.z }, enemySpawn: { x: sim.bases.enemy.x, z: sim.bases.enemy.z },
@@ -1514,6 +1543,8 @@ export class Game {
         hitstopMs: this.hitstop.since < 1000 ? this.hitstop.last : 0, hitstopLeft: this.hitstop.left,
         shake: this.trauma, recoil: ((this.recover + this.punch) * 180) / Math.PI,
       },
+      visual: this.visualState(),
+      hudStress: this.hud.stressed,
       environment: { preset: this.envId, rain: this.env.rain, fog: this.env.fog, sky: this.env.label },
       scoreboard: { open: this.panels.scoring, ...makeScoreboard(sim, this.record) },
       aimAssist: { enabled: this.assistOn, targetAngle: this.aim ? this.aim.angle : null },
@@ -1544,6 +1575,14 @@ export class Game {
       campaign10: this.six.state10(),
       campaign12: this.six.state(),
       assault: { time: sim.time, surging: sim.surging, sheltered: sim.sheltered, garrison: bots.filter((s) => s.garrison && s.alive).length, pinnedAgo: sim.time - sim.pinnedAt < 99 ? sim.time - sim.pinnedAt : null },
+    };
+  }
+  private visualState() {
+    const { status, source } = this.hdri;
+    return {
+      hdri: { loaded: status === 'ready', using: source === 'hdri', source },
+      ibl: !!this.world.scene.environment, toneMapping: 'ACESFilmic' as const,
+      grading: gradingState(LOOKS[this.env.id], this.post.enabled),
     };
   }
   /** 연막: 구름 목록과, 가장 가까운 적의 눈에 비친 플레이어의 시야·명중 배율 */
@@ -1724,6 +1763,27 @@ export class Game {
       if (!Object.hasOwn(ENVIRONMENTS, preset)) return false;
       this.setEnvironment(preset);
       return true;
+    },
+    /** 배너·전선·수류탄 경고·킬피드·엄폐 게이지를 한꺼번에 띄워 겹침을 본다. 비우면 뒤집는다. 켜져 있는지 돌려준다. */
+    hudStress: (on = !this.hud.stressed): boolean => {
+      if (this.phase === 'playing' || !on) this.hud.setStress(on, this.sim);
+      return this.hud.stressed;
+    },
+    /** HDRI 하늘과 환경광을 켜고 끈다. 바뀐 뒤 HDRI를 쓰고 있는지 돌려준다(읽지 못했으면 켜도 false). */
+    setHDRI: (on: boolean): boolean => {
+      const using = this.hdri.set(on);
+      this.light();
+      return using;
+    },
+    /** 컬러 그레이딩을 켜고 끈다. 끄면 후처리 없이 원색 그대로 나온다. */
+    setGrading: (on: boolean): boolean => (this.post.enabled = on),
+    /** 지금 하늘·환경광·노출·톤매핑 값 */
+    visual: () => {
+      const { scene } = this.world;
+      return {
+        ...this.visualState(), url: HDRI.url, status: this.hdri.status, preset: this.env.id, sky: this.env.label,
+        exposure: this.renderer.toneMappingExposure, acesFilmic: this.renderer.toneMapping === THREE.ACESFilmicToneMapping, iblIntensity: scene.environment ? scene.environmentIntensity : 0,
+      };
     },
     /** yaw(라디안, 0 = 북쪽 -z)를 주면 시선도 함께 돌린다 */
     teleport: (x: number, y: number, z: number, yaw?: number): boolean => {
@@ -1914,6 +1974,10 @@ export class Game {
     /** 내려오는 적 n명을 바로 착지시킨다 */
     airdropLand: (n?: number): number => this.six.airdrop.land(n),
     airdropDamageLine: (n: number): boolean => this.six.airdrop.damage(n),
+    /** 아군 대공포가 적 수송기 n대를 떨어뜨린다. 하늘이 비었으면 한 편대를 불러온다. */
+    airdropAADown: (n?: number): number => this.six.airdrop.aaDown(n),
+    /** 아군 대공포를 계속 쏘게(true) 하거나 멈춘다(false). null이면 다시 스스로 정한다. */
+    airdropAAFire: (on?: boolean | null): boolean => this.six.airdrop.aaFire(on),
     completeAirdrop: (): boolean => this.six.airdrop.complete(),
     /** 제6막. 터렛을 그 각(라디안)으로 바로 돌린다. 비우면 가까운 적기의 예측 조준점이다. */
     bomberAim: (yaw?: number, pitch?: number): boolean => this.six.bomber.aim(yaw, pitch),
@@ -1921,10 +1985,14 @@ export class Game {
     /** 과열 정도를 0..100으로 정한다. 비우면 바로 과열이다. */
     bomberHeat: (n?: number): boolean => this.six.bomber.heat(n),
     bomberKill: (n?: number): number => this.six.bomber.kill(n),
+    /** 다음 동료 폭격기를 지금 맞힌다. 맞은 동료의 차례를 돌려준다. */
+    bomberWingmanHit: (): number | null => this.six.bomber.wingmanHit(),
     bomberDamageFormation: (n: number): boolean => this.six.bomber.damage(n),
     completeBomber: (): boolean => this.six.bomber.complete(),
     /** 제7막. 초록 불을 기다리지 않고 문에서 뛴다. */
     dropJump: (): boolean => this.six.drop.jump(),
+    /** 다른 수송기 n대를 지금 맞힌다. 맞힌 수를 돌려준다. */
+    dropPlaneHit: (n?: number): number => this.six.drop.planeHit(n),
     /** 조종 줄을 당긴다. 월드 축이고 -1..1이다(x 동쪽, z 남쪽이 +). 0, 0이면 놓는다. */
     dropSteer: (x: number, z: number): boolean => this.six.drop.steer(x, z),
     dropLand: (): boolean => this.six.drop.land(),

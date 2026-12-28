@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { BOMBER, MATES, type Bomber } from '../../core/bomber';
+import type { Losses } from '../../core/losses';
 import { damp, lerp, wrapAngle, type Vec3 } from '../../core/math';
 import { GeoBuilder } from '../build';
-import { Discs, Fleet, Shots } from '../planes';
+import { Discs, Fleet, marksOf, Shots, type Pose } from '../planes';
 import { Clouds, CloudSea } from '../sky';
 
 const RAIDERS = 9;
@@ -62,6 +63,7 @@ export class BomberView {
   readonly group = new THREE.Group();
   private readonly discs = new Discs(4 * (MATES.length + 1) + RAIDERS);
   private readonly bombers = new Fleet('bomber', MATES.length + 1, this.discs);
+  private readonly marks = marksOf(this.bombers);
   private readonly raiders = new Fleet('raider', RAIDERS, this.discs);
   private readonly shots = new Shots(90, 15);
   private readonly sea: CloudSea;
@@ -84,7 +86,7 @@ export class BomberView {
     this.turret.rotation.order = 'YXZ';
     this.bombs.frustumCulled = false;
     this.bombs.visible = false;
-    this.group.add(this.sea.mesh, this.clouds.mesh, this.bombers.mesh, this.raiders.mesh, this.discs.mesh, this.shots.mesh, this.turret, this.bombs);
+    this.group.add(this.sea.mesh, this.clouds.mesh, this.bombers.mesh, this.marks, this.raiders.mesh, this.discs.mesh, this.shots.mesh, this.turret, this.bombs);
   }
 
   point(p: Vec3): THREE.Vector3 {
@@ -101,7 +103,18 @@ export class BomberView {
     this.fallT = 0;
   }
 
-  update(b: Bomber, dt: number, time: number, alt: number): void {
+  /** 동료 폭격기가 지금 떠 있는 자리와 자세. 맞은 기체는 줄에서 벗어나 떨어진다. */
+  mate(i: number, b: Bomber, losses: Losses, time: number): Pose {
+    const p = MATES[i]!;
+    const t = losses.tumble(i);
+    // 편대는 줄에 매단 듯 조금씩 오르내린다. 많이 깎이면 뒤처진 기체가 기운다.
+    const hurt = i === 2 ? 1 - Math.min(1, b.formation / 60) : 0;
+    return {
+      x: p.x + Math.sin(time * 0.31 + i * 2) * 0.8 + (t?.x ?? 0), y: p.y + Math.sin(time * 0.43 + i * 1.7) * 0.9 - hurt * 2 + (t?.y ?? 0), z: p.z + Math.sin(time * 0.23 + i) * 1.2 + (t?.z ?? 0),
+      yaw: Math.sin(time * 0.2 + i) * 0.012, pitch: t?.pitch ?? 0, bank: Math.sin(time * 0.37 + i * 2.2) * 0.025 + hurt * 0.12 + (t?.bank ?? 0),
+    };
+  }
+  update(b: Bomber, dt: number, time: number, alt: number, losses: Losses): void {
     this.group.position.y = alt;
     // 새 판이면 떨어지던 폭탄을 걷는다
     if (!b.bombed) this.fallT = -1;
@@ -116,12 +129,13 @@ export class BomberView {
     this.discs.begin();
     this.bombers.begin();
     this.bombers.put({ x: 0, y: 0, z: 0, yaw: 0 }, time * 23);
-    MATES.forEach((p, i) => {
-      // 편대는 줄에 매단 듯 조금씩 오르내린다. 많이 깎이면 뒤처진 기체가 기운다.
-      const hurt = i === 2 ? 1 - Math.min(1, b.formation / 60) : 0;
-      this.bombers.put({ x: p.x + Math.sin(time * 0.31 + i * 2) * 0.8, y: p.y + Math.sin(time * 0.43 + i * 1.7) * 0.9 - hurt * 2, z: p.z + Math.sin(time * 0.23 + i) * 1.2, yaw: Math.sin(time * 0.2 + i) * 0.012, bank: Math.sin(time * 0.37 + i * 2.2) * 0.025 + hurt * 0.12 }, time * 23 + i);
+    MATES.forEach((_, i) => {
+      const t = losses.tumble(i);
+      // 번호가 자리마다 정해져 있어, 터진 기체도 차례는 지키고 크기만 없앤다
+      this.bombers.put(this.mate(i, b, losses, time), t?.stage === 'gone' ? null : (time * 23 + i) * (t ? 0.35 : 1), t?.stage === 'gone' ? 1e-4 : 1);
     });
     this.bombers.end();
+    this.marks.count = this.bombers.mesh.count;
     this.raiders.begin();
     for (const p of b.raiders) {
       if (p.state === 'gone') continue;
@@ -137,16 +151,16 @@ export class BomberView {
     this.discs.end();
     this.shots.update(b.rounds, BOMBER.eye);
 
-    if (this.fallT >= 0) this.rain(dt);
+    if (this.fallT >= 0) this.rain(dt, losses);
     this.bombs.visible = this.fallT >= 0;
   }
-  private rain(dt: number): void {
+  private rain(dt: number, losses: Losses): void {
     this.fallT += dt;
     if (this.fallT > 8) this.fallT = -1;
     [{ x: 0, y: 0, z: 0 }, ...MATES].forEach((p, i) => {
       for (let k = 0; k < BOMBS; k++) {
         const t = Math.max(0, this.fallT - k * 0.22 - i * 0.12);
-        const s = t ? 1 : 0.0001;
+        const s = t && !(i && losses.hit(i - 1)) ? 1 : 0.0001;
         this.m.makeRotationX(-Math.min(1.35, t * 0.5)).scale(new THREE.Vector3(s, s, s)).setPosition(p.x + (k % 2 ? 0.5 : -0.5), p.y - 1.4 - 4.9 * t * t, p.z + t * t * 1.4);
         this.bombs.setMatrixAt(i * BOMBS + k, this.m);
       }

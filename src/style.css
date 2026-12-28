@@ -1076,7 +1076,11 @@ body:not(.touch) .js-assist {
 #nadewarn {
   display: none;
   color: #ffd23c;
+  transform: translate(var(--nx, 0), var(--ny, 0));
   will-change: transform;
+}
+#nadewarn em {
+  display: none;
 }
 #nadewarn.show {
   display: block;
@@ -6222,5 +6226,505 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 @media (max-width: 760px) and (min-height: 700px) {
   body:is([data-sky="cqb"], [data-sky="antitank"]):not(:has(#streak.show)) #banner {
     top: calc(50% + 34px);
+  }
+}
+
+/* ---------- v0.10.1: 눕힌 휴대폰의 전투 화면 ----------
+   세로 360px에 들어가야 한다. 위에서부터 상단 바(8~44) · 전선(48~68) · 점령(71~88) · 배너(91~113) · 조준 고리(116~),
+   왼쪽은 미니맵 · 엄폐 · 스틱 · 체력, 오른쪽은 단추 줄 · 경고 · 사격 단추 · 탄약 차례다. */
+@media (max-height: 480px) {
+  .touch .top {
+    top: calc(8px + var(--st));
+    gap: 10px;
+    width: auto;
+  }
+  .touch .tickets {
+    flex: none;
+    gap: 8px;
+  }
+  .touch .tickets b {
+    font-size: 22px;
+  }
+  .touch .tickets .bar {
+    flex: none;
+    width: 44px;
+    height: 9px;
+  }
+  .touch .points {
+    gap: 6px;
+  }
+  .touch .point {
+    width: 36px;
+    height: 36px;
+  }
+  .touch .point b {
+    font-size: 17px;
+  }
+  .touch .sys {
+    top: calc(6px + var(--st));
+    right: calc(10px + var(--sr));
+    gap: 6px;
+  }
+  .touch .sys .icon-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .touch #minimap {
+    top: calc(8px + var(--st));
+    left: calc(10px + var(--sl));
+  }
+  /* 미니맵 바로 아래, 스틱 위 */
+  .touch #cover {
+    top: calc(118px + var(--st));
+    left: calc(10px + var(--sl));
+    width: 104px;
+    padding: 2px 8px 5px;
+  }
+  .touch #stick {
+    bottom: calc(60px + var(--sb));
+  }
+  .touch :is(#frontline, #objectives) {
+    top: calc(48px + var(--st));
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    max-width: 284px;
+    padding: 1px 7px;
+  }
+  .touch #frontline[hidden],
+  .touch.campaign #frontline,
+  .touch:not(.campaign) #objectives {
+    display: none;
+  }
+  .touch :is(#frontline, #objectives) p {
+    overflow: hidden;
+    font-size: 11.5px;
+    line-height: 18px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .touch :is(#frontline, #objectives) ol {
+    display: flex;
+    flex: none;
+    gap: 3px;
+    margin: 0;
+  }
+  .touch :is(#frontline, #objectives) li {
+    min-width: 18px;
+    padding-inline: 4px;
+    gap: 3px;
+    line-height: 16px;
+  }
+  .touch :is(#frontline, #objectives) :is(b, small) {
+    font-size: 11px;
+  }
+  /* 지금 싸우는 단계만 글자로 적는다. 나머지는 채운 막대와 밝기로 읽힌다. */
+  .touch #frontline li:is([data-status="locked"], [data-status="captured"]) small,
+  .touch #objectives li[data-status="locked"] small {
+    display: none;
+  }
+  .touch #capture,
+  .touch:is([data-mode="landing"], .campaign) #capture {
+    top: calc(71px + var(--st));
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+    gap: 1px;
+    width: 190px;
+    font-size: 11.5px;
+    line-height: 13px;
+  }
+  .touch #capture .bar {
+    height: 4px;
+  }
+  .touch #banner {
+    max-width: 290px;
+    padding: 1px 24px;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  /* :has(#hud)는 늘 참이다. 수류탄·연속 처치가 배너를 밀어내던 옛 규칙보다 앞서려고 붙였다. */
+  body.touch:is(:not([data-view]), [data-view="assault"], [data-view="aa-prompt"]):has(#hud) #banner {
+    top: calc(91px + var(--st));
+  }
+  .touch:is([data-view="bomber"], [data-view="dogfight"]) #banner {
+    top: auto;
+    bottom: calc(61px + var(--sb));
+  }
+  /* 송신·탑승 단추가 배너 자리를 쓰는 동안에는 조준 고리 아래로 내린다 */
+  body.touch:has(#uplink-btn:not([hidden]), #uplink:not([hidden]), #aa-mount:not([hidden])) #banner {
+    top: calc(50% + 66px);
+  }
+  .touch :is(#uplink-btn, #uplink, #aa-mount) {
+    top: calc(71px + var(--st));
+    width: 220px;
+    min-height: 44px;
+    padding-block: 3px 6px;
+  }
+  .touch #uplink {
+    min-height: 0;
+  }
+  .touch .marker b {
+    width: 21px;
+    height: 21px;
+    margin-bottom: 4px;
+  }
+  .touch .marker b span {
+    font-size: 12px;
+  }
+  .touch .marker small {
+    font-size: 11px;
+    line-height: 12px;
+  }
+  .touch #hitdir {
+    --d: 148px;
+  }
+  .touch #score {
+    top: calc(50% + 68px);
+  }
+  .touch #score p {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .touch #score p:nth-child(n + 2) {
+    display: none;
+  }
+  .touch #conceal {
+    top: calc(50% + 40px);
+    font-size: 13px;
+  }
+  /* 미니맵 오른쪽, 상단 바와 전선 표시의 왼쪽 */
+  .touch #killfeed,
+  .touch:is([data-mode="landing"], .campaign) #killfeed {
+    top: calc(52px + var(--st));
+    left: calc(122px + var(--sl));
+    right: auto;
+    gap: 3px;
+    justify-items: start;
+    max-width: calc(50vw - 270px - var(--sl));
+    font-size: 11.5px;
+  }
+  /* 임무 제목이 넓은 막에서는 이름과 총만 남긴다 */
+  .touch[data-sky] #killfeed {
+    max-width: 106px;
+  }
+  .touch[data-sky] #killfeed :is(.hs, .x) {
+    display: none;
+  }
+  .touch .sky-hud .aim {
+    width: min(380px, calc(100vw - 464px - var(--sl) - var(--sr)));
+  }
+  .touch #airdrop-hud .aim p {
+    font-size: 13px;
+    line-height: 16px;
+  }
+  .touch #airdrop-hud dt {
+    font-size: 10.5px;
+    line-height: 12px;
+  }
+  .touch #airdrop-hud dd {
+    font-size: 14px;
+    line-height: 16px;
+  }
+  .touch #airdrop-hud .meter {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .touch #airdrop-hud .warn {
+    top: calc(117px + var(--st));
+    left: 50%;
+    translate: -50% 0;
+  }
+  .touch #airdrop-hud .msg {
+    top: calc(147px + var(--st));
+  }
+  .touch #killfeed li {
+    overflow: hidden;
+    max-width: 100%;
+    gap: 5px;
+    padding: 1px 7px;
+    line-height: 17px;
+    white-space: nowrap;
+  }
+  .touch #killfeed li:nth-child(n + 4),
+  .touch #killfeed .gun {
+    display: none;
+  }
+  .touch #killfeed em {
+    gap: 4px;
+    font-size: 10.5px;
+  }
+  .touch #killfeed svg {
+    display: block;
+    width: 24px;
+    height: 10px;
+  }
+  .touch #drone-hud,
+  .touch:is([data-mode="landing"], .campaign) #drone-hud {
+    top: calc(118px + var(--st));
+    left: calc(122px + var(--sl));
+    width: 104px;
+  }
+  body.touch:has(#jam:not([hidden])) #drone-hud {
+    top: calc(142px + var(--st));
+  }
+  .touch #winstreak {
+    top: calc(146px + var(--st));
+    left: calc(232px + var(--sl));
+  }
+  .touch:is([data-view="assault"], [data-view="aa-prompt"]) #mv-hud {
+    top: calc(151px + var(--st));
+    left: calc(122px + var(--sl));
+  }
+  .touch:is([data-view="assault"], [data-view="aa-prompt"]) #winstreak {
+    top: calc(118px + var(--st));
+  }
+  /* 자막이 길면 두 줄로 접어 탄약 패널 앞에서 끝난다 */
+  body.touch:not(.dead) #dialogue {
+    max-width: calc(100vw - 470px - var(--sl) - var(--sr));
+    padding: 3px 12px 8px 6px;
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
+  .touch .ammo {
+    gap: 9px;
+    padding-inline: 10px;
+  }
+  .touch .count {
+    gap: 6px;
+  }
+  .touch .count span {
+    font-size: 12px;
+  }
+  .touch .throws {
+    gap: 8px;
+  }
+  .touch #smokes {
+    font-size: 13px;
+  }
+  .touch #aa-hud .msg {
+    top: calc(50% + 106px);
+    padding-block: 0;
+    font-size: 14px;
+    line-height: 22px;
+  }
+  .touch #streak {
+    left: calc(50% + 84px);
+    top: calc(50% - 60px);
+    translate: none;
+    justify-items: start;
+    gap: 1px;
+  }
+  .touch #streak b {
+    font-size: 17px;
+    -webkit-text-stroke-width: 4px;
+  }
+  .touch #streak .combo {
+    display: flex;
+  }
+  .touch #streak .combo svg {
+    width: 14px;
+    height: 17px;
+  }
+  .touch #streak .bar {
+    width: 92px;
+  }
+  /* 두 경고는 단추 줄 아래 한 띠에 모은다. 방향은 화살표가, 남은 시간과 거리는 글자가 알려 준다. */
+  .touch #nadewarn {
+    top: calc(52px + var(--st));
+    left: auto;
+    right: calc(10px + var(--sr));
+    width: auto;
+    height: 34px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 10px 0 6px;
+    white-space: nowrap;
+    text-shadow: none;
+    color: #1b1206;
+    background: #ffd23c;
+    clip-path: var(--cut);
+    transform: none;
+  }
+  .touch #nadewarn.show {
+    display: flex;
+  }
+  .touch #nadewarn.hot {
+    color: #fff;
+    background: #d8341f;
+  }
+  .touch #nadewarn :is(svg, i, b, small) {
+    position: static;
+    translate: none;
+  }
+  .touch #nadewarn svg,
+  .touch #nadewarn.hot svg {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    color: inherit;
+    background: none;
+    box-shadow: none;
+  }
+  .touch #nadewarn i {
+    order: 3;
+    width: 16px;
+    height: 16px;
+    background: currentColor;
+    clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%);
+  }
+  .touch #nadewarn i::before {
+    display: none;
+  }
+  .touch #nadewarn :is(em, b) {
+    display: block;
+    font-size: 16px;
+    font-style: normal;
+    font-weight: 800;
+  }
+  .touch #nadewarn small {
+    order: 4;
+    font-size: 13px;
+    color: inherit;
+  }
+  .touch #pillwarn {
+    top: calc(92px + var(--st));
+    left: auto;
+    right: calc(10px + var(--sr));
+    padding-block: 2px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .touch #lamp {
+    top: calc(8px + var(--st));
+    left: calc(122px + var(--sl));
+  }
+  .touch #jam {
+    top: calc(117px + var(--st));
+    left: calc(122px + var(--sl));
+    width: 172px;
+    padding: 0 6px;
+    font-size: 11.5px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+  .touch.ordering #squad-panel,
+  .touch #squad-panel {
+    top: calc(72px + var(--st));
+    left: 50%;
+    width: 286px;
+    gap: 6px;
+  }
+  /* 사격 단추를 둘러싼 두 겹: 안쪽은 조준·재장전·점프, 바깥은 슬라이딩·교체·연막·수류탄 */
+  .touch #touch > button {
+    width: 48px;
+    height: 48px;
+  }
+  .touch #touch :is(#t-fire, .big) {
+    --x: 12px;
+    --y: 62px;
+    width: 84px;
+    height: 84px;
+  }
+  .touch #touch #t-ads {
+    --x: 104px;
+    --y: 62px;
+    width: 56px;
+    height: 56px;
+  }
+  .touch #touch #t-jump {
+    --x: 22px;
+    --y: 154px;
+    width: 56px;
+    height: 56px;
+  }
+  .touch #touch #t-reload {
+    --x: 102px;
+    --y: 126px;
+  }
+  .touch #touch #t-slide {
+    --x: 168px;
+    --y: 62px;
+  }
+  .touch #touch #t-swap {
+    --x: 158px;
+    --y: 118px;
+  }
+  .touch #touch #t-grenade {
+    --x: 86px;
+    --y: 182px;
+  }
+  .touch #touch #t-smoke {
+    --x: 142px;
+    --y: 178px;
+  }
+  .touch #touch #t-squad {
+    --x: 146px;
+    --y: 62px;
+  }
+  .touch #touch :is(#t-drone, #t-use) {
+    --x: 146px;
+    --y: 118px;
+  }
+  .touch #touch #t-atk-zoom {
+    --x: 104px;
+    --y: 62px;
+  }
+  .touch #touch #t-atk-reload {
+    --x: 102px;
+    --y: 118px;
+  }
+  /* 벙커와 대전차: 임무 줄 아래로 경고, 배너, 조준선, 알림 차례 */
+  .touch:is([data-sky="cqb"], [data-sky="antitank"]) .sky-hud .warn {
+    top: calc(72px + var(--st));
+    padding-block: 0;
+    font-size: 14px;
+    line-height: 24px;
+  }
+  body.touch:is([data-sky="cqb"], [data-sky="antitank"]):not([data-view]):has(#hud) #banner {
+    top: calc(99px + var(--st));
+  }
+  .touch:is([data-sky="cqb"], [data-sky="antitank"]) .sky-hud .msg {
+    top: calc(50% + 90px);
+    padding-block: 1px;
+    font-size: 14px;
+  }
+}
+/* 폭이 더 좁은 휴대폰(667px 급): 상단 바를 단추 줄의 왼쪽 빈자리 가운데로 옮긴다 */
+@media (max-width: 760px) and (max-height: 480px) {
+  .touch .top {
+    left: calc(50% - 33px);
+  }
+  .touch .tickets .bar {
+    width: 28px;
+  }
+  .touch :is(#frontline, #objectives) {
+    max-width: 248px;
+  }
+  .touch #killfeed,
+  .touch:is([data-mode="landing"], .campaign) #killfeed {
+    max-width: 78px;
+  }
+  .touch #killfeed :is(em, .x) {
+    display: none;
+  }
+  body.touch:has(#hud) #streak {
+    top: calc(50% - 60px);
+    left: calc(50% + 60px);
+  }
+  .touch #streak b {
+    font-size: 14px;
+  }
+  .touch #streak .bar {
+    width: 76px;
+  }
+  body.touch:has(#dialogue.show) #score {
+    visibility: hidden;
   }
 }

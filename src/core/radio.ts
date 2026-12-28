@@ -42,6 +42,9 @@ export const RULES: Record<RadioKind, { level: 0 | 1 | 2 | 3; gap: number }> = {
   cliffOpen: { level: 3, gap: Infinity },
   pillboxDown: { level: 2, gap: 6 },
   pinned: { level: 3, gap: 8 },
+  boatDown: { level: 2, gap: Infinity },
+  manDown: { level: 1, gap: 8 },
+  holdout: { level: 2, gap: Infinity },
 };
 
 const ORDER_KIND = { follow: 'orderFollow', attack: 'orderAttack', defend: 'orderDefend' } as const;

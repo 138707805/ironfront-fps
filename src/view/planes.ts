@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32, noise2 } from '../core/math';
-import { GeoBuilder } from './build';
+import { GeoBuilder, NOISE_GLSL } from './build';
 import { canvasTexture } from './textures';
 
 /** 새 막들에 나오는 기체. 모두 가상의 저폴리 모양이고 기수가 -z다. */
@@ -61,6 +61,142 @@ function paint(g: THREE.BufferGeometry, base: number, dark: number, belly: numbe
   return g;
 }
 
+/** 큰 기체의 도장. 위장과 패널 이음매, 그을음은 셰이더가 그려 정점 수와 상관없이 또렷하다. */
+interface Livery {
+  base: number;
+  dark: number;
+  third: number;
+  belly: number;
+  glass: number;
+  metal: number;
+}
+const LIVERY: Partial<Record<Hull, Livery>> = {
+  bomber: { base: 0x59705c, dark: 0x3c4a35, third: 0x7a7a58, belly: 0x8f9ca0, glass: 0x5d8496, metal: 0x7d8480 },
+  transport: { base: 0x5d6a70, dark: 0x465358, third: 0x6f7462, belly: 0x8c979b, glass: 0x5d8496, metal: 0x7d8480 },
+};
+/** 항법등. 이 색의 면은 스스로 빛난다. */
+const [NAV_L, NAV_R, NAV_T] = [0xff2a1c, 0x22ff6a, 0xfff2d8];
+/** 면마다 x: 도장(1)인지, y: 매끈한 정도, z: 스스로 빛나는지 */
+function skin(g: THREE.BufferGeometry, l: Livery): THREE.BufferGeometry {
+  const c = g.getAttribute('color') as THREE.BufferAttribute;
+  const near = (i: number, hex: number): boolean => {
+    const q = new THREE.Color(hex);
+    return Math.abs(c.getX(i) - q.r) + Math.abs(c.getY(i) - q.g) + Math.abs(c.getZ(i) - q.b) < 0.02;
+  };
+  const a = new Float32Array(c.count * 3);
+  for (let i = 0; i < c.count; i++) a.set(near(i, l.base) ? [1, 0.3, 0] : near(i, l.glass) ? [0, 1, 0] : near(i, l.metal) ? [0, 0.62, 0] : [NAV_L, NAV_R, NAV_T].some((h) => near(i, h)) ? [0, 0, 1] : [0, 0.15, 0], i * 3);
+  g.setAttribute('aSkin', new THREE.BufferAttribute(a, 3));
+  return g;
+}
+function airframe(l: Livery): THREE.Material {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true });
+  const [uDark, uThird, uBelly] = [l.dark, l.third, l.belly].map((h) => ({ value: new THREE.Color(h) }));
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uDark, uThird, uBelly });
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aSkin; varying vec3 vSkin, vHull, vFace;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = aSkin; vHull = position; vFace = normal;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+        varying vec3 vSkin, vHull, vFace; uniform vec3 uDark, uThird, uBelly;
+        ${NOISE_GLSL}
+        // 간격 step마다 지나는 가는 줄. 멀어지면 번지지 않고 사라진다.
+        float seam(float v, float gap) {
+          float w = fwidth(v);
+          float d = abs(fract(v / gap + 0.5) - 0.5) * gap;
+          return (1.0 - smoothstep(0.009, 0.009 + w * 1.2, d)) * (1.0 - smoothstep(0.05, 0.22, w));
+        }`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        if (vSkin.x > 0.5) {
+          vec2 q = vHull.xz * 0.3 + vHull.y * 0.12;
+          float n = sNoise(q + 4.0) * 0.72 + sNoise(q * 3.1) * 0.28;
+          float e = fwidth(n) + 0.012;
+          vec3 c = mix(diffuseColor.rgb, uDark, smoothstep(0.53 - e, 0.53 + e, n));
+          c = mix(c, uThird, smoothstep(0.36 + e, 0.36 - e, n));
+          c = mix(c, uBelly, smoothstep(-0.2, -0.34, vFace.y + (sNoise(vHull.xz * 1.3) - 0.5) * 0.16));
+          // 긁히고 바랜 자국은 앞에서 뒤로 흐른다
+          c *= 0.9 + 0.2 * sNoise(vec2(vHull.x * 5.0 + vHull.y * 5.0, vHull.z * 0.8));
+          float wing = step(1.7, abs(vHull.x));
+          float line = max(seam(vHull.z, wing > 0.5 ? 1.15 : 1.9), wing * seam(vHull.x, 1.9));
+          diffuseColor.rgb = mix(c, c * 0.5, line * 0.7);
+        }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.86, 0.1, vSkin.y);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = smoothstep(0.4, 1.0, vSkin.y) * 0.72;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vSkin.z * 3.2;');
+  };
+  return m;
+}
+
+/** 폭격기의 가상 표식: 날개와 옆구리의 파란 마름모·쉐브론, 기체마다 다른 번호 */
+const NUMBERS = ['27', '14', '31', '46', '58'] as const;
+function markGeo(): THREE.BufferGeometry {
+  const p: number[] = [];
+  const uv: number[] = [];
+  // o: 가운데, r: 글자의 오른쪽, u: 글자의 위. num이면 번호, 아니면 문양.
+  const quad = (o: readonly number[], r: readonly number[], u: readonly number[], num: boolean): void => {
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]] as const) {
+      p.push(...[0, 1, 2].map((k) => o[k]! + r[k]! * a + u[k]! * b));
+      uv.push((num ? 0.75 : 0.25) + a * 0.245, 0.5 + b * 0.49);
+    }
+  };
+  for (const s of [-1, 1]) {
+    // 날개 윗면: 끝으로 갈수록 들린 만큼 함께 기운다
+    quad([s * 7.6, 0.475, -0.9], [1.25, s * 0.095, 0], [0, 0, -1.25], s > 0);
+    // 동체 옆: 꼬리로 갈수록 좁아지는 만큼 튼다. 왼쪽에서 보면 앞(-z)이 왼쪽이다.
+    quad([s * 1.045, 0.35, 7.9], [s * 0.075, 0, -s * 0.62], [0, 0.62, 0], false);
+    quad([s * 0.86, 0.42, 9.35], [s * 0.075, 0, -s * 0.62], [0, 0.56, 0], true);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  g.setAttribute('aRow', new THREE.InstancedBufferAttribute(new Float32Array(NUMBERS.map((_, i) => i)), 1));
+  return g;
+}
+const markMap = (): THREE.Texture => canvasTexture(256, 128 * NUMBERS.length, (c) => {
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.font = '900 92px "Arial Narrow", Arial, sans-serif';
+  NUMBERS.forEach((n, i) => {
+    const y = i * 128 + 64;
+    const kite = (r: number, fill: string): void => {
+      c.fillStyle = fill;
+      c.beginPath();
+      c.moveTo(64, y - r);
+      c.lineTo(64 + r, y);
+      c.lineTo(64, y + r);
+      c.lineTo(64 - r, y);
+      c.fill();
+    };
+    kite(60, '#e6e3d6');
+    kite(51, '#2f74b8');
+    // 낮게 벌어진 쉐브론 하나. 변과 나란하면 멀리서 글자로 읽힌다.
+    c.strokeStyle = '#e6e3d6';
+    c.lineWidth = 13;
+    c.beginPath();
+    c.moveTo(31, y + 11);
+    c.lineTo(64, y - 7);
+    c.lineTo(97, y + 11);
+    c.stroke();
+    c.fillStyle = '#e6e3d6';
+    c.fillText(n, 192, y + 4);
+  });
+});
+/** 폭격기 편대의 표식. 자리는 편대의 인스턴스 행렬을 그대로 나눠 쓴다. */
+export function marksOf(fleet: Fleet): THREE.InstancedMesh {
+  const mat = new THREE.MeshLambertMaterial({ map: markMap(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, opacity: 0.94 });
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aRow;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vec2(uv.x, 1.0 - (aRow + 1.0 - uv.y) / ${NUMBERS.length}.0);`);
+  };
+  const m = new THREE.InstancedMesh(markGeo(), mat, NUMBERS.length);
+  m.instanceMatrix = fleet.mesh.instanceMatrix;
+  m.frustumCulled = false;
+  m.renderOrder = 1;
+  return m;
+}
+
 /** 프로펠러 원반의 자리와 반지름 */
 export const PROPS: Record<Hull, readonly (readonly [x: number, y: number, z: number, r: number])[]> = {
   fighter: [[0, 0, -4.2, 1.75]],
@@ -104,7 +240,8 @@ function fighterGeo(foe: boolean): THREE.BufferGeometry {
 /** 네 발 폭격기. 등 위의 회전 터렛 자리는 비워 둔다. */
 function bomberGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder();
-  const [P, D, G, S, L] = [0x59705c, 0x2b3032, 0x9fc0cc, 0x7d8480, 0x3f79ad];
+  const { base: P, glass: G, metal: S } = LIVERY.bomber!;
+  const [D, L] = [0x2b3032, 0x3f79ad];
   const add = (axis: Axis, s: readonly Station[], c: number, seg = 14): void => void b.geo(loft(axis, s, seg), I, c, 1, true);
   add('z', [[-9.6, 1.1, 1.05, 0, -0.1], [-8, 1.36, 1.38, 0, 0], [-3, 1.46, 1.52], [3, 1.44, 1.5], [7, 1.05, 1.22, 0, 0.16], [11, 0.55, 0.72, 0, 0.42], [13.4, 0.42, 0.5, 0, 0.5]], P, 18);
   // 유리 코와 창살, 조종석, 꼬리 총좌
@@ -137,13 +274,16 @@ function bomberGeo(): THREE.BufferGeometry {
   for (const z of [-3, -1, 1, 6]) b.geo(new THREE.TorusGeometry(z > 5 ? 1.2 : 1.49, 0.02, 4, 22), new THREE.Matrix4().makeScale(1, 1.02, 1).setPosition(0, z > 5 ? 0.12 : 0, z), 0x46594a);
   b.cyl({ x: 0, y: 1.6, z: 3.4, r0: 1.02, r1: 1.16, h: 0.34, c: D, seg: 20 }, 1, true);
   b.b(0, 2.05, -2.6, 0.06, 0.9, 0.12, D).b(0, 1.55, 0.2, 0.5, 0.1, 0.7, G);
-  return paint(b.build(), P, 0x45584a, 0x98a49c, 0.16);
+  // 날개 끝 항법등: 왼쪽 붉은색, 오른쪽 초록색, 꼬리 흰색
+  b.ball(-16.15, 0.92, -0.7, 0.13, NAV_L, 6).ball(16.15, 0.92, -0.7, 0.13, NAV_R, 6).ball(0, 1.12, 13.1, 0.1, NAV_T, 6);
+  return skin(b.build(), LIVERY.bomber!);
 }
 
 /** 두 발 수송기. 왼쪽(-x) 뒤에 낙하 문이 있다. */
 function transportGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder();
-  const [P, D, G, S] = [0x5d6a70, 0x2b3032, 0x8fb2c4, 0x7d8480];
+  const { base: P, glass: G, metal: S } = LIVERY.transport!;
+  const D = 0x2b3032;
   const add = (axis: Axis, s: readonly Station[], c: number, seg = 12): void => void b.geo(loft(axis, s, seg), I, c, 1, true);
   add('z', [[-8.6, 0.12, 0.12, 0, -0.3], [-8, 0.8, 0.8, 0, -0.2], [-6.4, 1.3, 1.36], [3, 1.34, 1.42], [7.5, 0.7, 0.95, 0, 0.3], [10.4, 0.16, 0.3, 0, 0.7]], P);
   add('z', [[-7.6, 0.3, 0.1, 0, 0.6], [-6.8, 0.92, 0.52, 0, 0.86], [-5.6, 0.7, 0.42, 0, 1.05]], G, 8);
@@ -155,7 +295,8 @@ function transportGeo(): THREE.BufferGeometry {
   add('y', [[0.7, 1.5, 0.1, 8.7], [2.4, 1, 0.08, 9.2], [3.6, 0.5, 0.04, 9.6]], P, 8);
   b.b(-1.3, 0, 3.4, 0.16, 1.7, 1.2, 0x191d20);
   for (let i = 0; i < 5; i++) for (const s of [-1, 1]) b.b(s * 1.32, 0.35, -4 + i * 1.3, 0.06, 0.34, 0.4, D);
-  return paint(b.build(), P, 0x4a565b, 0x8c979b, 0.2);
+  b.ball(-13.95, 0.6, -0.3, 0.12, NAV_L, 6).ball(13.95, 0.6, -0.3, 0.12, NAV_R, 6).ball(0, 1.02, 10.45, 0.1, NAV_T, 6);
+  return skin(b.build(), LIVERY.transport!);
 }
 const GEO: Record<Hull, () => THREE.BufferGeometry> = { fighter: () => fighterGeo(false), raider: () => fighterGeo(true), bomber: bomberGeo, transport: transportGeo };
 
@@ -226,7 +367,8 @@ export class Fleet {
   private readonly at = new THREE.Matrix4();
 
   constructor(private readonly kind: Hull, max: number, private readonly discs: Discs, surface?: (m: THREE.Material) => void) {
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x0c0e11 });
+    const livery = LIVERY[kind];
+    const mat = livery ? airframe(livery) : new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x0c0e11 });
     surface?.(mat);
     this.mesh = new THREE.InstancedMesh(GEO[kind](), mat, max);
     this.mesh.frustumCulled = false;

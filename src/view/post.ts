@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import type { EnvId } from '../core/environment';
+import { splitTone, type Look } from '../core/grading';
 
 const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -30,14 +30,14 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
-/** 블룸 합성 + 빛줄기 + 필름 톤 + 비네트 + 입자 */
+/** 블룸 합성 + 빛줄기 + 필름 톤 + 스플릿 톤 + 비네트 + 입자. 패스를 늘리지 않고 이 셰이더 하나에서 끝낸다. */
 const GRADE = /* glsl */ `
 uniform sampler2D map, bloom;
 uniform vec2 uTexel;
 uniform vec3 uSun;   // 화면 위 태양 위치(uv)와 빛줄기 세기
 uniform vec4 uLook;  // 블룸, 채도, 대비, 입자
-uniform vec3 uShadow, uLight;
-uniform float uTime;
+uniform vec3 uShadow, uLight; // 스플릿 톤: 밝기를 1로 맞춘 곱하는 색
+uniform float uTime, uVignette;
 varying vec2 vUv;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
@@ -67,32 +67,16 @@ void main() {
   // 필름 톤: 채도를 낮추고, 어두운 곳은 차갑게 밝은 곳은 따뜻하게
   float l = dot(c, vec3(0.299, 0.587, 0.114));
   c = mix(vec3(l), c, uLook.y);
-  c *= mix(uShadow, uLight, smoothstep(0.0, 0.75, l));
+  // 가운데 밝기는 건드리지 않는다. 두 색이 겹치면 초록이 돈다.
+  c *= 1.0 + (uShadow - 1.0) * (1.0 - smoothstep(0.06, 0.42, l)) + (uLight - 1.0) * smoothstep(0.42, 0.8, l);
+  // 곱해도 색이 돌지 않는 새까만 곳은 살짝 띄워 청록을 얹는다
+  c += (uShadow - 0.6) * 0.022 * (1.0 - smoothstep(0.0, 0.3, l));
   c = clamp((c - 0.5) * uLook.z + 0.5, 0.0, 1.0);
   c = c * c * (3.0 - 2.0 * c) * 0.35 + c * 0.65;
-  c *= 1.0 - smoothstep(0.12, 0.62, edge) * 0.42;
+  c *= 1.0 - smoothstep(0.12, 0.62, edge) * uVignette;
   c += (hash(gl_FragCoord.xy + fract(uTime) * 91.7) - 0.5) * uLook.w * (1.0 - l * 0.6);
   gl_FragColor = vec4(c, 1.0);
 }`;
-
-/** 화면 톤. 프리셋마다 다른 필름 느낌을 낸다. */
-export interface Look {
-  bloom: number;
-  saturation: number;
-  contrast: number;
-  grain: number;
-  /** 어두운 곳과 밝은 곳에 곱하는 색 */
-  shadow: number;
-  light: number;
-  /** 태양 빛줄기 세기 */
-  rays: number;
-}
-
-export const LOOKS: Record<EnvId, Look> = {
-  overcast: { bloom: 0.25, saturation: 0.76, contrast: 1.08, grain: 0.035, shadow: 0xeef3ff, light: 0xfffbf4, rays: 0 },
-  dusk: { bloom: 0.32, saturation: 0.8, contrast: 1.1, grain: 0.04, shadow: 0xe6eeff, light: 0xfff2e2, rays: 1 },
-  night: { bloom: 0.6, saturation: 0.82, contrast: 1.1, grain: 0.05, shadow: 0xe4ecff, light: 0xfff6ea, rays: 0.3 },
-};
 
 const size = new THREE.Vector2();
 
@@ -108,26 +92,29 @@ export class Post {
   private readonly blur = pass(BLUR, { map: { value: null }, uStep: { value: new THREE.Vector2() } });
   private readonly grade: THREE.ShaderMaterial;
   private readonly quad = new FullScreenQuad();
+  /** 끄면 장면을 그린 원색 그대로 내보낸다 */
+  enabled = true;
 
   constructor(full: boolean) {
     this.grade = pass(GRADE, {
       map: { value: null }, bloom: { value: this.a.texture }, uTexel: { value: new THREE.Vector2() },
       uSun: { value: new THREE.Vector3() }, uLook: { value: new THREE.Vector4() },
-      uShadow: { value: new THREE.Color() }, uLight: { value: new THREE.Color() }, uTime: { value: 0 },
+      uShadow: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3() }, uTime: { value: 0 }, uVignette: { value: 0 },
     }, full ? { FULL: '' } : {});
   }
 
   setLook(k: Look): void {
     const u = this.grade.uniforms;
     u.uLook!.value.set(k.bloom, k.saturation, k.contrast, k.grain);
-    // 화면(sRGB) 값에 그대로 곱하는 색이라 색공간 변환을 하지 않는다
-    u.uShadow!.value.setHex(k.shadow, THREE.LinearSRGBColorSpace);
-    u.uLight!.value.setHex(k.light, THREE.LinearSRGBColorSpace);
+    u.uShadow!.value.set(...splitTone(k.splitShadow, k.split));
+    u.uLight!.value.set(...splitTone(k.splitLight, k.split));
+    u.uVignette!.value = k.vignette;
     u.uSun!.value.z = k.rays;
   }
 
   /** sun: 화면 위 태양의 uv. 화면 뒤에 있으면 null. */
   render(r: THREE.WebGLRenderer, time: number, sun: THREE.Vector2 | null): void {
+    if (!this.enabled) return;
     r.getDrawingBufferSize(size);
     if (this.frame.image.width !== size.x || this.frame.image.height !== size.y) {
       this.frame.dispose();

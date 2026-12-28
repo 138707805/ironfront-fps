@@ -119,10 +119,11 @@ export class BomberUi extends SkyUi {
   pulse(): void {
     this.blink('formation');
   }
-  update(b: Bomber, cam: THREE.PerspectiveCamera, alt: number): void {
+  /** lost: 떨어져 나간 동료 수 */
+  update(b: Bomber, cam: THREE.PerspectiveCamera, alt: number, lost = 0): void {
     const hp = Math.ceil(b.formation);
     const form = this.q('formation');
-    text(form.firstElementChild!, `편대 ${hp}`);
+    text(form.firstElementChild!, `편대 ${hp}${lost ? ` · ${lost}기 상실` : ''}`);
     form.classList.toggle('low', hp <= 35);
     bar(form, hp / BOMBER.formation);
     text(this.q('wave'), `${b.wave}/${b.waves}파`);
