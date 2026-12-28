@@ -34,6 +34,9 @@ export class Sound {
   private slap!: GainNode;
   /** 비상등의 웅웅거림 */
   private lamp: GainNode | null = null;
+  /** 타는 바닥과 공격 드론의 모터 */
+  private blaze: GainNode | null = null;
+  private blades: { gain: GainNode; spin: (readonly [OscillatorNode, number])[] } | null = null;
 
   /** 브라우저 정책상 첫 사용자 입력 안에서 호출해야 한다. */
   start(): void {
@@ -253,6 +256,67 @@ export class Sound {
     this.rush(null);
     this.room(false);
     this.hum(0);
+    this.burning(0);
+    this.rotor(null);
+  }
+  /** 화염 구역에서 이어지는 타닥거림. level 0..1은 가까움. */
+  burning(level: number): void {
+    const c = this.ctx;
+    if (!c || (!level && !this.blaze)) return;
+    if (!this.blaze) {
+      this.blaze = c.createGain();
+      this.blaze.gain.value = 0;
+      this.blaze.connect(this.bus);
+      for (const [type, hz, rate, vol] of [['lowpass', 420, 0.5, 1], ['bandpass', 2300, 0.8, 0.22]] as const) {
+        const s = c.createBufferSource();
+        s.buffer = this.noise;
+        s.loop = true;
+        s.playbackRate.value = rate;
+        const f = c.createBiquadFilter();
+        f.type = type;
+        f.frequency.value = hz;
+        const g = c.createGain();
+        g.gain.value = vol;
+        // 불길은 고르지 않게 너울댄다
+        const wave = c.createOscillator();
+        wave.frequency.value = 5.3 + hz / 400;
+        const deep = c.createGain();
+        deep.gain.value = vol * 0.45;
+        wave.connect(deep).connect(g.gain);
+        s.connect(f).connect(g).connect(this.blaze);
+        s.start();
+        wave.start();
+      }
+    }
+    this.blaze.gain.setTargetAtTime(0.3 * level, c.currentTime, 0.15);
+    if (level && Math.random() < 0.25) {
+      const t = this.now(0);
+      if (t >= 0) this.hiss(this.out(0.3 * level, Math.random() - 0.5, 0.1), t, 0.03, 'bandpass', [[0, 1600 + Math.random() * 2600], [0.03, 900]], 0.9, 3);
+    }
+  }
+  /** 공격 드론의 네 모터. rev 0..1은 회전수, null이면 끈다. */
+  rotor(rev: number | null, near = 1): void {
+    const c = this.ctx;
+    if (!c || (rev === null && !this.blades)) return;
+    if (!this.blades) {
+      const gain = c.createGain();
+      gain.gain.value = 0;
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 1500;
+      f.connect(gain).connect(this.bus);
+      const spin = [1, 1.013, 2.02].map((k) => {
+        const o = c.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = 150 * k;
+        o.connect(f);
+        o.start();
+        return [o, k] as const;
+      });
+      this.blades = { gain, spin };
+    }
+    this.blades.gain.gain.setTargetAtTime(rev === null ? 0 : 0.02 + 0.07 * near, c.currentTime, 0.12);
+    if (rev !== null) for (const [o, k] of this.blades.spin) o.frequency.setTargetAtTime((150 + 170 * rev) * k, c.currentTime, 0.18);
   }
   /** 실내에서는 총성과 폭발이 벽을 맞고 짧게 되돌아온다 */
   room(on: boolean): void {
@@ -841,10 +905,56 @@ export class Sound {
     this.hiss(o, t + 0.06, 5.4, 'bandpass', [[0, 1900], [1.4, 1100], [5.2, 520]], 0.22, 0.6, 0.3);
     this.hiss(o, t + 1.5, 9, 'lowpass', [[0, 240], [4, 420], [9, 200]], 0.16, 0.5, 2.5);
   }
-  /** 철문: 녹슨 경첩이 삐걱이고, 열릴 때는 빗장이 풀리는 소리, 닫힐 때는 쿵 하고 물리는 소리 */
-  hinge(open: boolean, dist: number, pan: number): void {
+  /** 섬광탄: 찢어지는 파열음 뒤에 귀가 먹먹하게 운다. ring 0..1은 눈이 먼 정도. */
+  flashBang(dist = 0, pan = 0, ring = 1): void {
     const t = this.now();
     if (t < 0) return;
+    const o = this.out(1.1 / (1 + dist * 0.05), pan, 0.7);
+    this.hiss(o, t, 0.09, 'highpass', [[0, 3400], [0.09, 1500]], 1.4);
+    this.hiss(o, t, 0.5, 'lowpass', [[0, 6500], [0.12, 900], [0.5, 160]], 1.3);
+    this.tone(o, t, 0.3, 'sine', [[0, 190], [0.1, 60], [0.3, 38]], 1.3);
+    if (ring < 0.05) return;
+    const ear = this.out(0.13 * ring, 0, 0);
+    this.tone(ear, t + 0.04, 2.6 * ring + 0.4, 'sine', [[0, 4150], [2.4, 3980]], 1, 0.03);
+    this.tone(ear, t + 0.04, 2 * ring + 0.3, 'sine', [[0, 6230], [2, 6050]], 0.4, 0.05);
+  }
+  /** 소이탄이 깨진다: 유리 조각 소리와 확 번지는 불길 */
+  ignite(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1 / (1 + dist * 0.05), pan, 0.35);
+    for (const f of [3100, 4400, 5700]) this.tone(o, t + Math.random() * 0.03, 0.12, 'triangle', [[0, f], [0.12, f * 0.92]], 0.16);
+    this.hiss(o, t, 0.07, 'highpass', [[0, 4200], [0.07, 2600]], 0.6);
+    this.hiss(o, t + 0.03, 1.2, 'lowpass', [[0, 240], [0.18, 1500], [1.1, 260]], 1.4, 0.6, 0.12);
+  }
+  /** 지뢰를 묻는다: 흙을 긁고 딸깍 */
+  bury(): void {
+    const t = this.now();
+    if (t < 0) return;
+    this.hiss(this.out(0.3, 0, 0.1), t, 0.42, 'bandpass', [[0, 700], [0.2, 1300], [0.42, 600]], 0.7, 1.1, 0.06);
+    this.click(t + 0.46, 2100, 0.5);
+    this.click(t + 0.53, 1500, 0.4);
+  }
+  /** 뇌관이 장전됐다 */
+  armed(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.22, 0, 0.1);
+    for (const at of [0, 0.12]) this.tone(o, t + at, 0.08, 'square', [[0, 1760], [0.08, 1760]], 0.35);
+  }
+  /** 철문: 녹슨 경첩이 삐걱이고, 열릴 때는 빗장이 풀리는 소리, 닫힐 때는 쿵 하고 물리는 소리. 당기는 문은 낮고 천천히 운다. */
+  hinge(open: boolean, dist: number, pan: number, dir: 'push' | 'pull' = 'push'): void {
+    const t = this.now();
+    if (t < 0) return;
+    if (dir === 'pull') {
+      const o = this.out(0.5 / (1 + dist * 0.09), pan, 0.4);
+      const [clack, creak] = open ? [0, 0.14] : [0.5, 0];
+      for (const f of [540, 1010]) this.tone(o, t + clack, 0.09, 'square', [[0, f], [0.09, f * 0.75]], 0.18);
+      this.tone(o, t + creak, 0.74, 'sawtooth', [[0, 330], [0.22, 240], [0.45, 290], [0.74, 190]], 0.09, 0.1);
+      this.tone(o, t + creak + 0.04, 0.6, 'sawtooth', [[0, 560], [0.3, 430], [0.6, 370]], 0.05, 0.12);
+      if (!open) this.tone(o, t + clack, 0.24, 'sine', [[0, 100], [0.24, 42]], 1);
+      return;
+    }
     const o = this.out(0.75 / (1 + dist * 0.07), pan, 0.5);
     const [clack, creak] = open ? [0, 0.08] : [0.5, 0];
     for (const f of [760, 1430]) this.tone(o, t + clack, 0.07, 'square', [[0, f], [0.07, f * 0.7]], 0.22);

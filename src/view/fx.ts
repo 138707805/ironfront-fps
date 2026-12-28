@@ -90,6 +90,9 @@ export class Fx {
   private readonly plumes = Array.from({ length: 8 }, () => ({ x: 0, y: 0, z: 0, t: 9, due: 0 }));
   private plHead = 0;
 
+  private flameT = 0;
+  private flameNo = 0;
+
   constructor() {
     const g = this.geo;
     const dyn = (a: Float32Array, n: number): THREE.BufferAttribute => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
@@ -382,6 +385,37 @@ export class Fx {
     }
     this.marked = i > 0;
     for (; i < MARKS; i++) this.ring.setMatrixAt(BLASTS + i, HIDE);
+  }
+
+  /** 섬광탄: 하얗게 터지는 빛과 얇은 연기 */
+  dazzle(x: number, y: number, z: number): void {
+    const at = { x, y: y + 0.5, z };
+    this.flare(at, 15, 15, Math.random() * 6, 0.16, 0xffffff);
+    this.flare(at, 30, 1.6, 0, 0.24, 0xdfeaff);
+    for (let i = 0; i < 12; i++) {
+      const a = Math.random() * 6.28;
+      this.emit({ x, y: y + 0.4, z, vx: Math.cos(a) * 3, vy: 0.6 + Math.random() * 2, vz: Math.sin(a) * 3, life: 0.9 + Math.random() * 0.6, size: 0.4, grow: 1.6, color: 0xe6e9ee, alpha: 0.4, drag: 3 });
+    }
+    for (let i = 0; i < 18; i++) {
+      const a = Math.random() * 6.28;
+      const s = 5 + Math.random() * 10;
+      this.emit({ x, y: y + 0.4, z, vx: Math.cos(a) * s, vy: 2 + Math.random() * 7, vz: Math.sin(a) * s, life: 0.25 + Math.random() * 0.35, size: 0.09, color: 0xffffff, add: 1, gravity: 10 });
+    }
+  }
+  /** 화염 구역: 바닥을 덮는 불꽃과 솟는 연기 기둥. 구역이 늘어도 한 번에 내는 입자는 24개까지다. */
+  flames(zones: readonly { x: number; y: number; z: number; r: number; age: number; life: number }[], dt: number): void {
+    if (!zones.length || (this.flameT -= dt) > 0) return;
+    // 프레임이 느려도 불길이 성기지 않게 밀린 몫을 한꺼번에 낸다
+    const due = Math.min(4, 1 + Math.floor(-this.flameT / 0.05));
+    this.flameT = 0.05;
+    for (let i = 0; i < Math.min(24, 8 + zones.length * 4) * due; i++) {
+      const q = zones[(this.flameNo = (this.flameNo + 1) % zones.length)]!;
+      const [a, k] = [Math.random() * 6.28, Math.sqrt(Math.random())];
+      const [x, z] = [q.x + Math.cos(a) * q.r * k, q.z + Math.sin(a) * q.r * k];
+      const low = Math.min(1, (q.life - q.age) / 1.2);
+      if (i % 4 === 3) this.emit({ x: q.x + (x - q.x) * 0.5, y: q.y + 1.5, z: q.z + (z - q.z) * 0.5, vx: 0.4, vy: 2.4 + Math.random(), vz: 0.2, life: 2.4, size: 0.7, grow: 1.1, color: 0x38322f, alpha: 0.4 * low, drag: 0.5 });
+      else this.emit({ x, y: q.y + 0.15, z, vx: Math.random() - 0.5, vy: (1.4 + Math.random() * 2) * (1.2 - k * 0.6), vz: Math.random() - 0.5, life: 0.45 + Math.random() * 0.35, size: (0.75 + Math.random() * 0.55) * low, grow: -0.7, color: i % 2 ? 0xff8a2a : 0xf0501a, alpha: 0.8, add: 0.45, drag: 0.8 });
+    }
   }
 
   update(dt: number, camera: THREE.PerspectiveCamera, viewH: number): void {

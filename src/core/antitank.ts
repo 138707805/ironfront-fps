@@ -1,4 +1,6 @@
 import { blastAt, type Blast } from './explosion';
+import { AttackDrone, droneDamage, type DroneSpot } from './atdrone';
+import { aheadOf, MINE, MineField, mineSpot, reachSpot, under, type Mine } from './atmine';
 import type { Point } from './conquest';
 import { CROSS_AT, roadAt, roadLen, type Branch } from './crossmap';
 import { clamp, damp, dirFromAngles, wrapAngle, yawTo, type Team, type Vec3 } from './math';
@@ -6,6 +8,7 @@ import { makeBody } from './physics';
 import { chestOf } from './pillbox';
 import type { Impact, Mission, Sim } from './sim';
 import { blocked, raySolid, rayWorld, type Solid } from './solids';
+import { THROWABLES } from './throwables';
 import { scatter } from './weapons';
 
 export { buildCrossroads } from './crossmap';
@@ -172,13 +175,16 @@ export interface Vehicle extends Vec3 {
   diedAt: number;
   /** 마지막으로 맞은 부위 */
   zone: ArmorZone | null;
+  /** 엔진이 타는 시간과 궤도가 끊겨 멈춘 시간 */
+  burnT: number;
+  trackedT: number;
 }
 export function makeVehicle(id: number, kind: VehicleKind, branch: Branch): Vehicle {
   const at = roadAt(branch, 0);
   const heading = yawTo(at.dx, at.dz);
   return {
     id, kind, branch, x: at.x, y: 0, z: at.z, hp: VEHICLES[kind].hp, alive: true, s: 0, off: LANE[branch], heading, turretYaw: heading, speed: 0,
-    halt: 0, haltT: 0, held: null, heldT: 0, fireT: 1.5, burst: 0, sees: false, hurtAt: -99, firedAt: -99, diedAt: -99, zone: null,
+    halt: 0, haltT: 0, held: null, heldT: 0, fireT: 1.5, burst: 0, sees: false, hurtAt: -99, firedAt: -99, diedAt: -99, zone: null, burnT: 0, trackedT: 0,
   };
 }
 const turnTo = (a: number, to: number, max: number): number => wrapAngle(a + clamp(wrapAngle(to - a), -max, max));
@@ -218,6 +224,14 @@ export type AtkEvent =
   | { t: 'cannon'; v: Vehicle; from: Vec3 }
   | { t: 'mg'; v: Vehicle; impact: Impact }
   | { t: 'splash'; at: Vec3; near: boolean }
+  /** 공격 드론. empty: 남은 드론이 없거나 이미 떠 있다 */
+  | { t: 'drone'; ev: 'launch' | 'dive' | 'expire' | 'empty'; at: Vec3 }
+  | { t: 'drone'; ev: 'hit'; at: Vec3; v: Vehicle; spot: DroneSpot; damage: number; killed: boolean }
+  /** 대전차 지뢰. bad: 묻을 수 없는 자리 */
+  | { t: 'mine'; ev: 'place' | 'armed' | 'bad' | 'empty'; at: Vec3; id: number }
+  | { t: 'mine'; ev: 'blast'; at: Vec3; id: number; v: Vehicle | null; killed: boolean }
+  /** 로켓이 아닌 것에 부서졌다 */
+  | { t: 'wreck'; v: Vehicle; by: 'drone' | 'mine' | 'fire' }
   | { t: 'done' | 'fail' };
 
 /** 조준선 끝에 걸린 차와 그 부위 */
@@ -247,8 +261,10 @@ export class AntitankMission implements Mission {
   zoomed = false;
   fired = 0;
   readonly hits: Record<ArmorZone, number> = { front: 0, side: 0, rear: 0 };
-  /** 마지막 일격이 어느 부위였는지 */
-  readonly kills: Record<ArmorZone, number> = { front: 0, side: 0, rear: 0 };
+  /** 마지막 일격이 어느 부위였는지. other: 드론·지뢰·소이탄 */
+  readonly kills: Record<ArmorZone | 'other', number> = { front: 0, side: 0, rear: 0, other: 0 };
+  readonly drone = new AttackDrone();
+  readonly mines = new MineField();
   private hp = 100;
   private nextT: number = PACE.first;
   private spareT = 0;
@@ -259,7 +275,7 @@ export class AntitankMission implements Mission {
     return ARMOR_TOTAL - this.killed;
   }
   get killed(): number {
-    return this.kills.front + this.kills.side + this.kills.rear;
+    return this.kills.front + this.kills.side + this.kills.rear + this.kills.other;
   }
   get over(): boolean {
     return this.done || this.failed;
@@ -304,7 +320,10 @@ export class AntitankMission implements Mission {
     if (this.launcher.step(dt)) this.events.push({ t: 'loaded' });
     this.supply(dt);
     this.flow(dt);
+    this.pilot(sim, dt);
+    this.field(sim, dt);
     for (const v of this.vehicles) {
+      if (v.alive) this.hurt(sim, v, sim.fire.burn(v, dt, VEHICLES[v.kind].w), 'fire');
       if (!v.alive) continue;
       this.drive(v, dt);
       this.shove(sim, v);
@@ -396,7 +415,80 @@ export class AntitankMission implements Mission {
     if (killed) this.wreck(sim, v, zone);
     this.events.push({ t: 'hit', v, zone, at, damage, killed });
   }
-  private wreck(sim: Sim, v: Vehicle, zone: ArmorZone): void {
+
+  /* ---------- 드론·지뢰·불 ---------- */
+  /** 띄우거나, 떠 있으면 약점으로 돌진시킨다 */
+  useDrone(sim: Sim): boolean {
+    return this.drone.active ? this.dive() : this.launch(sim);
+  }
+  launch(sim: Sim): boolean {
+    const p = sim.player;
+    if (this.over || !p.alive) return false;
+    const at = sim.eye(p);
+    // 조준 중인 차를 먼저 쫓는다. 아직 아무도 없으면 떠서 기다린다.
+    const ok = this.drone.launch(at, p.yaw, this.sight(sim)?.v ?? this.nearest(sim));
+    this.events.push({ t: 'drone', ev: ok ? 'launch' : 'empty', at });
+    return ok;
+  }
+  dive(): boolean {
+    const { x, y, z } = this.drone;
+    if (this.over || this.drone.phase !== 'fly') return false;
+    const ok = this.drone.dive();
+    this.events.push({ t: 'drone', ev: ok ? 'dive' : 'empty', at: { x, y, z } });
+    return ok;
+  }
+  private pilot(sim: Sim, dt: number): void {
+    if (!this.drone.active) return;
+    const e = this.drone.step(dt, () => this.nearest(sim), sim.solids.filter((s) => s.y1 < 39));
+    if (!e) return;
+    if (e.t === 'expire') return void this.events.push({ t: 'drone', ev: 'expire', at: e.at });
+    const { at, v, spot } = e;
+    const damage = droneDamage(spot);
+    const killed = this.hurt(sim, v, damage, 'drone');
+    if (killed) this.drone.kills++;
+    this.events.push({ t: 'drone', ev: 'hit', at, v, spot, damage, killed });
+  }
+  /** 바로 앞에 지뢰를 묻는다. 자리를 주면 거기에 묻는다. */
+  placeMine(sim: Sim, spot?: { x: number; z: number }): Mine | null {
+    const p = sim.player;
+    if (this.over || !p.alive || (!spot && this.mines.placing)) return null;
+    const at = spot ? mineSpot(spot.x, spot.z, sim.solids) : reachSpot(p, sim.solids);
+    const mine = at && this.mines.place(at);
+    const { x, z } = at ?? spot ?? aheadOf(p);
+    this.events.push({ t: 'mine', ev: mine ? 'place' : this.mines.left ? 'bad' : 'empty', at: { x, y: at?.y ?? 0, z }, id: mine?.id ?? 0 });
+    return mine;
+  }
+  private field(sim: Sim, dt: number): void {
+    for (const e of this.mines.step(dt, this.alive)) {
+      const { x, y, z, id } = e.mine;
+      if (e.t === 'armed') this.events.push({ t: 'mine', ev: 'armed', at: { x, y, z }, id });
+      else this.burst(sim, e.mine);
+    }
+  }
+  /** 터진 지뢰: 밟은 차는 부서지거나 궤도가 끊기고, 가까운 사람도 다친다 */
+  private burst(sim: Sim, m: Mine): void {
+    const at = { x: m.x, y: m.y + 0.2, z: m.z };
+    const on = this.alive.filter((v) => under(m, v));
+    let killed = false;
+    for (const v of on) {
+      v.trackedT = MINE.track;
+      killed = this.hurt(sim, v, v.kind === 'car' ? v.hp : MINE.damage, 'mine') || killed;
+    }
+    this.events.push({ t: 'mine', ev: 'blast', at, id: m.id, v: on[0] ?? null, killed });
+    const own = blastAt(at, sim.player, sim.solids, MINE.blast);
+    if (own > 0) sim.damage(sim.player, own, sim.player, false, 'grenade', at);
+  }
+  /** 로켓이 아닌 피해. 이번에 부서졌으면 true. */
+  private hurt(sim: Sim, v: Vehicle, damage: number, by: 'drone' | 'mine' | 'fire'): boolean {
+    if (!v.alive || damage <= 0) return false;
+    v.hp = Math.max(0, v.hp - damage);
+    v.hurtAt = this.time;
+    if (v.hp > 0) return false;
+    this.wreck(sim, v, 'other');
+    this.events.push({ t: 'wreck', v, by });
+    return true;
+  }
+  private wreck(sim: Sim, v: Vehicle, zone: ArmorZone | 'other'): void {
     v.alive = false;
     v.hp = 0;
     v.speed = 0;
@@ -408,17 +500,22 @@ export class AntitankMission implements Mission {
     const [hx, hz] = [w * c + l * s * 0.85, w * s + l * c * 0.85];
     sim.solids.push({ x0: v.x - hx, y0: 0, z0: v.z - hz, x1: v.x + hx, y1: h, z1: v.z + hz, mat: 'metal' });
     if (this.alive.length || this.queue.length || this.killed >= ARMOR_TOTAL) return;
-    // 파도 하나를 막으면 로켓과 연막을 채운다
+    // 파도 하나를 막으면 로켓과 투척무기를 채우고, 드론과 지뢰를 하나씩 더 받는다
     this.nextT = PACE.between;
     this.spareT = 0;
     this.give(ROCKET.count);
     sim.smokeCount = Math.max(sim.smokeCount, 2);
+    sim.flashCount = Math.max(sim.flashCount, THROWABLES.flash.count);
+    sim.incendiaryCount = Math.max(sim.incendiaryCount, THROWABLES.incendiary.count);
+    this.drone.count++;
+    this.mines.left++;
   }
 
   /* ---------- 대열 ---------- */
   private drive(v: Vehicle, dt: number): void {
     const spec = VEHICLES[v.kind];
-    if ((v.heldT -= dt) > 0) {
+    v.trackedT = Math.max(0, v.trackedT - dt);
+    if ((v.heldT -= dt) > 0 || v.trackedT > 0) {
       v.speed = 0;
       return;
     }
@@ -465,8 +562,8 @@ export class AntitankMission implements Mission {
     const from = { x: v.x, y: spec.h + 0.45, z: v.z };
     const away = Math.hypot(at.x - from.x, at.z - from.z);
     const hard = sim.solids.filter((s) => s.y1 < 39);
-    // 연기가 사이에 끼면 그만큼 가까워야 보이고, 보여도 더 빗나간다
-    v.sees = away < spec.range * sim.smoke.sight(from, at) && !blocked(from, sim.eye(p), hard);
+    // 연기가 사이에 끼거나 섬광에 눈이 멀면 그만큼 가까워야 보이고, 보여도 더 빗나간다
+    v.sees = away < spec.range * sim.smoke.sight(from, at) * sim.flash.sightMult(from) && !blocked(from, sim.eye(p), hard);
     v.turretYaw = turnTo(v.turretYaw, v.sees ? yawTo(at.x - v.x, at.z - v.z) : v.heading, spec.slew * dt);
     if ((v.fireT -= dt) > 0) return;
     if (!v.sees || sim.frozen || Math.abs(wrapAngle(yawTo(at.x - v.x, at.z - v.z) - v.turretYaw)) > 0.06) {
@@ -476,7 +573,7 @@ export class AntitankMission implements Mission {
     }
     const by = sim.soldiers.find((s) => s.brain && s.team === 'enemy')!;
     const muzzle = muzzleOf(v);
-    const loose = (1 + v.speed * 0.12) / Math.max(0.25, sim.smoke.aim(from, at));
+    const loose = (1 + v.speed * 0.12) / Math.max(0.25, sim.smoke.aim(from, at)) / sim.flash.aimMult(from);
     v.firedAt = this.time;
     const aim = (up: number): Vec3 => {
       const [dx, dy, dz] = [at.x - muzzle.x, at.y + up - muzzle.y, at.z - muzzle.z];
@@ -611,14 +708,26 @@ export class AntitankMission implements Mission {
     sim.player.pitch = rocketPitch(Math.hypot(dx, dz), 1 - eye.y);
     return true;
   }
-  kill(sim: Sim, n = 1): number {
+  /** 상대가 없으면 뒤따르는 차나 다음 파도를 바로 부른다 */
+  rouse(sim: Sim): void {
     this.setup(sim);
+    if (this.alive.length) return;
+    this.nextT = 0;
+    this.flow(this.queue.length ? 99 : 0);
+  }
+  /** 장전된 지뢰를 바로 터뜨린다. id를 비우면 플레이어에게 가장 가까운 것. */
+  blastMine(sim: Sim, id?: number): Mine | null {
+    const p = sim.player;
+    const gap = (m: Mine): number => Math.hypot(m.x - p.x, m.z - p.z);
+    const m = this.mines.mines.filter((q) => q.armed && (id === undefined || q.id === id)).sort((a, b) => gap(a) - gap(b))[0];
+    if (!m || this.over || !this.mines.blast(m)) return null;
+    this.burst(sim, m);
+    return m;
+  }
+  kill(sim: Sim, n = 1): number {
     let done = 0;
     for (; done < Math.floor(n) && !this.over; done++) {
-      if (!this.alive.length) {
-        this.nextT = 0;
-        this.flow(this.queue.length ? 99 : 0);
-      }
+      this.rouse(sim);
       const v = this.nearest(sim);
       if (!v) break;
       v.hp = 1;

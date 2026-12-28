@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AntitankMission, Vehicle, VehicleKind } from '../../core/antitank';
 import { ARMOR_TOTAL, WAVES } from '../../core/antitank';
+import { MINE, mineProgress } from '../../core/atmine';
 import { ROAD_HALF, ROUTES } from '../../core/crossmap';
 import { HALF_X } from '../../core/layout';
 import { smooth, wrapAngle } from '../../core/math';
@@ -15,6 +16,7 @@ const pos = new THREE.Vector3();
 const quat = new THREE.Quaternion();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const one = new THREE.Vector3(1, 1, 1);
+const size = new THREE.Vector3();
 const none = new THREE.Matrix4().makeScale(0, 0, 0);
 const color = new THREE.Color();
 const at = (m: THREE.Matrix4, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.Matrix4 =>
@@ -32,6 +34,28 @@ function rocketGeo(): THREE.BufferGeometry {
   for (const [x, y] of [[1, 0], [0, 1]] as const) b.b(0, 0, 0.26, 0.05 + x * 0.24, 0.05 + y * 0.24, 0.14, 0x3b4048);
   return b.build();
 }
+/** 대전차 지뢰: 흩어진 흙 위에 놓인 원반 */
+function mineGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.2);
+  b.cyl({ x: 0, y: 0.005, z: 0, r0: 0.62, r1: 0.5, h: 0.03, c: 0x6d5438, seg: 9 });
+  b.cyl({ x: 0, y: 0.03, z: 0, r0: MINE.size, r1: MINE.size * 0.94, h: 0.1, c: 0x4a5540, seg: 14 });
+  b.cyl({ x: 0, y: 0.12, z: 0, r0: 0.15, r1: 0.13, h: 0.04, c: 0x2c3230, seg: 10 });
+  return b.build();
+}
+/** 공격 드론: 납작한 몸통, 네 팔과 모터, 앞을 향한 탄두 */
+function droneGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.2);
+  b.b(0, 0, 0, 0.26, 0.1, 0.42, 0x3a4048).b(0, 0.08, 0.05, 0.16, 0.07, 0.24, 0x59616c);
+  b.tube(0, -0.09, -0.2, 0.05, 0.4, 0xb8552c, 8);
+  for (const [x, z] of ARMS) {
+    b.b(x / 2, 0.02, z / 2, 0.05, 0.035, 0.5, 0x2b3036, 0, x * z > 0 ? 0.785 : -0.785);
+    b.cyl({ x, y: 0, z, r0: 0.045, r1: 0.04, h: 0.1, c: 0x20242a, seg: 8 });
+  }
+  return b.build();
+}
+const ARMS = [[-0.32, -0.32], [0.32, -0.32], [-0.32, 0.32], [0.32, 0.32]] as const;
+const MINES = MINE.count + WAVES.length - 1;
+
 /** 맵 밖으로 이어지는 큰길. 두 갈래가 갈라지기 전이라 한 줄이면 된다. */
 function roadGeo(): THREE.BufferGeometry {
   const pts = ROUTES.north.filter(([x]) => x > HALF_X - 2).filter((_, i) => i % 3 === 0);
@@ -58,6 +82,10 @@ export class ArmorView {
   private readonly rolls = new THREE.InstancedBufferAttribute(new Float32Array(TANKS * 2), 1);
   private readonly rockets: THREE.InstancedMesh;
   private readonly shells: THREE.InstancedMesh;
+  private readonly mines: THREE.InstancedMesh;
+  private readonly lamps: THREE.InstancedMesh;
+  private readonly drone: THREE.InstancedMesh;
+  private readonly rotors: THREE.InstancedMesh;
   private readonly rolled = new Map<number, number>();
 
   constructor() {
@@ -71,6 +99,10 @@ export class ArmorView {
     this.tracks = pool(group, track, trackMaterial(), TANKS * 2, false);
     this.rockets = pool(group, rocketGeo(), mat, ROCKETS, false);
     this.shells = pool(group, new THREE.CylinderGeometry(0.06, 0.12, 2.2, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.7, 0.6), fog: false }), SHELLS, false);
+    this.mines = pool(group, mineGeo(), mat, MINES, false);
+    this.lamps = pool(group, new THREE.IcosahedronGeometry(0.05, 0), new THREE.MeshBasicMaterial({ fog: false }), MINES, false);
+    this.drone = pool(group, droneGeo(), mat, 1);
+    this.rotors = pool(group, new THREE.CylinderGeometry(0.24, 0.24, 0.012, 14), new THREE.MeshBasicMaterial({ color: 0x20262e, transparent: true, opacity: 0.42, depthWrite: false }), ARMS.length, false);
     const road = new THREE.Mesh(roadGeo(), new THREE.MeshLambertMaterial({ color: 0x9a835c, side: THREE.DoubleSide }));
     road.receiveShadow = true;
     group.add(road);
@@ -92,12 +124,35 @@ export class ArmorView {
     };
     fly(this.rockets, m.rockets, ROCKETS);
     fly(this.shells, m.shells, SHELLS);
+    this.gear(m, time);
     for (const mesh of this.group.children) {
       if (!(mesh instanceof THREE.InstancedMesh)) continue;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
     this.rolls.needsUpdate = true;
+  }
+
+  /** 묻은 지뢰와 떠 있는 공격 드론 */
+  private gear({ mines, drone: q }: AntitankMission, time: number): void {
+    let n = 0;
+    for (const b of mines.mines) {
+      if ((b.state !== 'placing' && b.state !== 'armed') || n >= MINES) continue;
+      this.mines.setMatrixAt(n, at(m4, b.x, b.y + 0.12 * (1 - mineProgress(b)), b.z, 0, b.id));
+      // 등은 장전되기 전에는 노랗게 켜져 있고, 장전되면 붉게 깜빡인다
+      const on = !b.armed || Math.sin(time * 9 + b.id) > 0;
+      this.lamps.setMatrixAt(n, on ? at(m4, b.x, b.y + 0.19, b.z) : none);
+      this.lamps.setColorAt(n++, b.armed ? color.setRGB(3.4, 0.35, 0.2) : color.setRGB(2.4, 1.7, 0.3));
+    }
+    this.mines.count = this.lamps.count = n;
+    this.drone.count = q.active ? 1 : 0;
+    this.rotors.count = q.active ? ARMS.length : 0;
+    if (!q.active) return;
+    // 나아가는 쪽으로 기울고, 돌진하면 머리를 박는다
+    at(body, q.x, q.y + Math.sin(time * 4) * 0.05, q.z, q.phase === 'dive' ? -0.95 : -0.16, q.yaw, Math.sin(time * 2.3) * 0.05);
+    body.scale(size.setScalar(1.5));
+    this.drone.setMatrixAt(0, body);
+    ARMS.forEach(([x, z], i) => this.rotors.setMatrixAt(i, at(m4, x, 0.11, z, 0, time * 60).premultiply(body)));
   }
 
   private place(m: AntitankMission, v: Vehicle, i: number, dt: number, time: number): void {
@@ -133,6 +188,7 @@ export class ArmorView {
   /** 새 판이면 지난 판의 차를 지운다 */
   reset(): void {
     this.rolled.clear();
+    this.mines.count = this.lamps.count = this.drone.count = this.rotors.count = 0;
     for (const mesh of [...Object.values(this.hulls), ...Object.values(this.tops), this.tracks]) {
       for (let i = 0; i < mesh.instanceMatrix.count; i++) mesh.setMatrixAt(i, none);
       mesh.count = 0;

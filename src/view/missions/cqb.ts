@@ -61,9 +61,11 @@ export class BunkerView {
     m.doors.forEach((d, i) => {
       const { x, z, w, axis } = d.def;
       const swing = smooth(0, 1, d.t) * 1.72;
-      // 남북으로 놓인 문은 동쪽으로, 동서로 놓인 문은 남쪽으로 열린다
-      if (axis === 'z') m4.compose(pos.set(x, 0, z - w / 2), quat.setFromEuler(euler.set(0, swing - Math.PI / 2, 0)), size.set(w, 1, 1));
-      else m4.compose(pos.set(x - w / 2, 0, z), quat.setFromEuler(euler.set(0, -swing, 0)), size.set(w, 1, 1));
+      // 경첩은 벽을 따라 d.hinge 쪽 끝에 있고, 문짝은 거기서 반대쪽 끝을 향하다가 d.swings 쪽으로 돈다
+      const [along, out] = [-Math.cos(swing) * d.hinge, Math.sin(swing) * d.swings];
+      const [dx, dz] = axis === 'z' ? [out, along] : [along, out];
+      const end = (d.hinge * w) / 2;
+      m4.compose(pos.set(axis === 'z' ? x : x + end, 0, axis === 'z' ? z + end : z), quat.setFromEuler(euler.set(0, Math.atan2(-dz, dx), 0)), size.set(w, 1, 1));
       this.leaves.setMatrixAt(i, m4);
       this.locks.setColorAt(i, color.setHex(LAMP[d.locked ? 'locked' : d.passable ? 'open' : 'shut']));
     });

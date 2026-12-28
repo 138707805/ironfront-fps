@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SPOT_TEXT } from '../core/atdrone';
 import { AntitankMission, ARMOR_TOTAL, forwardOf, muzzleOf, ROCKET, VEHICLES, WAVES, ZONE_TEXT, type ArmorZone, type AtkEvent, type Vehicle } from '../core/antitank';
 import { cues12 } from '../core/campaign12';
 import type { Dialogue } from '../core/dialogue';
@@ -89,11 +90,14 @@ export class AntitankFront extends SkyMission<ArmorView> {
     if (game.input.held('Space')) s.jump = false;
     if (pressed.fire) m.fire(game.sim);
     if (s.reload) m.reload();
-    pressed.fire = s.reload = false;
+    if (pressed.drone) m.useDrone(game.sim);
+    if (pressed.mine) m.placeMine(game.sim);
+    pressed.fire = s.reload = pressed.drone = pressed.mine = false;
     if (launcher.reloadT > 0 && !this.feeding) game.sound.breech();
     this.feeding = launcher.reloadT > 0;
     this.trails(m, dt);
     this.motors(m);
+    this.hover(m, dt);
     const next = m.approach;
     if (next && !this.warned.has(next.v.id)) {
       this.warned.add(next.v.id);
@@ -116,6 +120,13 @@ export class AntitankFront extends SkyMission<ArmorView> {
     this.smokeT = 0.11;
     for (const q of m.vehicles) {
       if (q.alive) {
+        // 엔진이 타는 차에서는 뒤쪽 상판에서 불길이 샌다
+        if (q.burnT > 0) {
+          const f = forwardOf(q.heading);
+          const { l, h } = VEHICLES[q.kind];
+          for (let i = 0; i < 3; i++) fx.emit({ x: q.x - f.x * l * 0.6 + rnd(0.7), y: h, z: q.z - f.z * l * 0.6 + rnd(0.7), vx: rnd(0.5), vy: 1.6 + Math.random(), vz: rnd(0.5), life: 0.5, size: 0.6, grow: -0.4, color: i % 2 ? 0xff8a2a : 0xf0501a, alpha: 0.8, add: 0.45 });
+          this.puff({ x: q.x - f.x * l * 0.6, y: h + 0.4, z: q.z - f.z * l * 0.6 }, 0.8, true, false, 0, 1.6);
+        }
         if (q.speed < 2) continue;
         const f = forwardOf(q.heading);
         fx.emit({ x: q.x - f.x * 3 + rnd(1.2), y: 0.3, z: q.z - f.z * 3 + rnd(1.2), vx: rnd(0.7), vy: 0.8, vz: rnd(0.7), life: 1.9, size: 1, grow: 1.7, color: 0xb99a6c, alpha: 0.34, drag: 1 });
@@ -132,6 +143,13 @@ export class AntitankFront extends SkyMission<ArmorView> {
     }
     if (best) sound.engine(best.speed / VEHICLES[best.kind].speed, (1 - far / 230) ** 2 * (best.kind === 'tank' ? 1.5 : 1.1));
     else sound.engine(null);
+  }
+  /** 떠 있는 공격 드론의 모터 소리와 돌진할 때 뒤로 남는 실 같은 연기 */
+  private hover({ drone: q, over }: AntitankMission, dt: number): void {
+    const { sound, camera, fx } = this.game;
+    if (!q.active || over) return sound.rotor(null);
+    sound.rotor(q.phase === 'dive' ? 1 : 0.35, 1 / (1 + camera.position.distanceTo(v.set(q.x, q.y, q.z)) * 0.03));
+    if (q.phase === 'dive' && dt) fx.emit({ x: q.x, y: q.y, z: q.z, vy: 0.3, life: 0.5, size: 0.14, grow: 0.6, color: 0xd8d6d2, alpha: 0.4 });
   }
   private boom(p: Vec3, big: boolean): void {
     const { game } = this;
@@ -203,6 +221,49 @@ export class AntitankFront extends SkyMission<ArmorView> {
       }
       case 'splash':
         return this.boom(e.at, e.near);
+      case 'drone': {
+        if (e.ev === 'hit') {
+          ui.note(`드론 명중 · ${SPOT_TEXT[e.spot]}`, e.spot === 'top' ? 'rear' : e.spot, e.killed, m.time);
+          this.sparks(e.at, 14);
+          // 부서졌으면 'wreck'이 더 크게 터뜨린다
+          if (!e.killed) this.boom(e.at, false);
+          return;
+        }
+        if (e.ev === 'launch') {
+          ui.say(m.drone.target ? '다시 누르면 약점으로 돌진' : '표적이 오면 따라붙습니다', m.time, 3);
+          return sound.drone(true);
+        }
+        if (e.ev === 'dive') return sound.dive(game.distPan(e.at.x, e.at.y, e.at.z)[1]);
+        if (e.ev === 'expire') {
+          ui.say('드론을 잃었습니다', m.time, 1.8);
+          this.puff(e.at, 0.7, true, false, 0, 1.2);
+          return sound.drone(false);
+        }
+        ui.say(m.drone.active ? '드론이 표적을 찾는 중입니다' : '남은 드론이 없습니다', m.time, 1.8);
+        return sound.dry();
+      }
+      case 'mine':
+        if (e.ev === 'place') {
+          for (let i = 0; i < 6; i++) this.puff({ x: e.at.x, y: e.at.y + 0.1, z: e.at.z }, 0.4, false, false, 0, 0.9);
+          return sound.bury();
+        }
+        if (e.ev === 'armed') {
+          ui.say('지뢰 장전됨 — 물러나세요', m.time, 1.8);
+          return sound.armed();
+        }
+        if (e.ev === 'blast') {
+          if (e.v) ui.note(`지뢰 폭발 · ${e.v.kind === 'tank' ? '궤도 파손' : '차체 파괴'}`, 'side', e.killed, m.time);
+          if (!e.killed) this.boom(e.at, true);
+          return;
+        }
+        ui.say(e.ev === 'bad' ? '이 자리에는 묻을 수 없습니다' : '남은 지뢰가 없습니다', m.time, 1.8);
+        return sound.dry();
+      case 'wreck':
+        // 로켓이 아닌 것으로 부서진 차도 로켓 격파와 똑같이 터지고 무전이 온다
+        if (e.by === 'fire') ui.note('엔진 화재', 'rear', true, m.time);
+        this.boom({ x: e.v.x, y: 0.9, z: e.v.z }, true);
+        if (m.left) this.chat(CAMPAIGN12.lines.kill);
+        return;
       case 'done':
         hud.banner('교차로 사수!', 'ally');
         sound.captured();
@@ -246,6 +307,22 @@ export class AntitankFront extends SkyMission<ArmorView> {
   kill(n = 1): number {
     return this.on ? this.mission!.kill(this.game.sim, n) : 0;
   }
+  launch(): boolean {
+    if (!this.on) return false;
+    // 파도 사이라면 다음 차를 바로 불러 노릴 것이 있게 한다
+    this.mission!.rouse(this.game.sim);
+    return this.mission!.launch(this.game.sim);
+  }
+  dive(): boolean {
+    return this.on && this.mission!.dive();
+  }
+  placeMine(x?: number, z?: number): number | null {
+    if (!this.on || ![x ?? 0, z ?? 0].every(Number.isFinite)) return null;
+    return this.mission!.placeMine(this.game.sim, x === undefined || z === undefined ? undefined : { x, z })?.id ?? null;
+  }
+  blastMine(id?: number): number | null {
+    return this.on ? (this.mission!.blastMine(this.game.sim, id)?.id ?? null) : null;
+  }
   complete(): boolean {
     const m = this.mission!;
     if (!this.on || m.over) return false;
@@ -258,17 +335,21 @@ export class AntitankFront extends SkyMission<ArmorView> {
   state() {
     const m = this.on ? this.mission : null;
     if (!m) {
-      return { active: false, wave: 0, waves: WAVES.length, rockets: 0, loaded: false, reload: 0, hp: 0, left: 0, killed: 0, total: ARMOR_TOTAL, fired: 0, done: false, failed: false, sec: 0, hits: { front: 0, side: 0, rear: 0 }, sight: null, vehicles: [], flying: 0 };
+      return { active: false, wave: 0, waves: WAVES.length, rockets: 0, loaded: false, reload: 0, hp: 0, left: 0, killed: 0, total: ARMOR_TOTAL, fired: 0, done: false, failed: false, sec: 0, hits: { front: 0, side: 0, rear: 0 }, sight: null, vehicles: [], flying: 0, drone: { count: 0, active: false, phase: 'idle', battery: 0, targetId: null, spot: null, dives: 0, kills: 0 }, mines: [], minesLeft: 0, fires: [] };
     }
     const { sim } = this.game;
     const sight = m.over ? null : m.sight(sim);
+    const { drone: q } = m;
     return {
       active: true, wave: m.wave, waves: WAVES.length, rockets: m.launcher.left, loaded: m.launcher.loaded, reload: r2(m.launcher.reloadT), hp: Math.max(0, Math.ceil(sim.player.hp)),
       left: m.left, killed: m.killed, total: ARMOR_TOTAL, fired: m.fired, done: m.done, failed: m.failed || !sim.player.alive, sec: r2(m.time), zoomed: sim.player.ads > 0.6, kick: r2(m.kick),
       hits: { ...m.hits }, kills: { ...m.kills }, approach: m.approach?.range ?? null,
       sight: sight && { id: sight.v.id, kind: sight.v.kind as string, zone: sight.zone as string, hit: sight.hit, range: Math.round(sight.range) },
-      vehicles: m.vehicles.map((q) => ({ id: q.id, kind: q.kind as string, hp: Math.ceil(q.hp), alive: q.alive, ...at2(q), heading: r2(q.heading), speed: r2(q.speed), sees: q.sees, zone: q.zone as string | null })),
+      vehicles: m.vehicles.map((q) => ({ id: q.id, kind: q.kind as string, hp: Math.ceil(q.hp), alive: q.alive, ...at2(q), heading: r2(q.heading), speed: r2(q.speed), sees: q.sees, zone: q.zone as string | null, burn: r2(q.burnT), trackedT: r2(q.trackedT) })),
       flying: m.rockets.length,
+      drone: { count: q.count, active: q.active, phase: q.phase as string, battery: r2(q.battery), targetId: q.target?.id ?? null, spot: q.active ? (q.spot as string) : null, dives: q.dives, kills: q.kills },
+      mines: m.mines.mines.map((b) => ({ id: b.id, ...at2(b), state: b.state as string, armed: b.armed })), minesLeft: m.mines.left,
+      fires: sim.fire.zones.map((f) => ({ ...at2(f), r: r2(f.r), life: r2(f.life), age: r2(f.age) })),
     };
   }
 }

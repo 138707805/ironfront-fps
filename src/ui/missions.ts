@@ -1,5 +1,7 @@
 import type * as THREE from 'three';
 import type { Airdrop } from '../core/airdrop';
+import { DRONE, spotAt, SPOT_TEXT } from '../core/atdrone';
+import { MINE, mineProgress } from '../core/atmine';
 import { ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
 import { BOMBER, type Bomber } from '../core/bomber';
 import { DOORS, sectorAt, SECTORS, type CqbMission } from '../core/cqb';
@@ -264,8 +266,8 @@ export class CqbUi extends SkyUi {
   constructor() {
     super('cqb');
   }
-  /** near: 소리를 듣고 다가오는 적, nade: 발밑의 수류탄, door: 손이 닿는 문의 안내 */
-  update(m: CqbMission, p: Vec3 & { hp: number }, cam: THREE.PerspectiveCamera, { near, nade, door }: { near: boolean; nade: boolean; door: string }): void {
+  /** near: 소리를 듣고 다가오는 적, nade: 발밑의 수류탄, door: 손이 닿는 문의 안내, ways: 밀지 당길지 고르는 단추를 띄울지 */
+  update(m: CqbMission, p: Vec3 & { hp: number }, cam: THREE.PerspectiveCamera, { near, nade, door, ways }: { near: boolean; nade: boolean; door: string; ways: boolean }): void {
     const { sector } = m;
     text(this.q('sector'), `구역 ${sector.no}/${SECTORS.length} · ${sector.name}`);
     text(this.q('enemies'), `남은 적 ${m.left}`);
@@ -279,6 +281,9 @@ export class CqbUi extends SkyUi {
     const alarm = [near && '적 접근', nade && '수류탄!'].filter(Boolean).join(' · ');
     if (alarm) this.warn(alarm, m.time, 0.3);
     text(this.q('hint'), door);
+    // 두 갈래 단추가 뜨면 같은 말을 적은 안내 줄은 읽어 주기만 한다
+    this.q('hint').classList.toggle('sr', ways);
+    this.q('doors').hidden = !ways;
     this.vital(p.hp);
     this.clock(m.time);
   }
@@ -288,6 +293,7 @@ const SIGHT_TEXT: Record<ArmorZone, string> = { front: '정면 · 도탄', side:
 /** 제10막: 발사기와 조준경, 부위 판정, 다가오는 장갑 */
 export class AtkUi extends SkyUi {
   private hitEnd = 0;
+  private readonly pits = [...this.hud.querySelectorAll<HTMLElement>('.lock-on.pit')];
   constructor() {
     super('atk');
   }
@@ -296,8 +302,12 @@ export class AtkUi extends SkyUi {
     this.hitEnd = 0;
   }
   strike(zone: ArmorZone, killed: boolean, time: number): void {
+    this.note(ZONE_TEXT[zone], zone, killed, time);
+  }
+  /** 맞힌 결과 한 줄. zone은 글자판의 색이다. */
+  note(msg: string, zone: ArmorZone, killed: boolean, time: number): void {
     const el = this.q('hit');
-    text(el, ZONE_TEXT[zone] + (killed ? ' · 격파' : ''));
+    text(el, msg + (killed ? ' · 격파' : ''));
     el.dataset.zone = zone;
     this.hitEnd = time + 2;
     const mark = this.q('mark');
@@ -338,7 +348,34 @@ export class AtkUi extends SkyUi {
       mark.style.setProperty('--s', `${Math.round(clamp((innerHeight * 3.4) / sight!.range / Math.tan((cam.fov * Math.PI) / 360), 26, 260))}px`);
     }
     this.q('hit').classList.toggle('show', m.time < this.hitEnd);
+    this.gear(m, cam);
     this.vital(hp);
     this.clock(m.time);
+  }
+  /** 공격 드론과 지뢰: 남은 수, 배터리와 매설 막대, 약점과 묻은 자리의 표식 */
+  private gear({ drone: q, mines }: AntitankMission, cam: THREE.PerspectiveCamera): void {
+    const air = this.q('drone-hud');
+    air.dataset.state = q.phase;
+    text(air.querySelector('b')!, `드론 ${q.count}`);
+    text(air.querySelector('span')!, !q.active ? '대기' : `${q.phase === 'dive' ? '돌입' : '비행'} · ${q.target ? SPOT_TEXT[q.spot] : '표적 없음'}`);
+    bar(air, q.active ? q.battery / DRONE.battery : q.count ? 1 : 0);
+    air.classList.toggle('low', q.active && q.battery < 3);
+    const aim = this.q('drone-mark');
+    this.pin(aim, q.active && q.target ? spotAt(q.target, q.spot) : null, cam, false);
+    if (q.target) text(aim.lastElementChild!, SPOT_TEXT[q.spot]);
+
+    const pit = this.q('mine-hud');
+    const live = mines.mines.filter((b) => b.state === 'placing' || b.state === 'armed');
+    const last = live.at(-1);
+    const busy = last && !last.armed;
+    pit.dataset.state = busy ? 'busy' : live.length ? 'armed' : 'idle';
+    text(pit.querySelector('b')!, `지뢰 ${mines.left}`);
+    text(pit.querySelector('span')!, last?.state === 'placing' ? '묻는 중' : busy ? '장전 중' : live.length ? `장전됨 ${live.length}` : '대기');
+    bar(pit, last?.state === 'placing' ? mineProgress(last) : busy ? (last.t - MINE.place) / MINE.arm : mines.left || live.length ? 1 : 0);
+    this.pits.forEach((el, i) => {
+      const b = live[i];
+      this.pin(el, b ? { x: b.x, y: b.y + 0.2, z: b.z } : null, cam, false);
+      if (b) text(el.lastElementChild!, b.armed ? '지뢰' : '장전 중');
+    });
   }
 }
