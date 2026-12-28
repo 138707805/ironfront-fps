@@ -1,0 +1,156 @@
+import * as THREE from 'three';
+import { BOMBER, MATES, type Bomber } from '../../core/bomber';
+import { damp, lerp, wrapAngle, type Vec3 } from '../../core/math';
+import { GeoBuilder } from '../build';
+import { Discs, Fleet, Shots } from '../planes';
+import { Clouds, CloudSea } from '../sky';
+
+const RAIDERS = 9;
+const BOMBS = 5;
+const IRON = 0x2c3133;
+const EDGE = 0x4b5356;
+
+/** 쌍열 기관총과 터렛 뼈대. 원점이 눈이고 -z가 총구 쪽이다. */
+function gunGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder();
+  for (const s of [-1, 1]) {
+    const x = s * 0.4;
+    // 몸통, 덮개, 구멍 뚫린 방열통, 총열, 소염기
+    b.b(x, -0.42, -0.95, 0.17, 0.2, 0.9, IRON).b(x, -0.31, -0.95, 0.13, 0.05, 0.7, EDGE).b(x, -0.41, -0.52, 0.12, 0.13, 0.1, EDGE);
+    b.tube(x, -0.4, -1.95, 0.062, 1.15, EDGE, 10).tube(x, -0.4, -2.65, 0.036, 0.6, IRON, 8).tube(x, -0.4, -2.98, 0.052, 0.14, IRON, 8, 0.04);
+    for (let i = 0; i < 6; i++) b.tube(x, -0.4, -1.5 - i * 0.17, 0.071, 0.045, IRON, 10);
+    // 바깥으로 나가는 탄띠와 탄통
+    for (let i = 0; i < 6; i++) b.b(x + s * (0.12 + i * 0.045), -0.4 - i * i * 0.012, -0.9, 0.035, 0.05, 0.16, i % 2 ? 0xb58a3c : 0x8c6a2e, 0, 0, -s * i * 0.12);
+    b.b(x + s * 0.46, -0.72, -0.85, 0.22, 0.34, 0.5, 0x4a5a48);
+    b.b(x * 0.55, -0.55, -0.8, 0.3, 0.06, 0.08, EDGE);
+  }
+  b.b(0, -0.56, -0.72, 0.62, 0.1, 0.16, IRON).b(0, -0.66, -0.6, 0.12, 0.26, 0.12, IRON);
+  return b.build();
+}
+/** 눈을 감싸는 유리 덮개의 살: 화면 가운데는 비우고 가장자리만 지난다 */
+function frameGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder();
+  const R = 1.55;
+  const rib = (yaw: number, from: number, to: number): void => {
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const [p, q] = [lerp(from, to, i / n), lerp(from, to, (i + 1) / n)];
+      const at = (a: number): [number, number, number] => [Math.sin(yaw) * Math.cos(a) * R, Math.sin(a) * R, -Math.cos(yaw) * Math.cos(a) * R];
+      b.limb(...at(p), ...at(q), 0.026, 0.026, IRON, 5);
+    }
+  };
+  for (const yaw of [-0.98, 0.98, -2.3, 2.3]) rib(yaw, -0.62, 1.15);
+  const ring = (pitch: number): void => {
+    const n = 30;
+    for (let i = 0; i < n; i++) {
+      const at = (k: number): [number, number, number] => [Math.sin((k / n) * 6.2832) * Math.cos(pitch) * R, Math.sin(pitch) * R, -Math.cos((k / n) * 6.2832) * Math.cos(pitch) * R];
+      b.limb(...at(i), ...at(i + 1), 0.03, 0.03, IRON, 5);
+    }
+  };
+  ring(-0.62);
+  ring(1.15);
+  return b.build();
+}
+const bombGeo = (): THREE.BufferGeometry => {
+  const b = new GeoBuilder().ball(0, 0, 0, 0.34, 0x3c4540, 8, 1, 1, 2.2);
+  for (const a of [0, Math.PI / 2]) b.b(0, 0, 0.92, 0.62, 0.03, 0.4, 0x2a302d, 0, 0, a);
+  return b.build();
+};
+
+/** 제6막의 하늘: 구름 바다 위를 나는 편대와 터렛. 앞이 -z이고 구름이 뒤로 흐른다. */
+export class BomberView {
+  readonly group = new THREE.Group();
+  private readonly discs = new Discs(4 * (MATES.length + 1) + RAIDERS);
+  private readonly bombers = new Fleet('bomber', MATES.length + 1, this.discs);
+  private readonly raiders = new Fleet('raider', RAIDERS, this.discs);
+  private readonly shots = new Shots(90, 15);
+  private readonly sea: CloudSea;
+  private readonly clouds: Clouds;
+  private readonly turret = new THREE.Group();
+  private readonly guns = new THREE.Mesh(gunGeo(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x111417 }));
+  private readonly bombs = new THREE.InstancedMesh(bombGeo(), new THREE.MeshLambertMaterial({ vertexColors: true }), BOMBS * (MATES.length + 1));
+  private readonly bank = new Map<number, { yaw: number; bank: number }>();
+  private kick = 0;
+  private fallT = -1;
+  private readonly tip = new THREE.Vector3();
+  private readonly m = new THREE.Matrix4();
+
+  constructor(mobile: boolean) {
+    this.sea = new CloudSea(4600, mobile);
+    this.sea.mesh.position.y = -240;
+    this.clouds = new Clouds(mobile ? 16 : 26, 1500, [420, 520], [60, 150], 0.9);
+    this.turret.add(this.guns, new THREE.Mesh(frameGeo(), this.guns.material));
+    this.turret.position.set(BOMBER.eye.x, BOMBER.eye.y, BOMBER.eye.z);
+    this.turret.rotation.order = 'YXZ';
+    this.bombs.frustumCulled = false;
+    this.bombs.visible = false;
+    this.group.add(this.sea.mesh, this.clouds.mesh, this.bombers.mesh, this.raiders.mesh, this.discs.mesh, this.shots.mesh, this.turret, this.bombs);
+  }
+
+  point(p: Vec3): THREE.Vector3 {
+    return new THREE.Vector3(p.x, p.y, p.z);
+  }
+  /** 총구의 월드 좌표 */
+  muzzle(side: 1 | -1): THREE.Vector3 {
+    return this.turret.localToWorld(this.tip.set(side * 0.4, -0.4, -3.2));
+  }
+  recoil(_side: 1 | -1): void {
+    this.kick = 1;
+  }
+  release(): void {
+    this.fallT = 0;
+  }
+
+  update(b: Bomber, dt: number, time: number, alt: number): void {
+    this.group.position.y = alt;
+    // 새 판이면 떨어지던 폭탄을 걷는다
+    if (!b.bombed) this.fallT = -1;
+    this.sea.at.y -= 74 * dt;
+    this.sea.gap.value = lerp(this.sea.gap.value, b.wave >= 3 ? 1 : 0.25, damp(0.4, dt));
+    this.clouds.drift.z = (this.clouds.drift.z + 74 * dt) % 1500;
+
+    this.kick = Math.max(0, this.kick - dt * 14);
+    this.turret.rotation.set(b.pitch, b.yaw, 0);
+    this.guns.position.z = this.kick * 0.05;
+
+    this.discs.begin();
+    this.bombers.begin();
+    this.bombers.put({ x: 0, y: 0, z: 0, yaw: 0 }, time * 23);
+    MATES.forEach((p, i) => {
+      // 편대는 줄에 매단 듯 조금씩 오르내린다. 많이 깎이면 뒤처진 기체가 기운다.
+      const hurt = i === 2 ? 1 - Math.min(1, b.formation / 60) : 0;
+      this.bombers.put({ x: p.x + Math.sin(time * 0.31 + i * 2) * 0.8, y: p.y + Math.sin(time * 0.43 + i * 1.7) * 0.9 - hurt * 2, z: p.z + Math.sin(time * 0.23 + i) * 1.2, yaw: Math.sin(time * 0.2 + i) * 0.012, bank: Math.sin(time * 0.37 + i * 2.2) * 0.025 + hurt * 0.12 }, time * 23 + i);
+    });
+    this.bombers.end();
+    this.raiders.begin();
+    for (const p of b.raiders) {
+      if (p.state === 'gone') continue;
+      const yaw = Math.atan2(-p.vx, -p.vz);
+      const pitch = Math.atan2(p.vy, Math.hypot(p.vx, p.vz));
+      const was = this.bank.get(p.id) ?? { yaw, bank: 0 };
+      const turn = dt ? wrapAngle(yaw - was.yaw) / dt : 0;
+      const bank = p.state === 'falling' ? was.bank + dt * 3.4 : lerp(was.bank, Math.max(-1.25, Math.min(1.25, turn * 1.5)), damp(5, dt));
+      this.bank.set(p.id, { yaw, bank });
+      this.raiders.put({ x: p.x, y: p.y, z: p.z, yaw, pitch, bank }, p.state === 'falling' ? null : time * 27 + p.id, 1.25);
+    }
+    this.raiders.end();
+    this.discs.end();
+    this.shots.update(b.rounds, BOMBER.eye);
+
+    if (this.fallT >= 0) this.rain(dt);
+    this.bombs.visible = this.fallT >= 0;
+  }
+  private rain(dt: number): void {
+    this.fallT += dt;
+    if (this.fallT > 8) this.fallT = -1;
+    [{ x: 0, y: 0, z: 0 }, ...MATES].forEach((p, i) => {
+      for (let k = 0; k < BOMBS; k++) {
+        const t = Math.max(0, this.fallT - k * 0.22 - i * 0.12);
+        const s = t ? 1 : 0.0001;
+        this.m.makeRotationX(-Math.min(1.35, t * 0.5)).scale(new THREE.Vector3(s, s, s)).setPosition(p.x + (k % 2 ? 0.5 : -0.5), p.y - 1.4 - 4.9 * t * t, p.z + t * t * 1.4);
+        this.bombs.setMatrixAt(i * BOMBS + k, this.m);
+      }
+    });
+    this.bombs.instanceMatrix.needsUpdate = true;
+  }
+}

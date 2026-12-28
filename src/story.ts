@@ -283,6 +283,13 @@ export const ENDINGS = {
 /** 말한 사람과 한 마디 */
 export type Line = readonly [by: string, text: string];
 
+/** 들판 맵의 세 거점. 통합 캠페인의 새 막에서만 쓴다. */
+export const FIELD_PLACES: readonly Place[] = [
+  { id: 'A', name: '들판 방어선', short: '방어선', role: '제5막', about: '시내로 들어가는 길목의 참호와 모래주머니입니다.' },
+  { id: 'B', name: '강나루', short: '강나루', role: '제7막 집결지', about: '얕은 강을 건너는 나무다리 앞의 빈터입니다.' },
+  { id: 'C', name: '절벽 뒤 마을', short: '마을', role: '제7막 목표', about: '코브라의 보급이 쌓인 작은 마을입니다.' },
+];
+
 /* ---------- 해안 상륙작전 ---------- */
 /** 해안 모드의 글. 시가전과 같은 자리에 같은 모양으로 쓰인다. */
 export const DAWN = {

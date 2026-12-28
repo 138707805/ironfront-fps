@@ -277,8 +277,9 @@ export class AirdropMission implements Mission {
     for (const j of drop.jumpers) {
       const s = this.soldier(sim, j);
       if (s.alive || (j.state !== 'fall' && j.state !== 'ground')) continue;
-      drop.shot(j, sim.player.kills > this.kills);
-      this.kills = sim.player.kills;
+      const mine = sim.player.kills > this.kills;
+      if (mine) this.kills++;
+      drop.shot(j, mine);
     }
     this.kills = sim.player.kills;
     drop.step(dt);

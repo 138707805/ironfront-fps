@@ -29,6 +29,9 @@ const AIR = { fog: 0.0021, lowFog: 0.0004 } as const;
  */
 export class TankFront {
   battle: TankBattle | null = null;
+  get clock(): number {
+    return this.battle?.time ?? 0;
+  }
   /** 이 전장을 비추는 중 */
   on = false;
   private readonly ui = new TankUi();

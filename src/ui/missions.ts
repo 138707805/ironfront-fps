@@ -1,0 +1,248 @@
+import type * as THREE from 'three';
+import type { Airdrop } from '../core/airdrop';
+import { BOMBER, type Bomber } from '../core/bomber';
+import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
+import { DROP, type Drop } from '../core/drop';
+import { gap } from '../core/flight';
+import { clamp, type Vec3 } from '../core/math';
+import { project } from './multiview';
+
+const text = (el: Element, s: string): void => {
+  if (el.textContent !== s) el.textContent = s;
+};
+const bar = (el: Element, k: number): void => void ((el.querySelector('.bar i') as HTMLElement).style.transform = `scaleX(${clamp(k, 0, 1).toFixed(3)})`);
+/** 화면 밖 표식이 가장자리에서 물러서는 폭 */
+const EDGE = { x: 34, top: 0.27, bottom: 0.7 } as const;
+
+/** 새 네 막의 HUD가 함께 쓰는 것: 한 줄 안내, 경고, 명중 표시, 깎일 때의 깜빡임 */
+abstract class SkyUi {
+  protected readonly hud: HTMLElement;
+  private readonly found = new Map<string, HTMLElement>();
+  private msgEnd = 0;
+  private warnEnd = 0;
+
+  constructor(private readonly name: string) {
+    this.hud = document.getElementById(`${name}-hud`)!;
+  }
+  protected q(part: string): HTMLElement {
+    const id = `${this.name}-${part}`;
+    let el = this.found.get(id);
+    if (!el) this.found.set(id, (el = this.hud.querySelector<HTMLElement>(`[data-testid="${id}"]`) ?? document.getElementById(id)!));
+    return el;
+  }
+  reset(): void {
+    this.msgEnd = this.warnEnd = 0;
+    this.hud.querySelectorAll('.show, .hurt, .low').forEach((el) => el.classList.remove('show', 'hurt', 'low'));
+  }
+  /** 잠깐 떴다 사라지는 한 줄 */
+  say(msg: string, time: number, sec = 2.6): void {
+    text(this.q('msg'), msg);
+    this.msgEnd = time + sec;
+  }
+  warn(msg: string, time: number, sec = 2.6): void {
+    text(this.q('warn').lastElementChild!, msg);
+    this.warnEnd = time + sec;
+  }
+  private flash(el: HTMLElement, cls: string): void {
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+  hit(dead: boolean): void {
+    const el = this.q('hit');
+    el.classList.toggle('dead', dead);
+    this.flash(el, 'show');
+  }
+  protected blink(part: string): void {
+    this.flash(this.q(part), 'hurt');
+  }
+  protected clock(time: number): void {
+    this.q('msg').classList.toggle('show', time < this.msgEnd);
+    this.q('warn').classList.toggle('show', time < this.warnEnd);
+  }
+  /** 표식을 화면에 놓는다. 화면 밖이면 가장자리에 붙여 돌아볼 쪽을 가리킨다. */
+  protected pin(el: HTMLElement, at: Vec3 | null, cam: THREE.PerspectiveCamera, edge = true): boolean {
+    const p = at && project(at, cam);
+    const show = !!p && (p.on || edge);
+    el.classList.toggle('show', show);
+    if (!show) return false;
+    const [w, h] = [innerWidth, innerHeight];
+    el.classList.toggle('off', !p!.on);
+    const [x, y] = p!.on ? [p!.sx, p!.sy] : [clamp(p!.sx, EDGE.x, w - EDGE.x), clamp(p!.sy, h * EDGE.top, h * EDGE.bottom)];
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    el.style.setProperty('--a', `${Math.atan2(p!.sy - h / 2, p!.sx - w / 2).toFixed(3)}rad`);
+    return p!.on;
+  }
+}
+
+/** 제5막: 보병 HUD 위에 얹는 방어선의 형편 */
+export class AirdropUi extends SkyUi {
+  constructor() {
+    super('airdrop');
+  }
+  alert(msg: string, time: number): void {
+    this.warn(msg, time, 3);
+  }
+  pulse(): void {
+    this.blink('line');
+  }
+  update(drop: Airdrop): void {
+    text(this.q('objective'), drop.done ? '방어선 사수' : drop.failed ? '방어선 돌파' : drop.falling.length ? '낙하산이 땅에 닿기 전에 떨어뜨리세요' : drop.grounded.length ? '착지한 적을 소탕하세요' : '동쪽 하늘을 살피세요');
+    text(this.q('wave'), `${drop.wave}/${drop.waves}파`);
+    text(this.q('inbound'), String(drop.inbound));
+    text(this.q('downed'), String(drop.downed));
+    text(this.q('landed'), String(drop.landed));
+    const line = this.q('line');
+    const hp = Math.ceil(drop.lineHp);
+    text(line.firstElementChild!, `방어선 ${hp}`);
+    line.classList.toggle('low', hp <= 35);
+    bar(line, hp / 100);
+    this.clock(drop.time);
+  }
+}
+
+/** 제6막: 터렛의 조준선, 과열, 편대 */
+export class BomberUi extends SkyUi {
+  constructor() {
+    super('bomber');
+  }
+  pulse(): void {
+    this.blink('formation');
+  }
+  update(b: Bomber, cam: THREE.PerspectiveCamera, alt: number): void {
+    const hp = Math.ceil(b.formation);
+    const form = this.q('formation');
+    text(form.firstElementChild!, `편대 ${hp}`);
+    form.classList.toggle('low', hp <= 35);
+    bar(form, hp / BOMBER.formation);
+    text(this.q('wave'), `${b.wave}/${b.waves}파`);
+    text(this.q('kills'), `격추 ${b.kills}/${b.total}`);
+    const heat = this.q('heat');
+    heat.dataset.level = b.overheated ? 'lock' : b.heat > 65 ? 'hot' : '';
+    heat.setAttribute('aria-valuenow', String(Math.round(b.heat)));
+    text(this.q('status'), b.status);
+    bar(heat, b.heat / 100);
+
+    const f = b.focus;
+    const lead = f && b.lead(f);
+    const up = (p: Vec3): Vec3 => ({ x: p.x, y: p.y + alt, z: p.z });
+    const near = !!lead && lead.t < BOMBER.life;
+    this.pin(this.q('lead'), near ? up(lead) : null, cam, false);
+    const mark = this.q('focus');
+    const seen = this.pin(mark, f && up(f), cam);
+    if (f) text(mark.lastElementChild!, `${Math.round(gap(f, BOMBER.eye))}m`);
+    if (f) mark.style.setProperty('--s', `${Math.round(clamp(9000 / gap(f, BOMBER.eye), 24, 120))}px`);
+    this.q('reticle').classList.toggle('lock', seen && near);
+    this.clock(b.time);
+  }
+}
+
+/** 제7막: 고도, 집결지, 바람, 경고 */
+export class DropUi extends SkyUi {
+  private resultEnd = 0;
+  constructor() {
+    super('drop');
+  }
+  override reset(): void {
+    super.reset();
+    this.resultEnd = 0;
+    text(this.q('result'), '');
+  }
+  pulse(): void {
+    this.blink('hp');
+  }
+  landed(error: number, inside: boolean): void {
+    this.q('result').innerHTML = `<b>${inside ? '집결지 착지' : '집결지 밖 착지'}</b><span>착지 오차 ${error.toFixed(1)}m</span>`;
+    this.q('result').classList.toggle('good', inside);
+    this.resultEnd = performance.now() + 6000;
+  }
+  /** foes: 땅에 내려 총을 든 뒤 남은 적. 하늘에 있으면 null. */
+  update(drop: Drop, cam: THREE.PerspectiveCamera, foes: number | null, manned: boolean): void {
+    const { zone } = DROP;
+    const plane = drop.phase === 'plane';
+    this.q('result').classList.toggle('show', performance.now() < this.resultEnd);
+    this.hud.dataset.phase = drop.phase;
+    text(this.q('objective'), foes === null ? '' : foes ? `마을의 적 소대를 몰아내세요 · 남은 적 ${foes}명` : '마을 확보');
+    this.clock(drop.time);
+    if (!manned || drop.phase === 'ground') {
+      this.q('mark').classList.remove('show');
+      this.q('warn').classList.remove('show');
+      if (drop.phase === 'ground') text(this.q('hint'), '');
+      return;
+    }
+    text(this.q('alt').lastElementChild!, `${Math.round(drop.alt)}m`);
+    text(this.q('zone').lastElementChild!, `집결지 ${Math.round(drop.distance)}m`);
+    this.q('zone').classList.toggle('in', drop.distance < zone.r);
+    const { x, z } = drop.wind;
+    const wind = this.q('wind');
+    text(wind.lastElementChild!, `바람 ${Math.hypot(x, z).toFixed(1)}m/s`);
+    // 화살표는 보는 쪽을 위로 두고 바람이 부는 쪽을 가리킨다
+    const yaw = cam.rotation.y;
+    wind.style.setProperty('--a', `${Math.atan2(x * Math.cos(yaw) - z * Math.sin(yaw), -x * Math.sin(yaw) - z * Math.cos(yaw)).toFixed(2)}rad`);
+    const hp = this.q('hp');
+    hp.classList.toggle('low', drop.hp <= 50);
+    text(hp.firstElementChild!, `몸 상태 ${Math.ceil(drop.hp)}`);
+    bar(hp, drop.hp / 100);
+    const lit = this.q('expose');
+    lit.dataset.level = drop.expose > DROP.danger ? 'lock' : drop.expose > 0.2 ? 'hot' : '';
+    bar(lit, drop.expose);
+    text(this.q('hint'), plane
+      ? drop.green ? (document.body.classList.contains('touch') ? '초록 불 — 강하 단추를 누르세요' : '초록 불 — Space로 뛰세요') : drop.door > 0.1 ? '문 앞에 서서 초록 불을 기다리세요' : '강하 준비'
+      : drop.canopy < 0.5 ? '낙하산이 펴진다' : drop.distance < zone.r ? '원 안입니다 — 그대로 버티세요' : '불빛 원으로 몸을 당기세요');
+    this.pin(this.q('mark'), plane ? null : { x: zone.x, y: 0.5, z: zone.z }, cam);
+    text(this.q('mark').lastElementChild!, `${Math.round(drop.distance)}m`);
+    // 빛에 드러나 있는 동안에는 경고가 꺼지지 않는다
+    if (drop.phase === 'fall' && drop.expose > DROP.danger) this.q('warn').classList.add('show');
+  }
+}
+
+/** 제8막: 조종석 계기와 적기 표식 */
+export class DuelUi extends SkyUi {
+  private readonly marks: HTMLElement[];
+  constructor() {
+    super('dogfight');
+    const box = this.q('marks');
+    box.innerHTML = '<div class="foe"><i></i><b></b></div>'.repeat(6);
+    this.marks = [...box.children] as HTMLElement[];
+  }
+  pulse(): void {
+    this.blink('hp');
+  }
+  update(g: Dogfight, cam: THREE.PerspectiveCamera): void {
+    const { me } = g;
+    const hp = this.q('hp');
+    text(hp.firstElementChild!, `기체 ${Math.ceil(me.hp)}`);
+    hp.classList.toggle('low', me.hp <= 35);
+    bar(hp, me.hp / DUEL.hp);
+    text(this.q('ally'), `아군 ${g.mates.length}/${DUEL_MATES}기`);
+    text(this.q('kills'), `격추 ${g.kills}/${g.total}`);
+    text(this.q('left'), `${Math.max(1, g.wave)}/${g.waves}파 · 남은 적 ${g.total - g.downed}기`);
+    const speed = this.q('speed');
+    text(speed.firstElementChild!, `${Math.round(me.speed * 3.6)}`);
+    speed.classList.toggle('burn', g.burning);
+    bar(speed, g.boost);
+    text(this.q('alt'), `고도 ${Math.round(me.y)}m`);
+
+    const f = g.focus;
+    const lead = f && g.lead(f);
+    const near = !!f && !!lead && gap(f, me) < DUEL.range;
+    const on = this.pin(this.q('lead'), near ? lead : null, cam, false);
+    this.pin(this.q('reticle'), this.bore(g), cam, false);
+    this.q('reticle').classList.toggle('lock', on);
+    const foes = g.foes;
+    this.marks.forEach((el, i) => {
+      const c = foes[i];
+      // 화면 밖의 적은 가장 가까운 것 하나만 가장자리에 띄운다
+      this.pin(el, c ?? null, cam, c === f);
+      el.classList.toggle('main', !!c && c === f);
+      if (c) text(el.lastElementChild!, `${Math.round(gap(c, me))}m`);
+    });
+    if (g.stray) this.warn('싸움터를 벗어났다 — 돌아가세요', g.time, 0.4);
+    this.clock(g.time);
+  }
+  /** 총알이 모이는 자리 */
+  private bore({ me }: Dogfight): Vec3 {
+    const c = Math.cos(me.pitch);
+    return { x: me.x - Math.sin(me.yaw) * c * 200, y: me.y + Math.sin(me.pitch) * 200, z: me.z - Math.cos(me.yaw) * c * 200 };
+  }
+}

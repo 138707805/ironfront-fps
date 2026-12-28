@@ -5,7 +5,7 @@ import type { Vec3 } from '../core/math';
 import type { Mode } from '../core/mode';
 import type { Toast } from '../core/radio';
 import { WEAPON_ORDER, WEAPONS } from '../core/weapons';
-import { ARMORY, BRIEFING, CODEX_TABS, DAWN, FACTIONS, NOVA, OVERVIEW, PLACES, SQUADS, weaponSpec, type CodexTab, type Line, type Member, type Place } from '../story';
+import { ARMORY, BRIEFING, CODEX_TABS, DAWN, FACTIONS, FIELD_PLACES, NOVA, OVERVIEW, PLACES, SQUADS, weaponSpec, type CodexTab, type Line, type Member, type Place } from '../story';
 import { showTab, wireTabs } from './tabs';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -34,7 +34,7 @@ export class StoryUi {
   /* ---------- 브리핑 ---------- */
   setMode(mode: Mode): void {
     [...$('brief-points').children].forEach((el, i) => {
-      const p = (mode === 'landing' ? DAWN.places : PLACES)[i]!;
+      const p = (mode === 'landing' ? DAWN.places : mode === 'field' ? FIELD_PLACES : PLACES)[i]!;
       el.innerHTML = `<b>${p.id}</b>${p.name}`;
     });
   }

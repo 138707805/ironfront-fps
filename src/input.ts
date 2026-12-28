@@ -9,6 +9,8 @@ const STICK_R = 48;
 const MAX_PITCH = 1.5;
 /** 전차 기관총 단추가 눌린 것으로 치는 자판. PC에서는 우클릭과 이 키가 같은 일을 한다. */
 export const MG_KEY = 'KeyE';
+/** 전투기 부스트 단추도 PC의 이 키로 친다 */
+export const BOOST_KEY = 'ShiftLeft';
 
 export interface InputHooks {
   playing(): boolean;
@@ -274,6 +276,9 @@ export class Input {
     button('t-drone', () => this.hooks.drone());
     button('t-tank-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
     button('t-tank-zoom', () => (this.pressed.ads = true));
+    for (const id of ['t-bomber-fire', 't-dogfight-fire']) button(id, () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
+    button('t-drop-jump', () => (this.pressed.fire = true));
+    button('t-dogfight-boost', () => this.keys.add(BOOST_KEY), () => this.keys.delete(BOOST_KEY));
     button('t-tank-mg', () => this.keys.add(MG_KEY), () => this.keys.delete(MG_KEY));
   }
 }

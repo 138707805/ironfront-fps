@@ -216,7 +216,9 @@ export class SoldierView {
       const moved = Math.min(1, Math.hypot(s.x - o.x, s.z - o.z));
       o.x = s.x;
       o.z = s.z;
-      const speed = dt > 0 ? moved / dt : 0;
+      // 낙하산에 매달린 동안에는 뛰는 자세가 아니라 두 팔을 들고 다리를 늘어뜨린다
+      const hang = s.chute ? 1 : 0;
+      const speed = dt > 0 && !hang ? moved / dt : 0;
       const k = damp(10, dt);
       o.phase += moved * 2.35;
       o.run += (clamp(speed / PHYS.sprint, 0, 1) - o.run) * k;
@@ -246,7 +248,7 @@ export class SoldierView {
       const kick = Math.max(0, 1 - (sim.time - s.shotAt) * 12) * 0.05;
       // 수류탄 투척 준비: 팔을 치켜든다
       const wind = s.brain && s.brain.windT > 0 && !dead ? Math.sin(Math.PI * (1 - s.brain.windT / BOT_NADE.windup) * 0.75) : 0;
-      trs(a, 0, 0.5, kick, s.pitch - lean - o.run * (1 - s.ads) * 0.55 - reload - fall * 0.8 + wind * 1.5 - flinch * 0.35, o.run * (1 - s.ads) * 0.5 - wind * 0.5, reload * 0.6).premultiply(body);
+      trs(a, 0, 0.5, kick, s.pitch - lean - o.run * (1 - s.ads) * 0.55 - reload - fall * 0.8 + wind * 1.5 - flinch * 0.35 + hang * 1.7, o.run * (1 - s.ads) * 0.5 - wind * 0.5, reload * 0.6).premultiply(body);
       mesh.arms.setMatrixAt(i, a);
       if (!dead) o.drop = null;
       else if (!o.drop) {
@@ -262,8 +264,9 @@ export class SoldierView {
 
       for (const side of [0, 1]) {
         const w = Math.sin(o.phase + side * Math.PI);
-        const thigh = w * 0.85 * o.run + o.crouch * (side ? 1.25 : 0.35) + fall * (side ? 0.3 : -0.1);
-        const knee = -Math.max(0, -Math.cos(o.phase + side * Math.PI)) * 1.25 * o.run - o.crouch * (side ? 1.35 : 1.5) - fall * 0.25;
+        const sway = hang * (0.32 + Math.sin(sim.time * 1.6 + s.id + side * 2.4) * 0.2);
+        const thigh = w * 0.85 * o.run + o.crouch * (side ? 1.25 : 0.35) + fall * (side ? 0.3 : -0.1) + sway;
+        const knee = -Math.max(0, -Math.cos(o.phase + side * Math.PI)) * 1.25 * o.run - o.crouch * (side ? 1.35 : 1.5) - fall * 0.25 - sway * 1.6;
         trs(a, side ? 0.1 : -0.1, hip, 0, thigh, 0, (side ? 1 : -1) * 0.04).premultiply(base);
         mesh.thigh.setMatrixAt(i * 2 + side, a);
         trs(b, 0, -THIGH, 0, knee, 0, 0).premultiply(a);

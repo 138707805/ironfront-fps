@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALF_X, HALF_Z, STREAM, type Layout, type PointDef, type Prop, type Rect } from '../core/layout';
+import { RIVER } from '../core/fieldmap';
 import type { Sim } from '../core/sim';
 import { DEFAULT_ENV, ENVIRONMENTS, type Environment } from '../core/environment';
 import { damp, noise2, smooth } from '../core/math';
@@ -8,7 +9,7 @@ import { AIR, HAZE_GLSL, makeSky, makeSunGlow, setAir, SUN } from './atmosphere'
 import { addSurface, GeoBuilder, hiddenFaces, NOISE_GLSL, shadowRange, WET } from './build';
 import { CoastView } from './coast';
 import { CoverView } from './covers';
-import { coastTexture, flagAtlas, groundTexture, softDot } from './textures';
+import { coastTexture, fieldTexture, flagAtlas, groundTexture, softDot } from './textures';
 import { Weather } from './weather';
 
 export const TEAM_COLOR = { ally: 0x3c9dff, enemy: 0xff4c38, neutral: 0xd2d3d6 } as const;
@@ -181,7 +182,7 @@ function glows(props: Prop[], colors: number[], time: { value: number }): THREE.
   return m;
 }
 
-function waterMaterial(time: { value: number }): THREE.ShaderMaterial {
+function waterMaterial(time: { value: number }, at: Rect): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     uniforms: { uTime: time, uAir: AIR },
@@ -209,7 +210,7 @@ function waterMaterial(time: { value: number }): THREE.ShaderMaterial {
         vec3 sky = mix(hazeColor(R), AIR_WATER_SKY, smoothstep(0.08, 0.7, R.y));
         vec3 c = mix(AIR_WATER_DEEP, sky, fres);
         c += AIR_GLINT * pow(max(dot(R, SUN), 0.0), 90.0);
-        float edge = min(vP.x - ${STREAM.x0.toFixed(1)}, ${STREAM.x1.toFixed(1)} - vP.x);
+        float edge = min(vP.x - ${at.x0.toFixed(1)}, ${at.x1.toFixed(1)} - vP.x);
         float foam = smoothstep(0.62, 0.75, noise(uv * 3.0 + vec2(0.0, -uTime * 0.7)) + smoothstep(1.4, 0.0, edge) * 0.3);
         c = mix(c, AIR_FOAM, foam * 0.35);
         c = mix(c, hazeColor(V), hazeAmount(ray));
@@ -301,7 +302,7 @@ export class World {
     scene.add(new THREE.Mesh(lit.build(), this.windows));
 
     // --- 바닥 ---
-    const gmat = new THREE.MeshStandardMaterial({ map: layout.coast ? coastTexture() : groundTexture(), roughness: 0.94, metalness: 0 });
+    const gmat = new THREE.MeshStandardMaterial({ map: layout.coast ? coastTexture() : layout.mode === 'field' ? fieldTexture() : groundTexture(), roughness: 0.94, metalness: 0 });
     addSurface(gmat, true, !mobile);
     const ground = new THREE.Mesh(mergeGeometries([
       floor({ x0: -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }, 0),
@@ -315,11 +316,9 @@ export class World {
     this.coast = layout.coast && new CoastView(layout.coast, this.time);
     if (this.coast) scene.add(this.coast.group);
     else {
-      const water = new THREE.Mesh(
-        new THREE.PlaneGeometry(STREAM.x1 - STREAM.x0, HALF_Z - STREAM.z0).rotateX(-Math.PI / 2),
-        waterMaterial(this.time),
-      );
-      water.position.set((STREAM.x0 + STREAM.x1) / 2, 0.05, (STREAM.z0 + HALF_Z) / 2);
+      const at = layout.mode === 'field' ? RIVER : { ...STREAM, z1: HALF_Z };
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(at.x1 - at.x0, at.z1 - at.z0).rotateX(-Math.PI / 2), waterMaterial(this.time, at));
+      water.position.set((at.x0 + at.x1) / 2, 0.05, (at.z0 + at.z1) / 2);
       scene.add(water);
     }
 
