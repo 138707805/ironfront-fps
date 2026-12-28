@@ -106,6 +106,8 @@ function look(sim: Sim, s: Soldier, b: Brain): void {
   let best: Soldier | null = null;
   let bd = SIGHT;
   const eye = eyeOf(s);
+  // 섬광은 플레이어만 던지므로 적의 눈만 먼다
+  const dazed = s.team === 'enemy' ? sim.flash.sightMult(eye) : 1;
   for (const e of sim.soldiers) {
     if (!e.alive || e.team === s.team) continue;
     const dx = e.x - s.x;
@@ -117,7 +119,7 @@ function look(sim: Sim, s: Soldier, b: Brain): void {
     if (e === b.target) d *= 0.7;
     if (!e.brain && sim.sheltered) d *= 2.5;
     const chest = { x: e.x, y: e.y + e.height * 0.7, z: e.z };
-    if (d < bd && !blocked(eye, chest, sim.solids) && (sim.smoke.idle || d < SIGHT * sim.smoke.sight(eye, chest))) {
+    if (d < bd && !blocked(eye, chest, sim.solids) && ((sim.smoke.idle && dazed === 1) || d < SIGHT * dazed * sim.smoke.sight(eye, chest))) {
       bd = d;
       best = e;
     }
@@ -350,6 +352,7 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
     let err = (lerp(0.062, 0.02, clamp(b.seenT / 2.2, 0, 1)) * (1.5 - b.skill * 0.7)) as number;
     // 연기 너머로는 조준이 흩어진다
     if (!sim.smoke.idle && t) err /= sim.smoke.aim(eyeOf(s), { x: t.x, y: t.y + t.height * 0.7, z: t.z });
+    if (s.team === 'enemy') err /= sim.flash.aimMult(eyeOf(s));
     b.errYaw = (sim.rng() * 2 - 1) * err;
     b.errPitch = (sim.rng() * 2 - 1) * err * 0.7;
   }

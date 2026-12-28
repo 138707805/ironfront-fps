@@ -9,7 +9,9 @@ import { Drone, GAIN } from './drone';
 import { centerOf, CHAIN_DELAY, gapTo, makeCovers, restsOn, type Cover } from './covers';
 import { BARREL_BLAST, blastAt, blastDamage, GRENADE, predictBlast, stepGrenade, type Blast, type Grenade } from './explosion';
 import { bearing, KillStreak, WIN_STREAK } from './feedback';
+import { FlashField } from './flash';
 import { raySoldier } from './hit';
+import { FIRE, FireField } from './incendiary';
 import { Frontline, type Bases, type StageNo } from './frontline';
 import { HALF_X, HALF_Z, type Layout, type Rect } from './layout';
 import { hurtJammer, jamming, JAMMER, JAMMERS, makeJammer, type Jammer } from './jammer';
@@ -20,6 +22,7 @@ import { chestOf, covers, hurtPillbox, makePillbox, PILLBOX, stepPillbox, type P
 import { SMOKE, SmokeField } from './smoke';
 import { blocked, rayWorld, type Material, type RayHit, type Solid } from './solids';
 import { targetPoint, type Order, type OrderType } from './squad';
+import { THROWABLES, type ThrowableId } from './throwables';
 import { Uplink } from './uplink';
 import { damageAt, Loadout, scatter, spreadOf, type WeaponId } from './weapons';
 import { SQUADS, type ActNo } from '../story';
@@ -28,7 +31,7 @@ export const PLAYER_RESPAWN = 3;
 export const BOT_RESPAWN = 5;
 export const ALLY_BOTS = SQUADS.ally.length;
 export const ENEMY_BOTS = SQUADS.enemy.length;
-export const MAX_GRENADES = 2;
+export const MAX_GRENADES = THROWABLES.grenade.count;
 const MAX_HP = 100;
 const REGEN_DELAY = 4.5;
 const REGEN_RATE = 22;
@@ -73,7 +76,7 @@ export interface Mission {
   step(sim: Sim, dt: number): void;
   judge(sim: Sim): Team | null;
 }
-export type Cause = WeaponId | 'grenade' | 'barrel' | 'pillbox';
+export type Cause = WeaponId | 'grenade' | 'barrel' | 'pillbox' | 'fire';
 
 export interface Soldier extends Body {
   id: number;
@@ -114,11 +117,13 @@ export interface PlayerInput {
   reload: boolean;
   grenade: boolean;
   smoke: boolean;
+  /** 고른 투척무기를 던진다. 총을 들지 않는 임무에서도 듣는다. */
+  throw: boolean;
   weapon: number;
 }
 export const idleInput = (): PlayerInput => ({
   mx: 0, mz: 0, yaw: 0, pitch: 0, sprint: false, fire: false, ads: false,
-  jump: false, slide: false, reload: false, grenade: false, smoke: false, weapon: -1,
+  jump: false, slide: false, reload: false, grenade: false, smoke: false, throw: false, weapon: -1,
 });
 
 export interface Impact extends Vec3 {
@@ -129,7 +134,7 @@ export interface Impact extends Vec3 {
 }
 export type GameEvent =
   | { t: 'shot'; who: Soldier; weapon: WeaponId; impacts: Impact[] }
-  | { t: 'hit'; by: Soldier; victim: Soldier; damage: number; head: boolean; lethal: boolean; from: Vec3 }
+  | { t: 'hit'; by: Soldier; victim: Soldier; damage: number; head: boolean; lethal: boolean; from: Vec3; cause: Cause }
   | { t: 'kill'; by: Soldier; victim: Soldier; head: boolean; cause: Cause }
   | { t: 'streak'; count: number }
   /** 쓰러지지 않고 이어 온 처치가 '연승' 단위에 닿음 */
@@ -154,10 +159,15 @@ export type GameEvent =
   | { t: 'explosion'; x: number; y: number; z: number; big: boolean }
   /** 연막탄을 던졌거나(false) 터졌다(true) */
   | { t: 'smoke'; at: Vec3; pop: boolean }
+  /** 섬광탄을 던졌거나 터졌다 */
+  | { t: 'flash'; ev: 'throw' | 'pop'; at: Vec3 }
+  /** 소이탄에 불을 붙여 던졌거나, 바닥에 번졌거나, 다 탔다 */
+  | { t: 'fire'; ev: 'ignite' | 'pop' | 'done'; at: Vec3 }
+  | { t: 'throw'; id: ThrowableId }
   | { t: 'spawn'; who: Soldier }
   | { t: 'land'; speed: number }
   | { t: 'end'; winner: Team }
-  | { t: 'dry' | 'reload' | 'reloaded' | 'switch' | 'throw' | 'jump' | 'slide' | 'bounce' };
+  | { t: 'dry' | 'reload' | 'reloaded' | 'switch' | 'jump' | 'slide' | 'bounce' };
 
 export interface LiveGrenade extends Grenade {
   by: Soldier;
@@ -212,6 +222,16 @@ export class Sim {
   smokeCount: number = SMOKE.count;
   readonly smoke: SmokeField;
   private smokeT = 0;
+  /** G로 던질 것 */
+  throwable: ThrowableId = 'grenade';
+  flashCount = THROWABLES.flash.count;
+  incendiaryCount = THROWABLES.incendiary.count;
+  readonly flash: FlashField;
+  readonly fire: FireField;
+  private flashT = 0;
+  private fireT = 0;
+  /** 불에 탄 보병의 피해를 모으는 시간 */
+  private scorchT = 0;
   /** 총 대신 다른 것을 든 임무: 방아쇠·재장전·교체·수류탄을 임무가 맡는다 */
   unarmed = false;
   pathBudget = 0;
@@ -240,6 +260,8 @@ export class Sim {
     this.jammers = (act === 2 ? JAMMERS : []).map(makeJammer);
     this.solids = [...layout.solids, ...this.jammers.map((j) => j.def.solid)];
     this.smoke = new SmokeField(this.solids);
+    this.flash = new FlashField(this.solids);
+    this.fire = new FireField(this.solids);
     this.covers = makeCovers(layout.covers);
     this.coverOf = new Map(this.covers.map((c) => [c.def.solid, c]));
     this.terrain = this.solids.filter((s) => !this.coverOf.has(s));
@@ -417,8 +439,7 @@ export class Sim {
       s.loadout.slot.reserve = Infinity;
       s.brain = makeBrain(s.brain.skill);
     } else {
-      this.grenadeCount = MAX_GRENADES;
-      this.smokeCount = SMOKE.count;
+      this.restock();
     }
     this.events.push({ t: 'spawn', who: s });
   }
@@ -436,7 +457,7 @@ export class Sim {
     const n = Math.max(1, Math.ceil(dt * 30));
     for (let i = 0; i < n && !this.winner; i++) {
       this.tick(dt / n, input);
-      input.jump = input.slide = input.reload = input.grenade = input.smoke = false;
+      input.jump = input.slide = input.reload = input.grenade = input.smoke = input.throw = false;
       input.weapon = -1;
     }
   }
@@ -457,6 +478,9 @@ export class Sim {
     this.nadeGap.enemy -= dt;
     this.stepGrenades(dt);
     for (const e of this.smoke.step(dt)) this.events.push(e.t === 'pop' ? { t: 'smoke', at: e.at, pop: true } : { t: 'bounce' });
+    for (const e of this.flash.step(dt)) this.events.push(e.t === 'pop' ? { t: 'flash', ev: 'pop', at: e.at } : { t: 'bounce' });
+    for (const e of this.fire.step(dt)) this.events.push(e.t === 'bounce' ? { t: 'bounce' } : { t: 'fire', ev: e.t, at: e.at });
+    this.scorch(dt);
     if (this.drone.update(dt)) this.events.push({ t: 'drone', on: false });
     for (const c of this.covers) if (c.fuse > 0 && (c.fuse -= dt) <= 0) this.breakCover(c, c.by!);
     // 캠페인에서 끝까지 점령한 절벽은 되빼앗기지 않는다. 적은 그래도 몰려온다.
@@ -539,7 +563,7 @@ export class Sim {
 
   private stepPillboxes(dt: number): void {
     for (const [i, b] of this.pillboxes.entries()) {
-      const sees = (s: Soldier): boolean => s.alive && b.active && covers(b.def, s, this.solids) && (this.smoke.idle || this.smoke.coverage(b.def, chestOf(s)) < 0.6);
+      const sees = (s: Soldier): boolean => s.alive && b.active && covers(b.def, s, this.solids) && (this.smoke.idle || this.smoke.coverage(b.def, chestOf(s)) < 0.6) && this.flash.sightMult(b.def) > 0.4;
       b.inSight = sees(this.player);
       // 막 내린 플레이어에게는 겨눠 쏘지 않는다. 둘레의 모래를 때려 어디가 위험한지 먼저 알린다.
       const target = b.inSight && !this.sheltered ? this.player : this.soldiers.find((s) => s.brain && s.team === 'ally' && sees(s));
@@ -656,7 +680,10 @@ export class Sim {
     if (r.landed > 2) this.events.push({ t: 'land', speed: r.landed });
 
     this.smokeT -= dt;
+    this.flashT -= dt;
+    this.fireT -= dt;
     if (i.smoke) this.throwSmoke();
+    if (i.throw) this.throwSelected();
     if (this.unarmed) p.ads = clamp(p.ads + ((i.ads ? 1 : -1) * dt) / 0.2, 0, 1);
     else this.handle(p, i, dt);
 
@@ -684,6 +711,8 @@ export class Sim {
     if (this.supplyT < 3) return;
     this.supplyT = 0;
     this.grenadeCount = Math.min(MAX_GRENADES, this.grenadeCount + 1);
+    this.flashCount = Math.min(THROWABLES.flash.count, this.flashCount + 1);
+    this.incendiaryCount = Math.min(THROWABLES.incendiary.count, this.incendiaryCount + 1);
     for (const s of p.loadout.slots) s.reserve = Math.min(s.def.reserve, s.reserve + s.def.mag);
   }
 
@@ -772,7 +801,7 @@ export class Sim {
     v.hp = green ? Math.max(1, v.hp - dmg) : v.hp - dmg;
     v.hurtAt = this.time;
     const lethal = v.hp <= 0;
-    this.events.push({ t: 'hit', by, victim: v, damage: dmg, head, lethal, from: { x: from.x, y: from.y, z: from.z } });
+    this.events.push({ t: 'hit', by, victim: v, damage: dmg, head, lethal, from: { x: from.x, y: from.y, z: from.z }, cause });
     if (v.brain && this.time > v.brain.staggerAt + STAGGER_GAP) v.brain.staggerAt = this.time;
     if (v.brain && !v.brain.target) {
       // 맞으면 쏜 쪽을 돌아본다
@@ -866,7 +895,7 @@ export class Sim {
   private throwGrenade(p: Soldier): void {
     this.grenadeCount--;
     this.launch(p, { ...this.toss(p), fuse: GRENADE.fuse });
-    this.events.push({ t: 'throw' });
+    this.events.push({ t: 'throw', id: 'grenade' });
   }
   /** 연막탄을 보는 쪽으로 던진다. 남은 것이 없거나 막 던졌으면 false. */
   throwSmoke(): boolean {
@@ -877,6 +906,71 @@ export class Sim {
     this.smoke.throw(this.toss(p));
     this.events.push({ t: 'smoke', at: this.eye(p), pop: false });
     return true;
+  }
+  /** 섬광탄. 터지면 둘레의 적이 잠시 보지도 맞히지도 못한다. */
+  throwFlash(): boolean {
+    const p = this.player;
+    if (!p.alive || this.flashCount <= 0 || this.flashT > 0) return false;
+    this.flashCount--;
+    this.flashT = THROWABLES.flash.cooldown;
+    this.flash.throw(this.toss(p));
+    this.events.push({ t: 'flash', ev: 'throw', at: this.eye(p) });
+    return true;
+  }
+  /** 소이탄. 떨어진 자리가 얼마간 불바다가 된다. */
+  throwIncendiary(): boolean {
+    const p = this.player;
+    if (!p.alive || this.incendiaryCount <= 0 || this.fireT > 0) return false;
+    this.incendiaryCount--;
+    this.fireT = THROWABLES.incendiary.cooldown;
+    this.fire.throw(this.toss(p));
+    this.events.push({ t: 'fire', ev: 'ignite', at: this.eye(p) });
+    return true;
+  }
+  /** 고른 것을 던진다. 없거나 막 던졌으면 false. */
+  throwSelected(): boolean {
+    const p = this.player;
+    switch (this.throwable) {
+      case 'grenade':
+        if (!p.alive || this.grenadeCount <= 0) return false;
+        this.throwGrenade(p);
+        return true;
+      case 'smoke':
+        return this.throwSmoke();
+      case 'flash':
+        return this.throwFlash();
+      case 'incendiary':
+        return this.throwIncendiary();
+    }
+  }
+  /** 종류마다 남은 수 */
+  get throwCounts(): Record<ThrowableId, number> {
+    return { grenade: this.grenadeCount, smoke: this.smokeCount, flash: this.flashCount, incendiary: this.incendiaryCount };
+  }
+  /** 다시 던질 수 있을 때까지(초) */
+  cooldownOf(id: ThrowableId): number {
+    return Math.max(0, { grenade: 0, smoke: this.smokeT, flash: this.flashT, incendiary: this.fireT }[id]);
+  }
+  /** 투척무기를 처음 들고 나간 만큼 채운다 */
+  restock(): void {
+    this.grenadeCount = MAX_GRENADES;
+    this.smokeCount = SMOKE.count;
+    this.flashCount = THROWABLES.flash.count;
+    this.incendiaryCount = THROWABLES.incendiary.count;
+  }
+  /** 불 속의 적 보병. 명중음과 경직이 쏟아지지 않게 모아서 준다. */
+  private scorch(dt: number): void {
+    this.scorchT = this.fire.idle ? 0 : this.scorchT + dt;
+    if (this.scorchT < FIRE.tick) return;
+    for (const s of this.soldiers) {
+      const dps = s.alive && s.team === 'enemy' ? this.fire.dpsAt(s) : 0;
+      if (dps) this.damage(s, dps * this.scorchT, this.player, false, 'fire');
+    }
+    this.scorchT = 0;
+  }
+  /** 가장 가까운 적의 눈이 먼 정도와, 그만큼 줄어든 시야와 명중률 */
+  flashView(from: Vec3 | null = this.watcher()): { blind: number; sight: number; aim: number } {
+    return from ? { blind: this.flash.blindAt(from), sight: this.flash.sightMult(from), aim: this.flash.aimMult(from) } : { blind: 0, sight: 1, aim: 1 };
   }
   /** 가장 가까운 적의 눈에 비친 플레이어: 연기가 가린 만큼 시야와 명중률이 줄어든다 */
   smokeView(from: Vec3 | null = this.watcher()): { conceal: number; sight: number; aim: number } {

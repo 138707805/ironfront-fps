@@ -44,7 +44,7 @@ import { StoryUi } from './ui/story';
 import { Beach } from './beach';
 import { LastLight } from './campaign12';
 import { isSky, STAGES10 } from './core/campaign10';
-import { buildBunker } from './core/cqb';
+import { buildBunker, type DoorDir } from './core/cqb';
 import { buildCrossroads, type ArmorZone } from './core/antitank';
 import { STAGES12 } from './core/campaign12';
 import { Tide } from './multiview';
@@ -54,6 +54,7 @@ import { Post } from './view/post';
 import { Fx } from './view/fx';
 import { SmokeView } from './view/smoke';
 import { cloudDensity, cloudRadius, SMOKE } from './core/smoke';
+import { cycleThrowable, isThrowable, THROWABLES, WHEEL_SEC, type ThrowableId } from './core/throwables';
 import { r2 } from './missions/base';
 import { JammerView, LAMP_Y } from './view/jammers';
 import { gearColors, SoldierView } from './view/soldiers';
@@ -111,6 +112,7 @@ const sunUv = new THREE.Vector2();
 const right = new THREE.Vector3();
 const q1 = new THREE.Quaternion();
 const tint = new THREE.Color();
+const SMOKE_CAN = 0xdfe6ea;
 const eul = new THREE.Euler();
 
 const fitFov = (fov: number, aspect: number): number => {
@@ -198,6 +200,8 @@ export class Game {
   private tilt = 0;
   private ghostA = 0;
   private warnT = 0;
+  /** 투척무기 선택 휠이 닫히기까지. 0이면 닫혀 있다. */
+  private wheelT = 0;
   /** 그림자 패스까지 포함한 프레임의 렌더 통계 */
   private stats = { drawCalls: 0, triangles: 0 };
   private readonly post: Post;
@@ -281,6 +285,9 @@ export class Game {
       drone: () => this.callDrone(),
       support: () => this.support(),
       scoreboard: (open) => this.showBoard(open),
+      throwing: () => this.wheelT > 0,
+      throwMode: (open) => this.showWheel(open),
+      throwCycle: (dir) => this.pickThrowable(cycleThrowable(this.sim.throwable, dir)),
     });
     this.dpr = Math.min(devicePixelRatio, MAX_DPR);
     this.resize();
@@ -484,6 +491,7 @@ export class Game {
     if (open === this.panels.ordering || (open && (this.phase !== 'playing' || !this.sim.player.alive || this.manned || this.alone))) return;
     this.panels.showOrders(open);
     if (open) {
+      this.showWheel(false);
       this.input.state.fire = false;
       this.input.unlock();
     } else if (this.phase === 'playing' && this.sim.player.alive) {
@@ -497,6 +505,19 @@ export class Game {
     this.sim.command(type, point);
     this.showOrders(false);
     return true;
+  }
+  /** 투척무기 선택 휠. 손대지 않으면 WHEEL_SEC 뒤에 저절로 닫힌다. */
+  private showWheel(open: boolean): boolean {
+    this.wheelT = open && this.onFoot ? WHEEL_SEC : 0;
+    this.hud.wheel = this.wheelT > 0;
+    return this.wheelT > 0;
+  }
+  /** 다른 투척무기를 고른다. 열린 휠은 그만큼 더 떠 있는다. */
+  private pickThrowable(id: ThrowableId): void {
+    if (!this.onFoot) return;
+    this.sim.throwable = id;
+    this.sound.key();
+    if (this.wheelT > 0) this.showWheel(true);
   }
   private callDrone(): boolean {
     if (this.phase !== 'playing' || !this.sim.player.alive || this.manned) return false;
@@ -555,6 +576,7 @@ export class Game {
     this.panels.closeLoadout();
     this.showOrders(false);
     this.showBoard(false);
+    this.showWheel(false);
     this.input.clear();
     if (p !== 'playing') {
       this.sound.quiet();
@@ -890,7 +912,10 @@ export class Game {
     this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away, this.beach.wave, this.beach.holdout?.active ? this.beach.holdout.posts : undefined);
     if (dt) this.stepShore(dt);
     if (dt) this.ambient(dt);
+    if (this.wheelT > 0 && ((this.wheelT -= dt) <= 0 || !this.onFoot)) this.showWheel(false);
     this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
+    if (dt) this.fx.flames(sim.fire.zones, dt);
+    if (this.phase === 'playing') this.sound.burning(manned ? 0 : Math.max(0, ...sim.fire.zones.map((q) => 1 - Math.hypot(q.x - this.camera.position.x, q.z - this.camera.position.z) / 45)));
     this.fx.update(dt, this.camera, h);
     // 함포와 대공포에 앉은 동안에는 멈춰 선 보병들을 그리지 않는다
     this.troops.group.visible = this.tactics.mesh.visible = !manned;
@@ -898,13 +923,13 @@ export class Game {
     this.troops.update(sim, dt, this.camera, show.cast, show.clock);
     this.tactics.update(sim);
     this.relays.update(sim.jammers);
-    // 연막탄은 수류탄과 한 묶음으로 그리고 색만 다르다. 바닥에 닿은 통에서는 가스가 새기 시작한다.
-    const thrown = [...sim.grenades, ...sim.smoke.cans].slice(-16);
-    thrown.forEach((g, i) => {
-      const can = 'landed' in g;
+    // 던진 것은 모두 한 묶음으로 그리고 색만 다르다. 바닥에 닿은 연막탄에서는 가스가 새기 시작한다.
+    const paint = (list: readonly (Vec3 & { landed?: boolean })[], hex: number) => list.map((g) => [g, hex] as const);
+    const thrown = [...paint(sim.grenades, 0x55703a), ...paint(sim.smoke.cans, SMOKE_CAN), ...paint(sim.flash.cans, 0x3f7fd0), ...paint(sim.fire.cans, 0xd0561e)].slice(-16);
+    thrown.forEach(([g, hex], i) => {
       this.nades.setMatrixAt(i, new THREE.Matrix4().makeTranslation(g.x, g.y, g.z));
-      this.nades.setColorAt(i, tint.setHex(can ? 0xdfe6ea : 0x55703a));
-      if (can && g.landed && dt) this.fx.emit({ x: g.x, y: g.y + 0.1, z: g.z, vx: Math.random() - 0.5, vy: 1.2, vz: Math.random() - 0.5, life: 0.7, size: 0.18, grow: 1.6, color: 0xe4e6e8, alpha: 0.4, drag: 2 });
+      this.nades.setColorAt(i, tint.setHex(hex));
+      if (hex === SMOKE_CAN && g.landed && dt) this.fx.emit({ x: g.x, y: g.y + 0.1, z: g.z, vx: Math.random() - 0.5, vy: 1.2, vz: Math.random() - 0.5, life: 0.7, size: 0.18, grow: 1.6, color: 0xe4e6e8, alpha: 0.4, drag: 2 });
     });
     this.nades.count = thrown.length;
     this.nades.visible = this.nades.count > 0;
@@ -1222,7 +1247,8 @@ export class Game {
         this.onShot(e.who, e, live);
         break;
       case 'hit':
-        if (e.by === me && e.victim !== me) {
+        // 불에 데는 피해는 0.25초마다 들어온다. 총알처럼 알리면 화면이 떨린다.
+        if (e.by === me && e.victim !== me && (e.cause !== 'fire' || e.lethal)) {
           hud.hit(e.head, e.lethal);
           sound.hit(e.head);
           this.hitstop.add(e.lethal);
@@ -1393,6 +1419,25 @@ export class Game {
         sound.throwIt();
         this.vm.threw();
         break;
+      case 'flash': {
+        const { x, y, z } = e.at;
+        if (e.ev === 'throw') {
+          sound.throwIt();
+          return this.vm.threw();
+        }
+        const [d, pan] = this.distPan(x, y, z);
+        const k = live && me.alive ? sim.flash.blindAt(sim.eye(me)) : 0;
+        fx.dazzle(x, y, z);
+        hud.dazzle(live ? Math.max(0.2, k) : 0);
+        return sound.flashBang(d, pan, k);
+      }
+      case 'fire':
+        if (e.ev === 'ignite') {
+          sound.throwIt();
+          return this.vm.threw();
+        }
+        if (e.ev === 'pop') sound.ignite(...this.distPan(e.at.x, e.at.y, e.at.z));
+        return;
       case 'dry':
       case 'jump':
       case 'slide':
@@ -1571,6 +1616,10 @@ export class Game {
       campaign: this.campaignState(),
       multiview: this.tide.state(),
       smoke: this.smokeState(),
+      throwables: this.throwState(),
+      flash: this.flashState(),
+      antitank: this.six.antitank.state(),
+      cqb: this.six.cqb.state(),
       campaign6: this.six.state6(),
       campaign10: this.six.state10(),
       campaign12: this.six.state(),
@@ -1594,6 +1643,22 @@ export class Game {
       clouds: sim.smoke.clouds.map((c) => ({ x: r2(c.x), y: r2(c.y), z: r2(c.z), radius: r2(cloudRadius(c)), age: r2(c.age), life: r2(c.life), density: r2(cloudDensity(c)) })),
       playerInSmoke: conceal > 0, playerConceal: r2(conceal), enemySightMult: r2(sight), enemyAccuracyMult: r2(aim),
     };
+  }
+  /** 고른 투척무기와 남은 수, 타는 바닥, 아직 눈이 먼 자리 */
+  private throwState() {
+    const { sim } = this;
+    const spot = ({ x, z, r, life, age }: { x: number; z: number; r: number; life: number; age: number }) => ({ x: r2(x), z: r2(z), r: r2(r), life: r2(life), age: r2(age) });
+    return {
+      selected: sim.throwable, label: THROWABLES[sim.throwable].label, wheelOpen: this.wheelT > 0,
+      counts: { ...sim.throwCounts }, cooldown: r2(sim.cooldownOf(sim.throwable)),
+      fires: sim.fire.zones.map(spot), flashes: sim.flash.flashes.map(spot),
+    };
+  }
+  /** 섬광: 가장 가까운 적의 눈이 본 시야·명중 배율 */
+  private flashState() {
+    const { sim } = this;
+    const { sight, aim } = sim.flashView(this.six.watcher ?? undefined);
+    return { active: !sim.flash.idle, count: sim.flashCount, enemySightMult: r2(sight), enemyAccuracyMult: r2(aim) };
   }
   /** 전투 밖에서는 이어서 할 막의 정보다 */
   private campaignState() {
@@ -1650,6 +1715,45 @@ export class Game {
     smokeClear: (): boolean => {
       this.sim.smoke.clear();
       return true;
+    },
+    /** 투척무기를 고른다. id를 비우면 지금 고른 것만 알려 준다. */
+    throwable: (id?: ThrowableId): ThrowableId => {
+      if (isThrowable(id)) this.pickThrowable(id);
+      return this.sim.throwable;
+    },
+    /** 선택 휠을 여닫는다. 비우면 뒤집는다. 지금 열려 있는지를 돌려준다. */
+    throwWheel: (open: boolean = this.wheelT <= 0): boolean => this.showWheel(open),
+    /** 고른 투척무기를 바로 던진다. 던진 것의 id, 못 던졌으면 false. */
+    throwSelected: (): ThrowableId | false => {
+      const id = this.sim.throwable;
+      if (!this.onFoot || !this.sim.throwSelected()) return false;
+      this.showWheel(false);
+      return id;
+    },
+    /** 화염 구역을 바로 놓는다. 타고 있는 구역의 수. */
+    spawnFire: (x: number, z: number, r?: number, life?: number): number => {
+      const { fire } = this.sim;
+      if (this.onFoot && [x, z, r ?? 1, life ?? 1].every(Number.isFinite)) {
+        const at = { x, y: 0, z };
+        fire.addZone(at, r, life);
+        this.sim.events.push({ t: 'fire', ev: 'pop', at });
+      }
+      return fire.zones.length;
+    },
+    fireClear: (): boolean => {
+      this.sim.fire.clear();
+      return true;
+    },
+    /** 섬광탄을 바로 터뜨린다. 자리를 비우면 플레이어 앞 8m. 남은 섬광의 수. */
+    flashPop: (x?: number, z?: number): number => {
+      const { sim } = this;
+      const { player: p, flash } = sim;
+      const at = { x: x ?? p.x - Math.sin(p.yaw) * 8, y: 0.2, z: z ?? p.z - Math.cos(p.yaw) * 8 };
+      if (this.onFoot && Number.isFinite(at.x) && Number.isFinite(at.z)) {
+        flash.pop(at);
+        sim.events.push({ t: 'flash', ev: 'pop', at });
+      }
+      return flash.flashes.length;
     },
     /** 타이틀에서 모드를 고른다 */
     setMode: (mode: Mode): boolean => readMode(mode) === mode && this.setMode(mode),
@@ -1942,8 +2046,8 @@ export class Game {
     /** 통합 캠페인의 저장만 지운다. 옛 저장과 작전 일지, 다중 시점 기록은 그대로다. */
     resetCampaign12: (): void => this.six.reset(),
 
-    /** 제9막. 문을 연다. id를 비우면 가장 가까운 닫힌 문이다. 연 문의 id, 잠겼으면 null. */
-    cqbOpenDoor: (id?: string): string | null => this.six.cqb.openDoor(id),
+    /** 제9막. 문을 연다. id를 비우면 가장 가까운 닫힌 문이고, mode를 비우면 민다. 연 문의 id, 잠겼으면 null. */
+    cqbOpenDoor: (id?: string, mode?: DoorDir): string | null => this.six.cqb.openDoor(id, mode),
     /** 지금 구역의 적 n명(기본 1)을 쓰러뜨린다. 쓰러뜨린 수. */
     cqbKill: (n?: number): number => this.six.cqb.kill(n),
     cqbDamage: (n: number): boolean => this.six.cqb.on && this.wound(n),
@@ -1954,6 +2058,14 @@ export class Game {
     atkAimZone: (zone: ArmorZone): boolean => this.six.antitank.aim(zone),
     atkFire: (): boolean => this.six.antitank.fire(),
     atkFinishReload: (): boolean => this.six.antitank.finishReload(),
+    /** 공격 드론을 띄운다. 아직 차가 없으면 다음 파도를 불러온다. */
+    atkDroneLaunch: (): boolean => this.six.antitank.launch(),
+    /** 떠 있는 드론을 약점으로 돌진시킨다 */
+    atkDroneDive: (): boolean => this.six.antitank.dive(),
+    /** 지뢰를 묻는다. 자리를 비우면 플레이어 앞 1.8m. 묻은 지뢰의 id, 못 묻으면 null. */
+    atkMinePlace: (x?: number, z?: number): number | null => this.six.antitank.placeMine(x, z),
+    /** 장전된 지뢰를 바로 터뜨린다. id를 비우면 가장 가까운 것. */
+    atkMineBlast: (id?: number): number | null => this.six.antitank.blastMine(id),
     atkKill: (n?: number): number => this.six.antitank.kill(n),
     atkDamage: (n: number): boolean => this.six.antitank.on && this.wound(n),
     completeAntitank: (): boolean => this.six.antitank.complete(),

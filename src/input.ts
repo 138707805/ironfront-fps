@@ -1,6 +1,7 @@
 import { clamp, wrapAngle } from './core/math';
 import { idleInput, SPAWN_IDS, type PlayerInput, type SpawnId } from './core/sim';
 import { orderOfKey, ORDERS } from './core/squad';
+import { HOLD_SEC } from './core/throwables';
 import { cycleSlot, slotOfKey } from './core/weapons';
 
 const MOUSE_SENS = 0.0021;
@@ -12,8 +13,13 @@ export const MG_KEY = 'KeyE';
 /** 전투기 부스트 단추도 PC의 이 키로 친다 */
 export const BOOST_KEY = 'ShiftLeft';
 
-/** 연막탄 */
+/** 투척무기 고르기. 연막탄만 던지던 때의 이름을 그대로 쓴다. */
 export const SMOKE_KEY = 'Digit5';
+/** 벙커의 문을 밖으로 당겨 연다. 미는 키는 E다. */
+export const DOOR_PULL_KEY = 'KeyQ';
+/** 대전차전의 공격 드론과 지뢰 */
+export const DRONE_KEY = 'Digit6';
+export const MINE_KEY = 'Digit7';
 
 export interface InputHooks {
   playing(): boolean;
@@ -35,6 +41,10 @@ export interface InputHooks {
   /** 캠페인: 지원 요청 */
   support(): void;
   scoreboard(open: boolean): void;
+  /** 투척무기 선택 휠: 열려 있는지, 여닫기, 다음·이전 것 고르기 */
+  throwing(): boolean;
+  throwMode(open: boolean): void;
+  throwCycle(dir: number): void;
 }
 
 /** 키보드·마우스·터치를 하나의 PlayerInput으로 합친다. */
@@ -43,7 +53,7 @@ export class Input {
   /** 이번 프레임의 시점 이동량 (무기 스웨이용) */
   readonly look = { x: 0, y: 0 };
   /** 누른 순간. 한 번 눌러 한 발인 함포가 쓰고 나서 지운다. */
-  readonly pressed = { fire: false, ads: false, use: false };
+  readonly pressed = { fire: false, ads: false, use: false, pull: false, drone: false, mine: false };
   touch = matchMedia('(pointer: coarse)').matches;
   private readonly keys = new Set<string>();
   private stick = { x: 0, y: 0 };
@@ -79,7 +89,7 @@ export class Input {
     const { yaw, pitch } = this.state;
     Object.assign(this.state, idleInput(), { yaw, pitch });
     this.keys.clear();
-    this.pressed.fire = this.pressed.ads = this.pressed.use = false;
+    for (const k of Object.keys(this.pressed) as (keyof typeof this.pressed)[]) this.pressed[k] = false;
     this.stick = { x: 0, y: 0 };
     document.querySelectorAll('#touch .down').forEach((b) => b.classList.remove('down'));
     this.setAds(false);
@@ -106,6 +116,16 @@ export class Input {
     }
   }
 
+  /** 방아쇠를 당기거나 던지면 투척무기 선택은 끝난다 */
+  private trigger(): void {
+    this.state.fire = this.pressed.fire = true;
+    this.hooks.throwMode(false);
+  }
+  private lob(): void {
+    this.state.throw = true;
+    this.hooks.throwMode(false);
+  }
+
   private axes(): void {
     const k = (c: string): number => (this.keys.has(c) ? 1 : 0);
     const s = this.state;
@@ -128,19 +148,25 @@ export class Input {
         if (e.code === 'Space') s.jump = this.pressed.fire = true;
         else if (e.code === 'KeyC' || e.code === 'ControlLeft') s.slide = true;
         else if (e.code === 'KeyR') s.reload = true;
-        else if (e.code === 'KeyG') s.grenade = true;
+        else if (e.code === 'KeyG') this.lob();
         else if (e.code === 'KeyX') this.hooks.panel(!this.hooks.ordering());
         else if (e.code === 'KeyV') this.hooks.drone();
         else if (e.code === 'KeyF') this.hooks.support();
         else if (e.code === 'Tab') this.hooks.scoreboard(true);
         else if (this.hooks.ordering() && orderOfKey(e.code)) this.hooks.order(orderOfKey(e.code)!);
-        // 연막탄. 무기 슬롯은 1~4뿐이고, 분대 명령을 고르는 동안의 5번은 위에서 가져간다.
-        else if (e.code === SMOKE_KEY) s.smoke = true;
+        // 처음 누르면 휠이 열리고, 열린 채 또 누르면 다음 것. 분대 명령을 고르는 동안의 5번은 위에서 가져간다.
+        else if (e.code === SMOKE_KEY) this.hooks.throwing() ? this.hooks.throwCycle(1) : this.hooks.throwMode(true);
         else if (e.code === MG_KEY) this.pressed.use = true;
+        else if (e.code === DOOR_PULL_KEY) this.pressed.pull = true;
+        else if (e.code === DRONE_KEY) this.pressed.drone = true;
+        else if (e.code === MINE_KEY) this.pressed.mine = true;
         else if (slotOfKey(e.code) >= 0) {
           // 숫자키는 살아 있으면 무기, 쓰러졌으면 배치 지점
           if (this.hooks.dead()) this.hooks.spawn(SPAWN_IDS[slotOfKey(e.code)]!);
-          else s.weapon = slotOfKey(e.code);
+          else {
+            s.weapon = slotOfKey(e.code);
+            this.hooks.throwMode(false);
+          }
         }
       }
       // 스크롤, Ctrl+S 같은 브라우저 단축키가 전투를 방해하지 않게 한다
@@ -172,7 +198,7 @@ export class Input {
       // 패널을 닫으려고 누른 클릭으로 총이 나가지 않게 한다
       if (this.hooks.ordering()) return this.hooks.panel(false);
       this.lock();
-      if (e.button === 0) s.fire = this.pressed.fire = true;
+      if (e.button === 0) this.trigger();
       if (e.button === 2) s.ads = this.pressed.ads = true;
     });
     addEventListener('mouseup', (e) => {
@@ -190,7 +216,10 @@ export class Input {
     });
     addEventListener('contextmenu', (e) => e.preventDefault());
     this.canvas.addEventListener('wheel', (e) => {
-      if (this.hooks.playing()) s.weapon = cycleSlot(this.hooks.weapon(), e.deltaY > 0 ? 1 : -1);
+      if (!this.hooks.playing() || !e.deltaY) return;
+      const dir = e.deltaY > 0 ? 1 : -1;
+      if (this.hooks.throwing()) this.hooks.throwCycle(dir);
+      else s.weapon = cycleSlot(this.hooks.weapon(), dir);
     }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
@@ -272,21 +301,43 @@ export class Input {
         up();
       });
     };
-    button('t-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
+    button('t-fire', () => this.trigger(), () => (s.fire = false));
     for (const id of ['t-ads', 't-atk-zoom']) button(id, () => this.setAds(!s.ads));
-    button('t-smoke', () => (s.smoke = true));
+    // 짧게 누르면 다음 투척무기, 길게 누르면 휠
+    let hold = 0;
+    button('t-smoke', () => {
+      hold = window.setTimeout(() => {
+        hold = 0;
+        this.hooks.throwMode(true);
+      }, HOLD_SEC * 1000);
+    }, () => {
+      if (hold) this.hooks.throwCycle(1);
+      clearTimeout(hold);
+      hold = 0;
+    });
     button('t-use', () => (this.pressed.use = true));
     button('t-atk-reload', () => (s.reload = true));
+    button('t-atk-drone', () => (this.pressed.drone = true));
+    button('t-atk-mine', () => (this.pressed.mine = true));
+    // 문 앞의 두 갈래 안내는 마우스로도 손가락으로도 누른다
+    for (const [id, key] of [['cqb-door-push', 'use'], ['cqb-door-pull', 'pull']] as const) {
+      const el = document.getElementById(id)!;
+      el.addEventListener('click', () => {
+        this.pressed[key] = true;
+        // 남은 초점이 Space·Enter를 가로채지 않게 한다
+        el.blur();
+      });
+    }
     button('t-jump', () => (s.jump = true));
     button('t-slide', () => (s.slide = true));
     button('t-reload', () => (s.reload = true));
-    button('t-grenade', () => (s.grenade = true));
+    button('t-grenade', () => this.lob());
     button('t-swap', () => (s.weapon = cycleSlot(this.hooks.weapon(), 1)));
     button('t-squad', () => this.hooks.panel(!this.hooks.ordering()));
     button('t-drone', () => this.hooks.drone());
     button('t-tank-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
     button('t-tank-zoom', () => (this.pressed.ads = true));
-    for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire']) button(id, () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
+    for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire']) button(id, () => this.trigger(), () => (s.fire = false));
     button('t-drop-jump', () => (this.pressed.fire = true));
     button('t-dogfight-boost', () => this.keys.add(BOOST_KEY), () => this.keys.delete(BOOST_KEY));
     button('t-tank-mg', () => this.keys.add(MG_KEY), () => this.keys.delete(MG_KEY));

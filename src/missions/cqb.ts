@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import { cues12 } from '../core/campaign12';
-import { CQB_TOTAL, CqbMission, freshCheckpoint, NEST, type CqbEvent } from '../core/cqb';
+import { CQB_TOTAL, CqbMission, freshCheckpoint, isDoorDir, NEST, type CqbEvent, type DoorDir } from '../core/cqb';
 import type { Dialogue } from '../core/dialogue';
 import { UNDERGROUND } from '../core/environment';
 import type { Prop } from '../core/layout';
@@ -72,8 +72,11 @@ export class CqbFront extends SkyMission<BunkerView> {
     const { pressed } = game.input;
     for (const e of m.events.splice(0)) this.on9(e);
     if (game.phase !== 'playing') return;
-    if (pressed.use && game.sim.player.alive) m.use(game.sim);
-    pressed.use = false;
+    if (game.sim.player.alive) {
+      if (pressed.use) m.use(game.sim);
+      else if (pressed.pull) m.use(game.sim, 'pull');
+    }
+    pressed.use = pressed.pull = false;
     const { x, y, z } = game.camera.position;
     const inside = x > INSIDE;
     if (inside !== this.inside) game.sound.room((this.inside = inside));
@@ -86,7 +89,7 @@ export class CqbFront extends SkyMission<BunkerView> {
     const m = this.mission!;
     switch (e.t) {
       case 'door':
-        return sound.hinge(e.open, ...game.distPan(e.door.def.x, 1.2, e.door.def.z));
+        return sound.hinge(e.open, ...game.distPan(e.door.def.x, 1.2, e.door.def.z), e.dir);
       case 'locked':
         ui.say('잠긴 철문 — 이 구역의 적부터 제압하세요', m.time);
         return sound.rattle();
@@ -131,12 +134,14 @@ export class CqbFront extends SkyMission<BunkerView> {
     const p = sim.player;
     this.view?.update(m, camera, p.alive && camera.position.x > INSIDE - 2);
     const door = p.alive && !m.over ? m.doorNear(p) : null;
-    const act = door && (door.locked ? '잠긴 철문' : door.state === 'open' || door.state === 'opening' ? '문 닫기' : '문 열기');
+    const ways = !!m.prompt(sim);
+    const act = ways ? (game.input.touch ? '안으로 밀기 · 밖으로 당기기' : 'E 안으로 밀기 · Q 밖으로 당기기') : door && (door.locked ? '잠긴 철문' : `${game.input.touch ? '' : 'E '}문 ${door.state === 'open' || door.state === 'opening' ? '닫기' : '열기'}`);
     document.getElementById('t-use')!.classList.toggle('ready', !!door);
     this.ui.update(m, p, camera, {
       near: m.foes.some((f) => f.who.alive && f.huntT > 0 && Math.hypot(f.who.x - p.x, f.who.z - p.z) < CLOSE),
       nade: !!sim.incoming(),
-      door: act ? (door!.locked || game.input.touch ? act : `E ${act}`) : '',
+      door: act || '',
+      ways,
     });
   }
 
@@ -147,8 +152,8 @@ export class CqbFront extends SkyMission<BunkerView> {
   private run<T>(f: (m: CqbMission) => T): T | null {
     return this.on && !this.mission!.over ? f(this.mission!) : null;
   }
-  openDoor(id?: string): string | null {
-    return this.run((m) => m.openDoor(this.game.sim, id)?.def.id ?? null);
+  openDoor(id?: string, mode: DoorDir = 'push'): string | null {
+    return isDoorDir(mode) ? this.run((m) => m.openDoor(this.game.sim, id, mode)?.def.id ?? null) : null;
   }
   kill(n = 1): number {
     return this.run((m) => m.kill(this.game.sim, n)) ?? 0;
@@ -164,17 +169,22 @@ export class CqbFront extends SkyMission<BunkerView> {
     for (const e of this.mission!.events.splice(0)) this.on9(e);
     return true;
   }
+  private ask(m: CqbMission): { id: string; actions: DoorDir[] } | null {
+    const door = m.prompt(this.game.sim);
+    return door && { id: door.def.id, actions: ['push', 'pull'] };
+  }
   state() {
     const m = this.on ? this.mission : null;
-    if (!m) return { active: false, sector: 0, name: '', sectors: 4, secured: 0, left: 0, killed: 0, total: CQB_TOTAL, hp: 0, done: false, failed: false, sec: 0, checkpoint: 0, doors: [], foes: [] };
+    if (!m) return { active: false, sector: 0, name: '', sectors: 4, secured: 0, left: 0, killed: 0, total: CQB_TOTAL, hp: 0, done: false, failed: false, sec: 0, checkpoint: 0, prompt: null, exposure: 0, doors: [], foes: [] };
     const { player } = this.game.sim;
     const r = m.record();
     return {
       active: true, sector: m.sector.no as number, name: m.sector.name, sectors: 4, secured: m.secured, left: m.left, killed: r.kills + m.foes.length - m.left, total: CQB_TOTAL,
       hp: Math.max(0, Math.ceil(player.hp)), done: m.done, failed: m.failed || !player.alive, sec: r2(m.time), checkpoint: m.saved.secured, retries: r.retries, smokes: r.smokes, crossed: !!r.crossed, gunner: !!m.gunner,
       door: m.doorNear(player)?.def.id ?? null,
+      prompt: this.ask(m), exposure: r2(m.exposure(player)),
       player: at2(player),
-      doors: m.doors.map((d) => ({ id: d.def.id, x: d.def.x, z: d.def.z, state: d.state as string, locked: d.locked })),
+      doors: m.doors.map((d) => ({ id: d.def.id, x: d.def.x, z: d.def.z, state: d.state as string, locked: d.locked, dir: d.dir as string, hinge: d.hinge as number, exposed: r2(d.exposed) })),
       foes: m.foes.filter((f) => f.who.alive).map((f) => ({ ...at2(f.who as Vec3), hunting: f.huntT > 0 })),
     };
   }

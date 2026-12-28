@@ -10,6 +10,7 @@ import { STAGES, type Frontline, type StageStatus } from '../core/frontline';
 import { clamp, type Vec3 } from '../core/math';
 import type { Pillbox } from '../core/pillbox';
 import { MAX_GRENADES, PLAYER_RESPAWN, SPAWN_IDS, type Cause, type Sim, type Soldier, type SpawnId } from '../core/sim';
+import { cycleThrowable, THROWABLE_ORDER, THROWABLES, type ThrowableId } from '../core/throwables';
 import { scoped, spreadOf, WEAPONS } from '../core/weapons';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -38,11 +39,20 @@ const ICON: Record<Cause, string> = {
   barrel: 'M12 2h14v2l-1 1 1 1v3l-1 1 1 1v2H12v-2l1-1-1-1V6l1-1-1-1ZM19 4c-2 2-3 3-3 5a3 3 0 0 0 6 0c0-1-1-2-1-2l-1 1c0-2 0-3-1-4Z',
   grenade: 'M15 2h6v2h3l1 4h-2l-1-2h-2v1a4.500 4.500 0 1 1-4 0V6h-1Z',
   pillbox: 'M4 14V8l4-5h22l4 5v6ZM10 8v2h18V8Z',
+  fire: 'M19 0c1 4 6 5 6 10a6 5 0 0 1-12 0c0-2 1-4 2-5l1 2c2-2 3-4 3-7Z',
 };
 const CAUSE_NAME: Record<Cause, string> = {
-  rifle: WEAPONS.rifle.name, dmr: WEAPONS.dmr.name, shotgun: WEAPONS.shotgun.name, smg: WEAPONS.smg.name, grenade: '수류탄', barrel: '드럼통', pillbox: '기관총',
+  rifle: WEAPONS.rifle.name, dmr: WEAPONS.dmr.name, shotgun: WEAPONS.shotgun.name, smg: WEAPONS.smg.name, grenade: '수류탄', barrel: '드럼통', pillbox: '기관총', fire: '소이탄',
 };
 const svg = (id: Cause): string => `<svg viewBox="0 0 38 15"><path fill-rule="evenodd" d="${ICON[id]}"/></svg>`;
+/** 투척무기 그림: 선택 휠과 터치 단추가 함께 쓴다 */
+const LOB: Record<ThrowableId, string> = {
+  grenade: 'M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z',
+  smoke: 'M7 21a5 5 0 0 1-.700-9.950A6 6 0 0 1 17.700 9.600 5.200 5.200 0 0 1 17 21ZM9.500 1h5v2h-1.500v2h-2V3H9.500Z',
+  flash: 'M12 1l2.200 6.200L20 4l-3.200 5.800L23 12l-6.200 2.200L20 20l-5.800-3.200L12 23l-2.200-6.200L4 20l3.200-5.800L1 12l6.200-2.200L4 4l5.800 3.200Z',
+  incendiary: 'M13 1c1 4.500 6.500 6.500 6.500 13A7.500 7.500 0 0 1 12 22a7.500 7.500 0 0 1-7.500-8c0-3.500 2-5 2.800-8 1.700 1 2.400 2.600 2.400 4.300C11.800 8 13 5 13 1Z',
+};
+const lob = (id: ThrowableId): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${LOB[id]}"/></svg>`;
 const SPAWN_NAME: Record<SpawnId, string> = { hq: '본부', a: 'A 거점', b: 'B 거점', c: 'C 거점' };
 const LOCK = '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h2v11H5V10Zm2.500 0h5V7a2.500 2.500 0 0 0-5 0Z"/></svg>';
 /** 연속 처치 훈장 한 칸 */
@@ -92,6 +102,13 @@ export class Hud {
   /** 겹침 점검: 배너·전선·수류탄·킬피드를 한꺼번에 띄워 둔다 */
   private stress = false;
   private stressAt = 0;
+
+  /** 투척무기 선택 휠이 떠 있는지. 여닫는 때는 Game이 정한다. */
+  set wheel(open: boolean) {
+    $('throwwheel').hidden = !open;
+  }
+  private white = 0;
+  private lobKey = '';
 
   constructor(layout: Layout, onSpawn: (id: SpawnId) => void, onConfirm: () => void) {
     // 방향 호: 50° 부채꼴 + 바깥 테두리
@@ -228,6 +245,25 @@ export class Hud {
     this.callouts.push({ el, who, until: time + 1.3 });
   }
 
+  /** 고른 투척무기: 선택 휠, 던지기 단추, 다음 것을 보여 주는 전환 단추 */
+  private lobs(sim: Sim): void {
+    const { throwable: cur, throwCounts: n } = sim;
+    const key = `${cur}|${THROWABLE_ORDER.map((id) => n[id])}`;
+    if (key === this.lobKey) return;
+    this.lobKey = key;
+    $('throwwheel').innerHTML = THROWABLE_ORDER.map((id) => `<span class="${id === cur ? 'on' : ''}${n[id] ? '' : ' empty'}" data-id="${id}"${id === cur ? ' aria-current="true"' : ''}>${lob(id)}<em>${THROWABLES[id].label}</em><b>${n[id]}</b></span>`).join('');
+    text($('lob'), `G ${THROWABLES[cur].label} ${n[cur]}`);
+    const next = cycleThrowable(cur, 1);
+    for (const [btn, id] of [['t-grenade', cur], ['t-smoke', next]] as const) {
+      const el = $(btn);
+      el.querySelector('path')!.setAttribute('d', LOB[id]);
+      text(el.querySelector('b')!, String(n[id]));
+      el.classList.toggle('empty', !n[id]);
+    }
+    $('t-grenade').setAttribute('aria-label', `${THROWABLES[cur].label} 던지기`);
+    $('t-smoke').setAttribute('aria-label', `투척무기 전환, 다음은 ${THROWABLES[next].label}`);
+  }
+
   hurt(me: Vec3, from: Vec3, damage: number, head: boolean, time: number): void {
     this.flash = Math.min(1, this.flash + 0.3 + damage / 90);
     this.arcs.add(me, from, time, head || damage >= HEAVY_DAMAGE);
@@ -235,6 +271,11 @@ export class Hud {
   /** 가까운 폭발: 렌즈에 번지는 빛과 먼지 (k: 0~1) */
   blast(k: number): void {
     this.burst = Math.max(this.burst, k);
+  }
+
+  /** 섬광탄: 화면이 하얗게 떴다가 가라앉는다 (k: 0~1) */
+  dazzle(k: number): void {
+    this.white = Math.max(this.white, still.matches ? k * 0.35 : k);
   }
 
   /** 쓰러지는 순간 배치 화면을 새로 연다 */
@@ -299,8 +340,7 @@ export class Hud {
     }
 
     text($('smokes'), `연막 ${sim.smokeCount}`);
-    text($('t-smoke').lastElementChild as HTMLElement, String(sim.smokeCount));
-    $('t-smoke').classList.toggle('empty', !sim.smokeCount);
+    this.lobs(sim);
     $('smokes').classList.toggle('empty', !sim.smokeCount);
     $('conceal').hidden = sim.smoke.idle || !p.alive || sim.smokeView().conceal < 0.35;
 
@@ -334,6 +374,8 @@ export class Hud {
       g.style.opacity = a ? Math.min(1, (1 - (sim.time - a.at) / ARC_TIME) * 1.6).toFixed(2) : '0';
       if (a) g.style.transform = `rotate(${bearing(p.yaw, a.x - p.x, a.z - p.z).toFixed(1)}deg)`;
     });
+    this.white = Math.max(0, this.white - dt * 0.85);
+    $('dazzle').style.opacity = Math.min(1, this.white * 1.3).toFixed(2);
     this.burst = Math.max(0, this.burst - dt * 1.6);
     $('blast').style.opacity = this.burst.toFixed(2);
     const low = p.alive ? clamp((45 - p.hp) / 45, 0, 1) * (0.62 + Math.sin(sim.time * 6) * 0.13) : 0.4;
@@ -364,7 +406,7 @@ export class Hud {
   }
 
   killedBy(by: Soldier, cause: Cause): void {
-    const how = cause === 'barrel' ? '드럼통 폭발' : cause === 'grenade' ? '수류탄' : cause === 'pillbox' ? '기관총' : WEAPONS[cause].label;
+    const how = cause === 'barrel' ? '드럼통 폭발' : cause === 'grenade' ? '수류탄' : cause === 'pillbox' ? '기관총' : cause === 'fire' ? '소이탄' : WEAPONS[cause].label;
     $('deathmsg').innerHTML = by.brain ? `<span class="${by.team}">${by.name}</span>의 ${how}에 쓰러졌습니다` : `자신이 일으킨 ${how}에 쓰러졌습니다`;
   }
 

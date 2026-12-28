@@ -3,11 +3,11 @@ import { DOOR_H, DOORS, HALL, NEST, SECTORS, type DoorDef, type FoeDef, type Sec
 import type { Point } from './conquest';
 import type { Rect } from './layout';
 import { clamp, yawTo, type Team, type Vec3 } from './math';
-import { makeBody } from './physics';
+import { makeBody, PHYS } from './physics';
 import { chestOf } from './pillbox';
-import { MAX_GRENADES, type Impact, type Mission, type Sim, type Soldier } from './sim';
+import type { Impact, Mission, Sim, Soldier } from './sim';
 import { SMOKE } from './smoke';
-import { blocked, type Solid } from './solids';
+import { blocked, rayWorld, type Solid } from './solids';
 import { scatter } from './weapons';
 
 export { buildBunker, DOORS, NEST, SECTORS, type DoorDef, type SectorNo } from './bunkermap';
@@ -16,6 +16,11 @@ export const CQB = {
   /** 문이 다 열리거나 닫히는 시간, 이만큼 열려야 지나가고 내다본다 */
   swing: 0.55,
   gap: 0.45,
+  /**
+   * 당겨 여는 문: 문짝이 앞을 가려 더 열려야 지나간다. 여는 사람은 back(m)만큼 물러서고,
+   * 소리는 noise배만 퍼지며 적은 delay초 늦게 알아챈다. cover: 다 열려도 이만큼은 가려져 있다.
+   */
+  pull: { gap: 0.7, back: 0.55, noise: 0.65, delay: 0.3, cover: 0.4 },
   /** 손이 닿는 거리 */
   reach: 2.3,
   /** 소리가 들리는 거리(m): 뛰는 발, 걷는 발, 문, 총. 벽 너머는 muffle배 멀게 들린다. */
@@ -32,12 +37,19 @@ export const CQB_TOTAL = SECTORS.reduce((n, s) => n + s.foes.length, 0);
 
 /* ---------- 문 ---------- */
 export type DoorState = 'closed' | 'opening' | 'open' | 'closing';
+/** 안으로 밀기 / 밖으로 당기기. 늘 여는 사람이 기준이다. */
+export type DoorDir = 'push' | 'pull';
+export const isDoorDir = (v: unknown): v is DoorDir => v === 'push' || v === 'pull';
 /** 여닫이 철문 하나. 닫혀 있으면 길과 시선과 총알과 연기를 모두 막고, 총이나 폭발로는 열리지 않는다. */
 export class Door {
   state: DoorState = 'closed';
   /** 열린 정도 0..1 */
   t = 0;
   locked: boolean;
+  dir: DoorDir = 'push';
+  /** 경첩이 달린 끝(벽을 따라 -쪽/+쪽)과 문짝이 돌아 나가는 쪽(벽의 -쪽/+쪽) */
+  hinge: 1 | -1 = -1;
+  swings: 1 | -1 = 1;
   readonly solid: Solid;
 
   constructor(readonly def: DoorDef) {
@@ -48,11 +60,29 @@ export class Door {
   }
   /** 지나갈 수 있고 너머가 보이는지 */
   get passable(): boolean {
-    return this.t >= CQB.gap;
+    return this.t >= (this.dir === 'pull' ? CQB.pull.gap : CQB.gap);
   }
-  /** 여닫는다. 잠겨 있거나 이미 그 상태면 false. */
-  set(open: boolean): boolean {
+  /** 문간에 선 사람이 안쪽에 드러나는 정도 0..1. 당긴 문짝은 몸을 얼마쯤 가린다. */
+  get exposed(): number {
+    return this.passable ? this.t * (this.dir === 'pull' ? 1 - CQB.pull.cover : 1) : 0;
+  }
+  /** 문의 앞뒤(across)와 좌우(along) 어느 쪽에 있는지 */
+  sideOf(p: { x: number; z: number }): { across: 1 | -1; along: 1 | -1 } {
+    const [dx, dz] = [p.x - this.def.x, p.z - this.def.z];
+    const [across, along] = this.def.axis === 'z' ? [dx, dz] : [dz, dx];
+    return { across: across > 0 ? 1 : -1, along: along < 0 ? -1 : 1 };
+  }
+  /** 여닫는다. 잠겨 있거나 이미 그 상태면 false. by: 여는 사람의 자리. 비우면 벽의 -쪽에 선 것으로 친다. */
+  set(open: boolean, dir: DoorDir = 'push', by: { x: number; z: number } | null = null): boolean {
     if (this.locked || open === (this.state === 'open' || this.state === 'opening')) return false;
+    // 닫히던 문을 도로 열 때는 돌던 방향을 지킨다
+    if (this.state === 'closed') {
+      const { across, along } = by ? this.sideOf(by) : { across: -1, along: 1 } as const;
+      this.dir = dir;
+      // 밀면 먼 쪽 경첩으로 저쪽에, 당기면 가까운 쪽 경첩으로 이쪽에 열린다
+      this.hinge = dir === 'push' ? (-along as 1 | -1) : along;
+      this.swings = dir === 'push' ? (-across as 1 | -1) : across;
+    }
     this.state = open ? 'opening' : 'closing';
     return true;
   }
@@ -84,7 +114,7 @@ export interface Checkpoint {
 export const freshCheckpoint = (): Checkpoint => ({ secured: 0, kills: 0, smokes: 0, crossed: false, retries: 0, sec: 0, shots: 0, hits: 0 });
 
 export type CqbEvent =
-  | { t: 'door'; door: Door; open: boolean; mine: boolean }
+  | { t: 'door'; door: Door; open: boolean; mine: boolean; dir: DoorDir }
   | { t: 'locked'; door: Door }
   /** 적이 소리를 듣고 외친다 */
   | { t: 'heard'; who: Soldier }
@@ -122,6 +152,8 @@ export class CqbMission implements Mission {
   private smokes: number = SMOKE.count;
   /** 기관총: 남은 연사, 다음 발까지, 조준이 붙기까지, 마지막으로 본 자리 */
   private readonly mg = { left: 0, t: 0, lag: CQB.mg.lag as number, seen: null as Vec3 | null, seenT: 0 };
+  /** 문을 당기며 물러서는 중: 방향과 남은 거리 */
+  private back: { x: number; z: number; left: number } | null = null;
   /** 연막 뒤에 숨어 중앙 통로에 들어섰다 */
   private veiled = false;
 
@@ -193,6 +225,7 @@ export class CqbMission implements Mission {
     if (this.done) this.outro += dt;
     if (!this.over) this.time += dt;
     this.swing(sim, dt);
+    this.backOff(sim, dt);
     if (this.over) return;
     if (!sim.player.alive) {
       this.failed = true;
@@ -229,8 +262,8 @@ export class CqbMission implements Mission {
     this.events.push({ t: 'secured', sector });
     // 체크포인트마다 탄약과 투척물을 채운다
     sim.player.loadout.refill();
-    sim.grenadeCount = MAX_GRENADES;
-    sim.smokeCount = this.smokes = SMOKE.count;
+    sim.restock();
+    this.smokes = sim.smokeCount;
     for (const d of this.doors) if (d.def.gate === sector.no) d.locked = false;
     this.foes = [];
     if (run.secured < SECTORS.length) return this.post(sim);
@@ -267,25 +300,52 @@ export class CqbMission implements Mission {
     }
     return best;
   }
+  /** 밀지 당길지 고를 수 있는, 바로 앞의 닫힌 문 */
+  prompt(sim: Sim): Door | null {
+    const d = sim.player.alive && !this.over ? this.doorNear(sim.player) : null;
+    return d && !d.locked && d.state === 'closed' ? d : null;
+  }
+  /** 문간에 서서 안쪽에 드러난 정도 0..1. 문에서 떨어져 있으면 0. */
+  exposure(p: { x: number; z: number }): number {
+    return Math.max(0, ...this.doors.filter((d) => Math.hypot(d.def.x - p.x, d.def.z - p.z) < CQB.reach + CQB.pull.back).map((d) => d.exposed));
+  }
   /** 플레이어가 앞의 문을 여닫는다. 문이 없거나 잠겼으면 false. */
-  use(sim: Sim): boolean {
+  use(sim: Sim, mode: DoorDir = 'push'): boolean {
     const d = this.doorNear(sim.player);
     if (!d) return false;
     if (d.locked) {
       this.events.push({ t: 'locked', door: d });
       return false;
     }
-    return this.move(sim, d, d.state === 'closed' || d.state === 'closing', true);
+    return this.move(sim, d, d.state === 'closed' || d.state === 'closing', sim.player, mode);
   }
-  private move(sim: Sim, d: Door, open: boolean, mine: boolean): boolean {
-    if (!d.set(open)) return false;
-    this.events.push({ t: 'door', door: d, open, mine });
-    if (mine) this.noise(sim, d.def, CQB.hear.door);
+  private move(sim: Sim, d: Door, open: boolean, by: Soldier, mode: DoorDir = 'push'): boolean {
+    if (!d.set(open, mode, by)) return false;
+    const mine = by === sim.player;
+    const pulled = open && d.dir === 'pull';
+    this.events.push({ t: 'door', door: d, open, mine, dir: d.dir });
+    if (!mine) return true;
+    this.noise(sim, d.def, CQB.hear.door * (pulled ? CQB.pull.noise : 1), pulled ? CQB.pull.delay : 0);
+    if (pulled && Math.hypot(d.def.x - by.x, d.def.z - by.z) < CQB.reach) {
+      this.back = { x: d.def.axis === 'z' ? d.swings : 0, z: d.def.axis === 'x' ? d.swings : 0, left: CQB.pull.back };
+    }
     return true;
+  }
+  /** 문짝이 돌아 나올 자리를 비켜 준다. 등 뒤가 막혔으면 거기까지만. */
+  private backOff(sim: Sim, dt: number): void {
+    const { back: b } = this;
+    const p = sim.player;
+    if (!b || !p.alive) return;
+    const step = Math.min(b.left, 5 * dt);
+    const wall = rayWorld({ x: p.x, y: p.y + 0.6, z: p.z }, { x: b.x, y: 0, z: b.z }, 2, sim.solids)?.t ?? 2;
+    const free = clamp(wall - PHYS.radius, 0, step);
+    p.x += b.x * free;
+    p.z += b.z * free;
+    if ((b.left -= step) < 1e-6 || free < step) this.back = null;
   }
 
   /* ---------- 소리와 수색 ---------- */
-  private noise(sim: Sim, at: { x: number; z: number }, range: number): void {
+  private noise(sim: Sim, at: { x: number; z: number }, range: number, delay = 0): void {
     const from = { x: at.x, y: 1.4, z: at.z };
     let woke = false;
     for (const f of this.foes) {
@@ -295,7 +355,7 @@ export class CqbMission implements Mission {
       if (far * (blocked(from, ear, sim.solids) ? CQB.muffle : 1) > range) continue;
       woke = true;
       f.who.brain!.alertT = 3;
-      if (f.wakeT < 0 && !f.huntT) f.wakeT = 0.3 + sim.rng() * 1.3;
+      if (f.wakeT < 0 && !f.huntT) f.wakeT = 0.3 + sim.rng() * 1.3 + delay;
       if (this.shoutT > 0) continue;
       this.shoutT = 3.5;
       this.events.push({ t: 'heard', who: f.who });
@@ -339,7 +399,7 @@ export class CqbMission implements Mission {
       }
       if (!b.path.length || def.gunner) continue;
       const d = this.doors.find((q) => !q.locked && q.state === 'closed' && Math.hypot(q.def.x - who.x, q.def.z - who.z) < 1.5);
-      if (d) this.move(sim, d, true, false);
+      if (d) this.move(sim, d, true, who);
     }
   }
 
@@ -357,7 +417,7 @@ export class CqbMission implements Mission {
     const away = Math.hypot(at.x - NEST.x, at.z - NEST.z);
     const front = at.x < NEST.x - 0.6 && Math.abs(at.z - NEST.z) < (NEST.x - at.x) * 1.4 && away < CQB.mg.range;
     const clear = front && !blocked(NEST, at, sim.solids);
-    const seen = clear && sim.smoke.sight(NEST, at) > 0.45;
+    const seen = clear && sim.smoke.sight(NEST, at) * sim.flash.sightMult(NEST) > 0.45;
     mg.seenT -= dt;
     if (seen) {
       mg.seen = at;
@@ -376,7 +436,7 @@ export class CqbMission implements Mission {
     mg.t = --mg.left > 0 ? CQB.mg.gap : CQB.mg.rest;
     const l = Math.hypot(mg.seen.x - NEST.x, mg.seen.y - NEST.y, mg.seen.z - NEST.z);
     const dir = { x: (mg.seen.x - NEST.x) / l, y: (mg.seen.y - NEST.y) / l, z: (mg.seen.z - NEST.z) / l };
-    const hit = sim.cast(NEST, scatter(dir, seen ? CQB.mg.spread : CQB.mg.blind, sim.rng), 'enemy', CQB.mg.range * 1.5);
+    const hit = sim.cast(NEST, scatter(dir, Math.min(22, (seen ? CQB.mg.spread : CQB.mg.blind) / sim.flash.aimMult(NEST)), sim.rng), 'enemy', CQB.mg.range * 1.5);
     this.events.push({ t: 'mg', impact: hit.impact, first });
     if (hit.victim) sim.damage(hit.victim, CQB.mg.damage, who, false, 'pillbox', NEST);
   }
@@ -396,11 +456,11 @@ export class CqbMission implements Mission {
 
   /* ---------- 자동 검증용 ---------- */
   /** 문을 연다. id를 비우면 가장 가까운 닫힌 문. 잠긴 문이면 null. */
-  openDoor(sim: Sim, id?: string): Door | null {
+  openDoor(sim: Sim, id?: string, mode: DoorDir = 'push'): Door | null {
     const p = sim.player;
     const gap = (d: Door): number => Math.hypot(d.def.x - p.x, d.def.z - p.z);
     const d = id ? this.doors.find((q) => q.def.id === id) : this.doors.filter((q) => !q.locked && q.state === 'closed').sort((a, b) => gap(a) - gap(b))[0];
-    return d && this.move(sim, d, true, true) ? d : null;
+    return d && this.move(sim, d, true, sim.player, mode) ? d : null;
   }
   /** 지금 구역의 적 n명을 쓰러뜨린다 */
   kill(sim: Sim, n = 1): number {

@@ -55,6 +55,7 @@ svg {
 #view,
 #vignette,
 #blast,
+#dazzle,
 #scope,
 #hud,
 #touch,
@@ -1313,6 +1314,65 @@ body:not(.touch) .js-assist {
 #smokes.empty {
   color: var(--dim);
 }
+#lob {
+  padding: 1px 8px;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--amber);
+  text-shadow: none;
+}
+.touch #lob {
+  display: none;
+}
+/* 투척무기 선택 휠: 조준선을 가리지 않게 왼쪽 빈자리에 네 칸으로 뜬다 */
+#throwwheel {
+  position: absolute;
+  right: calc(50% + 120px);
+  top: calc(50% - 52px);
+  display: grid;
+  grid-template-columns: repeat(2, 112px);
+  gap: 4px;
+}
+#throwwheel[hidden] {
+  display: none;
+}
+#throwwheel span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 50px;
+  padding: 0 9px;
+  color: #f6ecd8;
+  background: rgba(10, 12, 18, 0.74);
+}
+#throwwheel svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+#throwwheel em {
+  font-size: 15px;
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#throwwheel b {
+  margin-left: auto;
+  font: 800 17px var(--num);
+}
+#throwwheel .empty {
+  color: rgba(246, 236, 216, 0.45);
+}
+#throwwheel .on {
+  color: var(--ink);
+  background: var(--amber);
+  text-shadow: none;
+}
+#throwwheel .on.empty {
+  background: #a98a4e;
+}
 /* 연기 속에 몸이 가려진 동안 조준선 아래에 뜬다 */
 #conceal {
   position: absolute;
@@ -1579,6 +1639,12 @@ body:not(.touch) .js-assist {
     radial-gradient(circle at 91% 58%, rgba(255, 210, 160, 0.28) 0 1.5vmin, transparent 1.9vmin),
     radial-gradient(circle at 8% 55%, rgba(255, 200, 150, 0.24) 0 2vmin, transparent 2.4vmin),
     radial-gradient(ellipse at 50% 50%, rgba(255, 150, 70, 0.16), rgba(255, 110, 40, 0.42));
+}
+/* 섬광탄: 눈앞이 하얗게 떴다가 가라앉는다 */
+#dazzle {
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, #fff 40%, #eef4ff);
 }
 #scope {
   --r: min(39vw, 39vh);
@@ -2648,7 +2714,7 @@ body:has(#debrief[open]) #end {
   --x: 168px;
   --y: 232px;
 }
-#t-smoke b {
+:is(#t-smoke, #t-grenade) b {
   position: absolute;
   right: -5px;
   top: -5px;
@@ -2662,19 +2728,19 @@ body:has(#debrief[open]) #end {
   text-shadow: none;
   pointer-events: none;
 }
-#t-smoke.empty :is(svg, b) {
+:is(#t-smoke, #t-grenade).empty :is(svg, b) {
   opacity: 0.45;
 }
-/* 문 단추는 드론이 없는 벙커에서만 켜져 그 자리를 쓴다 */
-#touch :is(#t-squad, #t-drone, #t-use) {
+/* 문 단추와 공격 드론·지뢰 단추는 분대와 정찰 드론이 없는 막에서만 켜져 그 자리를 쓴다 */
+#touch :is(#t-squad, #t-drone, #t-use, #t-atk-drone, #t-atk-mine) {
   right: auto;
   left: calc(var(--x) + var(--sl));
 }
-#t-squad {
+:is(#t-squad, #t-atk-mine) {
   --x: 18px;
   --y: 222px;
 }
-:is(#t-drone, #t-use) {
+:is(#t-drone, #t-use, #t-atk-drone) {
   --x: 84px;
   --y: 222px;
 }
@@ -3662,6 +3728,10 @@ body:not([data-view="tank-intro"]) #dialogue.show {
   .touch-help {
     max-width: 15em;
     font-size: 13.5px;
+  }
+  /* 일시정지 화면에는 옆에 아무것도 없으니 넓게 써서 짧은 높이에 들어가게 한다 */
+  #pause .touch-help {
+    max-width: 44em;
   }
   .keys {
     font-size: 12px;
@@ -5193,8 +5263,8 @@ body[data-view] #end {
 /* 혼자 싸우는 두 막에는 분대와 드론이 없고, 체력은 막의 HUD가 보여 준다 */
 :is([data-sky="cqb"], [data-sky="antitank"]) :is(#tactics, #t-squad, #t-drone, #cover, [data-testid="hud-hp-panel"]),
 /* 로켓 발사기를 든 동안에는 총의 화면을 걷는다 */
-[data-sky="antitank"] :is(#crosshair, .slots, .count, .nades, #t-fire, #t-ads, #t-reload, #t-swap, #t-grenade),
-body:not([data-sky="antitank"]) :is(#atk-tube, #t-atk-fire, #t-atk-zoom, #t-atk-reload, .keys.antitank, .touch-help.antitank),
+[data-sky="antitank"] :is(#crosshair, .slots, .count, .nades, #t-fire, #t-ads, #t-reload, #t-swap),
+body:not([data-sky="antitank"]) :is(#atk-tube, #t-atk-fire, #t-atk-zoom, #t-atk-reload, #t-atk-drone, #t-atk-mine, .keys.antitank, .touch-help.antitank),
 [data-sky="antitank"] #pause :is(.keys, .touch-help):not(.antitank),
 body:not([data-sky="cqb"]) :is(#t-use, .keys .door),
 [data-sky="cqb"] .keys .squad,
@@ -5701,15 +5771,48 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   color: var(--ink);
   background: var(--amber);
 }
-#t-use span {
+:is(#t-use, #t-smoke, #t-atk-drone, #t-atk-mine) span {
   position: absolute;
   bottom: 5px;
   font-size: 11.5px;
   font-weight: 900;
   line-height: 1;
 }
-#t-use svg {
+:is(#t-use, #t-smoke, #t-atk-drone, #t-atk-mine) svg {
   margin-bottom: 12px;
+}
+/* 닫힌 문 앞의 두 갈래: 마우스로도 손가락으로도 누르는 단추 */
+#cqb-doors {
+  left: 50%;
+  top: calc(50% + 100px);
+  translate: -50% 0;
+  display: flex;
+  gap: 10px;
+}
+#cqb-doors[hidden] {
+  display: none;
+}
+#cqb-doors button {
+  min-width: 132px;
+  min-height: 46px;
+  padding: 4px 14px;
+  font-size: 17px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #f6ecd8;
+  background: rgba(10, 12, 18, 0.78);
+  border: 2px solid rgba(246, 236, 216, 0.42);
+}
+#cqb-doors button:is(:hover, :active) {
+  color: var(--ink);
+  background: var(--amber);
+}
+#cqb-doors kbd {
+  margin-right: 7px;
+}
+.touch #cqb-doors kbd,
+.touch #atk-gear kbd {
+  display: none;
 }
 #atk-tube {
   display: grid;
@@ -5753,6 +5856,94 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   width: 112px;
   font-size: 13px;
   line-height: 1.3;
+}
+/* 공격 드론과 지뢰의 남은 수와 형편 */
+#atk-gear {
+  right: calc(24px + var(--sr));
+  bottom: calc(150px + var(--sb));
+  display: grid;
+  gap: 6px;
+}
+#atk-gear > div {
+  width: 232px;
+  padding: 5px 10px 8px;
+  background: var(--panel);
+}
+#atk-gear p {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+#atk-gear kbd {
+  flex: none;
+  width: auto;
+  min-width: 24px;
+}
+#atk-gear span {
+  margin-left: auto;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--dim);
+}
+#atk-gear .bar {
+  height: 6px;
+  margin-top: 3px;
+  color: var(--amber);
+}
+#atk-gear :is([data-state="fly"], [data-state="dive"], [data-state="busy"], [data-state="armed"]) span {
+  color: var(--amber);
+}
+#atk-gear .low .bar {
+  color: var(--enemy);
+}
+#atk-hud .weak i {
+  --s: 34px;
+  --c: #ffc247;
+}
+/* 차의 이름표는 아래에 뜨므로 약점은 위에 적는다 */
+#atk-hud .weak b {
+  top: auto;
+  bottom: 20px;
+  color: #12151c;
+  background: rgba(255, 194, 71, 0.92);
+}
+/* 내가 묻은 것이라 적의 빨강이 아니라 아군 색 */
+#atk-hud .pit i {
+  --s: 22px;
+  --c: var(--ally);
+}
+#atk-hud .pit b {
+  --s: 22px;
+  font-size: 12px;
+  background: rgba(16, 58, 98, 0.86);
+}
+/* 터치에서는 드론·지뢰 단추 옆에 붙어 한 덩어리로 읽힌다 */
+.touch #atk-gear {
+  right: auto;
+  left: calc(150px + var(--sl));
+  bottom: calc(214px + var(--sb));
+}
+.touch #atk-gear > div {
+  width: 116px;
+  height: 46px;
+  padding: 4px 8px;
+}
+.touch #atk-gear p {
+  flex-wrap: wrap;
+  gap: 0;
+  font-size: 13.5px;
+  line-height: 1.25;
+}
+.touch #atk-gear span {
+  width: 100%;
+  margin: 0;
+  font-size: 11.5px;
+}
+.touch #atk-gear .bar {
+  height: 4px;
+  margin-top: 2px;
 }
 /* 겨눈 곳이 정면이면 회색, 옆이면 호박색, 뒤면 붉은색 */
 #atk-hud {
@@ -6222,6 +6413,49 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     transform: none;
   }
 }
+/* 세운 휴대폰: 휠은 조준선 위 한 줄, 문 단추는 문 안내 자리, 드론과 지뢰는 임무 줄 아래 */
+@media (max-width: 760px) and (min-height: 481px) {
+  #throwwheel {
+    left: 50%;
+    right: auto;
+    top: calc(50% - 72px);
+    translate: -50% 0;
+    grid-template-columns: repeat(4, 84px);
+    gap: 3px;
+  }
+  #throwwheel span {
+    height: 44px;
+    gap: 3px;
+    padding: 0 5px;
+  }
+  #throwwheel svg {
+    width: 16px;
+    height: 16px;
+  }
+  #throwwheel em {
+    font-size: 13px;
+  }
+  /* 연속 처치에 밀려 내려온 배너가 휠과 겹치지 않게 조준선 아래로 더 내린다 */
+  body:has(#throwwheel:not([hidden])):has(#streak.show) #banner {
+    top: calc(50% + 34px);
+  }
+  #cqb-doors {
+    top: calc(50% - 123px);
+  }
+  #cqb-doors button {
+    font-size: 15.5px;
+  }
+  .touch #atk-gear {
+    left: calc(136px + var(--sl));
+    right: calc(10px + var(--sr));
+    top: calc(116px + var(--st));
+    bottom: auto;
+    grid-template-columns: 1fr 1fr;
+  }
+  .touch #atk-gear > div {
+    width: auto;
+  }
+}
 /* 새 두 막은 조준선 위에 문 안내와 은폐 표시가 서므로 배너를 조준선 아래로 내린다 */
 @media (max-width: 760px) and (min-height: 700px) {
   body:is([data-sky="cqb"], [data-sky="antitank"]):not(:has(#streak.show)) #banner {
@@ -6664,11 +6898,11 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     --x: 142px;
     --y: 178px;
   }
-  .touch #touch #t-squad {
+  .touch #touch :is(#t-squad, #t-atk-mine) {
     --x: 146px;
     --y: 62px;
   }
-  .touch #touch :is(#t-drone, #t-use) {
+  .touch #touch :is(#t-drone, #t-use, #t-atk-drone) {
     --x: 146px;
     --y: 118px;
   }
@@ -6690,14 +6924,67 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   body.touch:is([data-sky="cqb"], [data-sky="antitank"]):not([data-view]):has(#hud) #banner {
     top: calc(99px + var(--st));
   }
-  .touch:is([data-sky="cqb"], [data-sky="antitank"]) .sky-hud .msg {
+  .touch:is([data-sky="cqb"], [data-sky="antitank"]) :is(#cqb-hud, #atk-hud) .msg {
     top: calc(50% + 90px);
     padding-block: 1px;
     font-size: 14px;
   }
+  /* 왼쪽 단추 줄과 조준선 사이의 빈칸: 휠, 문 단추 둘, 드론과 지뢰의 형편이 선다 */
+  .touch #throwwheel {
+    left: calc(202px + var(--sl));
+    right: auto;
+    top: auto;
+    bottom: calc(108px + var(--sb));
+    grid-template-columns: repeat(2, 70px);
+    gap: 2px;
+  }
+  .touch:is([data-sky="cqb"], [data-sky="antitank"]) #throwwheel {
+    bottom: calc(169px + var(--sb));
+  }
+  .touch #throwwheel span {
+    height: 27px;
+    gap: 3px;
+    padding: 0 5px;
+  }
+  .touch #throwwheel svg {
+    width: 14px;
+    height: 14px;
+  }
+  .touch #throwwheel em {
+    font-size: 11.5px;
+  }
+  .touch #throwwheel b {
+    font-size: 13px;
+  }
+  .touch #cqb-doors {
+    left: calc(202px + var(--sl));
+    top: auto;
+    bottom: calc(62px + var(--sb));
+    translate: none;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .touch #cqb-doors button {
+    min-width: 104px;
+    min-height: 48px;
+    padding: 0 6px;
+    font-size: 14px;
+  }
+  .touch #atk-gear {
+    left: calc(202px + var(--sl));
+    bottom: calc(62px + var(--sb));
+    gap: 8px;
+  }
+  .touch #atk-gear > div {
+    width: 104px;
+    height: 48px;
+  }
 }
 /* 폭이 더 좁은 휴대폰(667px 급): 상단 바를 단추 줄의 왼쪽 빈자리 가운데로 옮긴다 */
 @media (max-width: 760px) and (max-height: 480px) {
+  .touch #throwwheel {
+    grid-template-columns: 70px;
+  }
   .touch .top {
     left: calc(50% - 33px);
   }
