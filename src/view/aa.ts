@@ -19,7 +19,7 @@ const SHOTS = 48;
 const BOMBS = 8;
 
 /** 둘레의 모래주머니, 회전 받침, 탄약함. 원점은 진지 바닥 가운데. */
-function pitGeo(): THREE.BufferGeometry {
+export function pitGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder(true);
   const [SAND, SAND2, D, H] = [0xb39a6c, 0x9d855a, 0x3a4045, 0x5c6a58];
   for (let row = 0; row < 3; row++) {
@@ -42,17 +42,16 @@ function pitGeo(): THREE.BufferGeometry {
   return b.build();
 }
 /** 좌석과 방열판이 달린 회전부. 원점은 진지 바닥, 총구 쪽이 -z. 상하각과 함께 움직이지 않는다. */
-function yokeGeo(): THREE.BufferGeometry {
-  const b = new GeoBuilder();
+export function yoke(b = new GeoBuilder()): GeoBuilder {
   const [D, H, T] = [0x33393d, 0x5c6a58, 0x7d8b76];
   b.cyl({ x: 0, y: 1.14, z: 0, r0: 0.66, r1: 0.7, h: 0.18, c: D, seg: 14 });
   for (const s of [-1, 1]) b.b(s * 0.86, 1.6, -0.35, 0.14, 1, 0.7, H).b(s * 0.5, 1.2, -0.3, 0.8, 0.14, 0.6, D).b(s * 1.12, 1.62, -0.2, 0.42, 0.5, 0.62, T).b(s * 1.12, 1.9, -0.2, 0.46, 0.06, 0.66, D);
   // 좌석과 등받이, 발판
   b.b(0, 1.32, 0.86, 0.62, 0.12, 0.6, 0x4a3b2c).b(0, 1.72, 1.18, 0.6, 0.72, 0.1, 0x4a3b2c, -0.12).b(0, 1.2, 0.5, 0.2, 0.12, 1.2, D).b(0, 0.8, 0.1, 0.9, 0.06, 0.34, D);
-  return b.build();
+  return b;
 }
 /** 총열 하나. 원점은 상하 회전축(눈높이), 총구 쪽이 -z. 방열판·탄약함·앞가늠쇠까지 붙는다. */
-function barrelGeo(): THREE.BufferGeometry {
+export function barrelGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder(false, 0.3);
   const [D, S, H] = [0x23282b, 0x4a5257, 0x5c6a58];
   b.b(0, -0.56, -0.62, 0.22, 0.26, 0.92, S).b(0, -0.42, -0.6, 0.12, 0.05, 0.7, D).b(0, -0.56, -0.06, 0.14, 0.16, 0.22, D);
@@ -113,7 +112,7 @@ export class AaView {
     };
     const pit = new THREE.Mesh(pitGeo(), mat);
     pit.castShadow = pit.receiveShadow = true;
-    this.yoke = new THREE.Mesh(yokeGeo(), mat);
+    this.yoke = new THREE.Mesh(yoke().build(), mat);
     const post = new THREE.Group();
     post.position.set(AA.post.x, AA.post.y, AA.post.z);
     post.add(pit, this.yoke);

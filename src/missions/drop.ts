@@ -1,10 +1,11 @@
 import type * as THREE from 'three';
 import { dropScene } from '../core/campaign10';
 import type { Dialogue } from '../core/dialogue';
-import { Drop, DROP, Skirmish, type DropEvent } from '../core/drop';
+import { Drop, DROP, LIGHTS, PLANE_LOSS, Skirmish, WINGS, type DropEvent } from '../core/drop';
 import { MOONLIT } from '../core/environment';
-import { clamp, damp, lerp, mulberry32, smooth, wrapAngle, yawTo } from '../core/math';
-import type { Scene } from '../story';
+import { Losses, type LossEvent } from '../core/losses';
+import { clamp, damp, lerp, mulberry32, smooth, wrapAngle, yawTo, type Vec3 } from '../core/math';
+import { CAMPAIGN10, type Scene } from '../story';
 import { DropUi } from '../ui/missions';
 import { setAir } from '../view/atmosphere';
 import type { DropView } from '../view/missions/drop';
@@ -19,6 +20,11 @@ const CABIN = { yaw: 1.25, pitch: [-0.75, 0.6] } as const;
 export class DropFront extends SkyMission<DropView> {
   readonly env = MOONLIT;
   private rules: Drop | null = null;
+  /** 정해진 때에 대공포에 떨어지는 다른 수송기 */
+  private losses = new Losses(PLANE_LOSS);
+  /** 다음 대공포 구름과 다음 대공 예광탄까지(초) */
+  private flakT = 1;
+  private streamT = 0;
   private fight = new Skirmish();
   private readonly ui = new DropUi();
   private pilot: { x: number; z: number } | null = null;
@@ -46,6 +52,7 @@ export class DropFront extends SkyMission<DropView> {
   protected begin(): void {
     const { game } = this;
     this.rules = new Drop(mulberry32(Date.now() % 1e6));
+    this.losses = new Losses(PLANE_LOSS);
     this.fight = new Skirmish();
     this.pilot = null;
     this.rise = -1;
@@ -76,7 +83,40 @@ export class DropFront extends SkyMission<DropView> {
       game.sound.captured();
       this.end.won(this.record());
     }
+    for (const e of this.losses.step(dt)) this.wing(e);
+    if (drop.phase !== 'ground') this.barrage(drop, dt);
     if (playing) this.noise(drop, dt);
+  }
+  /** 다른 수송기의 자리 */
+  private at = (id: number): Vec3 => this.view!.transport(id, this.losses, this.game.world.time.value);
+  /** 편대 둘레에서 터지는 대공포와 땅에서 솟는 예광탄. 나를 노리는 예광탄은 규칙(core/drop)이 따로 쏜다. */
+  private barrage(drop: Drop, dt: number): void {
+    this.burn(dt, this.losses, this.at);
+    const near = WINGS.map((_, id) => id).filter((id) => !this.losses.down(id)).map(this.at).sort((a, b) => Math.abs(a.x - drop.x) - Math.abs(b.x - drop.x))[0];
+    if (!near || Math.abs(near.x - drop.x) > 260) return;
+    if ((this.flakT -= dt) <= 0) {
+      this.flakT = 0.28 + Math.random() * 0.5;
+      if (this.flak({ x: near.x + rnd(46), y: near.y + rnd(16), z: near.z + rnd(24) }, 0.8 + Math.random() * 0.5) < 60) this.jolt(0.2);
+    }
+    if ((this.streamT -= dt) > 0) return;
+    // 여섯 발에 한 번 숨을 고른다
+    this.streamT = Math.random() < 0.16 ? 0.7 : 0.1;
+    const { x, z } = LIGHTS[Math.floor(drop.time / 3) % LIGHTS.length]!;
+    this.game.fx.tracerLine(this.view!.point({ x: x + 5, y: 1, z: z + 3 }), { x: near.x + 8 + rnd(16), y: near.y + rnd(12), z: near.z + rnd(16) }, Math.floor(drop.time / 3) % 2 ? 0x18ff38 : 0xff3008, 2.4);
+  }
+  /** 다른 수송기가 맞고, 줄을 벗어나고, 들판에 부딪힌다 */
+  private wing({ t, id }: LossEvent): void {
+    const { game, ui } = this;
+    if (!this.view || this.rules!.phase === 'ground') return;
+    const at = this.at(id);
+    const [d, pan] = game.distPan(at.x, at.y, at.z);
+    if (t === 'blast') return this.crash(at);
+    this.blast(at, t === 'hit' ? 1.6 : 1);
+    if (t === 'fall') return game.sound.strafe(d, pan);
+    game.sound.airburst(d, pan, true);
+    this.jolt(0.4);
+    ui.warn('아군 수송기 피격', this.rules!.time);
+    this.chat(CAMPAIGN10.lines.carrier);
   }
   private control(drop: Drop, dt: number): void {
     const { input } = this.game;
@@ -243,7 +283,7 @@ export class DropFront extends SkyMission<DropView> {
     // 높은 곳에서는 땅이 보이도록 안개를 걷고, 내려올수록 밤안개가 돌아온다
     const k = this.manned ? smooth(4, 70, drop.alt) : 0;
     setAir({ ...this.env, fog: lerp(this.env.fog, 0.0011, k), lowFog: lerp(this.env.lowFog, 0.0002, k) }, false);
-    this.view?.update(drop, dt, game.world.time.value, this.rise < 0 ? 0 : this.rise + (this.manned ? 0 : 1 + game.sim.time), game.camera);
+    this.view?.update(drop, dt, game.world.time.value, this.rise < 0 ? 0 : this.rise + (this.manned ? 0 : 1 + game.sim.time), game.camera, this.losses);
     if (playing) this.ui.update(drop, game.camera, this.manned ? null : this.fight.foesLeft(game.sim), this.manned);
   }
 
@@ -278,6 +318,13 @@ export class DropFront extends SkyMission<DropView> {
     this.drain();
     return true;
   }
+  /** 다른 수송기 n대를 지금 맞힌다. 맞힌 수를 돌려준다. */
+  planeHit(n = 1): number {
+    if (!this.airborne) return 0;
+    let hit = 0;
+    while (hit < n && this.losses.strike() !== null) hit++;
+    return hit;
+  }
   /** 빛에 드러난 정도를 0..1로 바로 정한다 */
   expose(n = 1): boolean {
     const drop = this.airborne;
@@ -299,14 +346,15 @@ export class DropFront extends SkyMission<DropView> {
     return true;
   }
   state() {
+    const planes = WINGS.map((_, id) => ({ id, hit: this.on && this.losses.hit(id), down: this.on && this.losses.down(id) }));
     const drop = this.on ? this.rules! : null;
-    if (!drop) return { active: false, phase: 'plane', alt: 0, x: 0, z: 0, door: 0, green: false, canopy: 0, distance: 0, error: -1, inside: false, expose: 0, hp: 0, wind: { x: 0, z: 0 }, lights: [], foes: 0, done: false, failed: false, sec: 0 };
+    if (!drop) return { active: false, phase: 'plane', alt: 0, x: 0, z: 0, door: 0, green: false, canopy: 0, distance: 0, error: -1, inside: false, expose: 0, hp: 0, wind: { x: 0, z: 0 }, lights: [], foes: 0, done: false, failed: false, sec: 0, planes };
     const { sim } = this.game;
     return {
       active: true, phase: drop.phase, alt: r2(drop.alt), x: r2(drop.x), z: r2(drop.z), vx: r2(drop.vx), vy: r2(drop.vy), vz: r2(drop.vz), door: r2(drop.door), green: drop.green, canopy: r2(drop.canopy),
       zone: { ...DROP.zone }, distance: r2(drop.distance), error: r2(drop.error), inside: drop.inside, expose: r2(drop.expose), hp: Math.ceil(drop.hp),
       wind: { x: r2(drop.wind.x), z: r2(drop.wind.z) }, lights: drop.lights.map((l) => ({ x: l.x, z: l.z, tracking: l.tracking })),
-      manned: this.manned, foes: this.fight.foesLeft(sim), kills: sim.player.kills, deaths: sim.player.deaths, done: this.fight.done, failed: sim.winner === 'enemy', sec: r2(drop.time + sim.time),
+      manned: this.manned, foes: this.fight.foesLeft(sim), kills: sim.player.kills, deaths: sim.player.deaths, done: this.fight.done, failed: sim.winner === 'enemy', sec: r2(drop.time + sim.time), planes,
     };
   }
 }

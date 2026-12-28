@@ -12,10 +12,10 @@ import type { Figure } from './view/soldiers';
 const muzzle = new THREE.Vector3();
 const rnd = (a: number): number => (Math.random() * 2 - 1) * a;
 const SHOUTS = ['맞았다! 끌어내!', '엎드려!', '여기 한 명 쓰러졌어!'] as const;
-const KNEEL = 1.2;
+export const KNEEL = 1.2;
 
 /** 단역의 이름표는 매치의 병사 번호와 겹치지 않는다 */
-const extra = (id: number, team: Figure['team'], at: Vec3, height: number): Figure => ({
+export const extra = (id: number, team: Figure['team'], at: Vec3, height: number): Figure => ({
   id, team, ...at, yaw: -Math.PI / 2, pitch: 0, height, alive: true, ads: 0, diedAt: 0, shotAt: -9, hurtAt: -9, chute: false,
   brain: { windT: 0 }, loadout: { reloadT: 0, def: { id: 'rifle' } },
 });

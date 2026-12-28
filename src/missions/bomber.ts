@@ -72,6 +72,11 @@ export class BomberFront extends SkyMission<BomberView> {
     for (const e of b.events.splice(0)) this.on6(e, b);
     if (b.wave || this.losses.lost) for (const e of this.losses.step(dt)) this.wingman(e, b);
     this.trails(b, dt);
+    // 불길은 안쪽 엔진에서 시작해 몸통으로 번지고, 연기는 떨어지는 길을 따라 길게 남는다
+    this.burn(dt, this.losses, (id) => {
+      const at = up(this.view!.mate(id, b, this.losses, game.world.time.value));
+      return this.losses.tumble(id)!.stage === 'burning' ? { ...at, x: at.x - Math.sign(MATES[id]!.x) * 5.2 } : at;
+    }, DRIFT);
     if (this.bombT >= 0) this.bombs(dt);
     if (game.phase !== 'playing') return;
     game.sound.props('bomber', 0.5);
@@ -103,14 +108,6 @@ export class BomberFront extends SkyMission<BomberView> {
     for (const p of b.raiders) {
       if (p.state === 'falling') this.puff(up(p), 2.4, true, p.t < 2.4, DRIFT, 3);
       else if (p.alive && p.hp < BOMBER.hp * 0.6) this.puff(up(p), 1.1, false, false, DRIFT * 0.6, 1.2);
-    }
-    for (const { id } of this.losses.plan) {
-      const t = this.losses.tumble(id);
-      if (!t || t.stage === 'gone') continue;
-      const at = up(this.view!.mate(id, b, this.losses, this.game.world.time.value));
-      // 불길은 안쪽 엔진에서 시작해 날개로 번지고, 연기는 떨어지는 길을 따라 길게 남는다
-      const wing = t.stage === 'burning' ? 5.2 : 0;
-      for (let i = 0; i < 3; i++) this.puff({ x: at.x - Math.sign(MATES[id]!.x) * wing + rnd(1.4), y: at.y + 0.4 + rnd(0.6), z: at.z + rnd(2) + (i - 1) * 2 }, 2.2 + Math.min(1.6, t.age * 0.25), true, true, t.stage === 'burning' ? DRIFT : DRIFT * 0.4, 4.2);
     }
     // 편대가 깎이면 뒤쪽 기체의 엔진이 연기를 낸다
     if (b.formation < 60) this.puff(up({ x: MATES[2]!.x + 5.2, y: MATES[2]!.y, z: MATES[2]!.z }), 1.2, true, b.formation < 30, DRIFT, 2.2);
@@ -196,16 +193,8 @@ export class BomberFront extends SkyMission<BomberView> {
         this.jolt(0.34);
         if (e.hp < 100) sound.clang(6, rnd(0.8));
         return;
-      case 'flak': {
-        const { x, y, z, size } = e.at;
-        const at = { x, y: y + ALT, z };
-        fx.muzzle(this.view!.point(at), 7 * size, 0);
-        for (let i = 0; i < 9; i++) fx.emit({ x: x + rnd(2 * size), y: y + ALT + rnd(1.6 * size), z: z + rnd(2 * size), vx: rnd(2), vy: rnd(2), vz: DRIFT + rnd(2), life: 2.6 + Math.random(), size: 3.2 * size, grow: 2.4, color: i % 3 ? 0x26262a : 0x3d3a3a, alpha: 0.66 });
-        this.sparks(at, 5, DRIFT);
-        const [d, pan] = game.distPan(at.x, at.y, at.z);
-        sound.airburst(d, pan, false);
-        return d < 46 ? this.jolt(0.3) : undefined;
-      }
+      case 'flak':
+        return this.flak(up(e.at), e.at.size, DRIFT) < 46 ? this.jolt(0.3) : undefined;
       case 'bombs':
         this.bombT = 0;
         this.view?.release();

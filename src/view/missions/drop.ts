@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { DROP, type Drop } from '../../core/drop';
+import { DROP, WINGS, type Drop } from '../../core/drop';
+import type { Losses } from '../../core/losses';
 import { clamp, damp, lerp, smooth, type Vec3 } from '../../core/math';
 import { GeoBuilder } from '../build';
-import { Chutes, chuteGeo, clothOf, Discs, dollGeo, Fleet } from '../planes';
+import { Chutes, chuteGeo, clothOf, Discs, dollGeo, Fleet, type Pose } from '../planes';
 import { LandDisc } from '../sky';
 import { canvasTexture } from '../textures';
 
@@ -97,8 +98,10 @@ export class DropView {
   private readonly door: THREE.Mesh;
   private readonly lamp: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly land = new LandDisc(2500, 0.86);
-  private readonly discs = new Discs(6);
-  private readonly fleet = new Fleet('transport', 3, this.discs);
+  private readonly discs = new Discs(2 * (WINGS.length + 1));
+  private readonly fleet = new Fleet('transport', WINGS.length + 1, this.discs);
+  /** 내가 뛰어내린 문에서 새어 나오는 초록 불. 편대에서 내 기체를 가려 준다. */
+  private readonly exit = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.6, 1.1).translate(-1.36, 0, 3.4), new THREE.MeshBasicMaterial({ color: 0x2cff7a, fog: false, toneMapped: false }));
   private readonly own: THREE.Mesh;
   private readonly chutes = new Chutes(SQUAD.length + 1);
   private readonly dolls = new THREE.InstancedMesh(dollGeo(0x3d4b5c, 0x23282d), new THREE.MeshLambertMaterial({ vertexColors: true }), SQUAD.length);
@@ -163,15 +166,25 @@ export class DropView {
     g.setAttribute('color', new THREE.Float32BufferAttribute(hue, 3));
     this.lights = new THREE.Points(g, new THREE.PointsMaterial({ map: glow(), size: 3.4, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
     this.lights.frustumCulled = false;
-    this.group.add(this.land.mesh, this.cabin, this.fleet.mesh, this.discs.mesh, this.own, this.chutes.mesh, this.dolls, this.beams, this.zone, this.lights);
+    this.group.add(this.land.mesh, this.cabin, this.fleet.mesh, this.discs.mesh, this.exit, this.own, this.chutes.mesh, this.dolls, this.beams, this.zone, this.lights);
   }
 
   point(p: Vec3): THREE.Vector3 {
     return new THREE.Vector3(p.x, p.y, p.z);
   }
 
+  /** 편대의 다른 수송기가 지금 떠 있는 자리와 자세. 맞은 기체는 북쪽으로 기울며 처진다. */
+  transport(i: number, losses: Losses, time: number): Pose {
+    const p = WINGS[i]!;
+    const t = losses.tumble(i);
+    return {
+      x: this.planeX + p.x - (t?.z ?? 0) * 0.45, y: DROP.alt + p.y + Math.sin(time * 0.6 + p.z) * 0.6 * (t ? 0 : 1) + (t?.y ?? 0), z: DROP.plane.z + p.z + (t?.x ?? 0),
+      yaw: -Math.PI / 2, pitch: t?.pitch ?? 0, bank: Math.sin(time * 0.5 + p.z) * 0.02 + (t?.bank ?? 0),
+    };
+  }
+
   /** rise: 땅에 닿은 뒤 지난 시간. 하늘에 있으면 0. */
-  update(drop: Drop, dt: number, time: number, rise: number, camera: THREE.Camera): void {
+  update(drop: Drop, dt: number, time: number, rise: number, camera: THREE.Camera, losses: Losses): void {
     const plane = drop.phase === 'plane';
     const down = drop.phase === 'ground';
     this.land.mesh.visible = !down || rise < 1.5;
@@ -187,14 +200,17 @@ export class DropView {
       this.shell.material.color.lerp(this.tint.copy(drop.green ? GREEN : RED).lerp(new THREE.Color(1, 0.94, 0.84), 0.34).multiplyScalar(drop.green ? 0.6 : 1), damp(9, dt));
     } else this.planeX += dt * 30;
 
-    // 타고 온 수송기와 나란히 나는 두 대
+    // 타고 온 수송기와 편대. 맞은 기체는 프로펠러가 느려지고, 터지면 사라진다.
     this.discs.begin();
     this.fleet.begin();
+    this.exit.visible = drop.phase === 'fall';
     if (!down) {
-      const go = (dx: number, dy: number, dz: number): void => this.fleet.put({ x: this.planeX + dx, y: DROP.alt + dy + Math.sin(time * 0.6 + dz) * 0.6, z: DROP.plane.z + dz, yaw: -Math.PI / 2, bank: Math.sin(time * 0.5 + dz) * 0.02 }, time * 21);
-      if (!plane) go(0, 1.5, 1.6);
-      go(16, 4, -44);
-      go(-34, 12, -86);
+      if (!plane) {
+        this.exit.position.set(this.planeX, DROP.alt + 1.5, DROP.plane.z + 1.6);
+        this.exit.rotation.y = -Math.PI / 2;
+        this.fleet.put({ ...this.exit.position, yaw: -Math.PI / 2 }, time * 21);
+      }
+      WINGS.forEach((_, i) => !losses.down(i) && this.fleet.put(this.transport(i, losses, time), (time * 21 + i) * (losses.hit(i) ? 0.35 : 1)));
     }
     this.fleet.end();
     this.discs.end();

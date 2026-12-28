@@ -1,0 +1,130 @@
+import type { Airdrop } from './airdrop';
+import { LINE_X } from './fieldmap';
+import { anglesTo } from './flight';
+import { Losses, type LossEvent, type LossPlan, type Tumble } from './losses';
+import { damp, lerp, mulberry32, wrapAngle, type Vec3 } from './math';
+
+/** 적 수송기 편대가 지나는 길: 북(-z)에서 남(+z)으로. life는 하늘에 떠 있는 시간. */
+export const PASS = { y: 96, speed: 64, from: -230, life: 11, lead: 3.4 } as const;
+/** 나란히 나는 세 대의 자리 */
+export const TRIO = [[-2, 0, 0], [-26, 5, -30], [24, 3, -34]] as const;
+/** 아군 대공포 진지. 참호 앞에 둘, 길가 뒤에 둘. tracer는 예광탄의 색. */
+export const GUNS: readonly { x: number; z: number; tracer: number }[] = [
+  { x: LINE_X + 14, z: -17.5, tracer: 0xff2408 },
+  { x: LINE_X + 13, z: 14.5, tracer: 0x18ff30 },
+  { x: LINE_X - 6.5, z: -16.5, tracer: 0xffb400 },
+  { x: LINE_X - 6.5, z: 17.5, tracer: 0xff2408 },
+];
+/** 포좌의 회전축 높이 */
+export const GUN_Y = 1.75;
+/** 무리마다 대공포가 떨어뜨리는 수송기(TRIO의 차례)와 맞는 때. 이미 낙하산을 뿌리러 들어온 뒤라 내리는 수는 같다. */
+const KILLS: readonly Readonly<Record<number, number>>[] = [{ 2: 1.9 }, {}, { 1: 2.4 }, { 0: 2.1 }, { 1: 1.8, 2: 2.9 }];
+/** 한 줄기의 길이와 쉬는 시간, 발 사이(초). 수송기가 없으면 멀리 내려오는 무리를 이따금 쏜다. */
+const BURST = { on: 1.15, off: 0.5, gap: 0.12, idle: [9, 3.6] } as const;
+
+export interface Gun extends Vec3 {
+  yaw: number;
+  pitch: number;
+  firing: boolean;
+  /** 다음 발까지 */
+  cool: number;
+}
+export type BatteryEvent =
+  | { t: 'shot'; gun: number; to: Vec3; /** 표적 곁에서 터지는 탄 */ burst: boolean }
+  | LossEvent;
+
+/** 제5막의 아군 대공포. 적 수송기만 노리며, 낙하산·방어선 규칙과 점수에는 끼지 않는다. */
+export class Battery {
+  readonly guns: Gun[] = GUNS.map(({ x, z }) => ({ x, y: GUN_Y, z, yaw: -Math.PI / 2, pitch: 0.7, firing: false, cool: 0 }));
+  /** 이번 편대가 나타난 뒤 지난 시간. 하늘이 비었으면 -1. */
+  t = -1;
+  /** 검증용 명령: true는 계속 쏘기, false는 멈추기, null이면 스스로 정한다 */
+  order: boolean | null = null;
+  private clock = 0;
+  private no = 0;
+  private losses = new Losses([]);
+  private before = 0;
+  private readonly rng = mulberry32(505);
+
+  /** 대공포가 떨어뜨린 수송기 수 */
+  get downed(): number {
+    return this.before + this.losses.lost;
+  }
+  get firing(): boolean {
+    return this.guns.some((g) => g.firing);
+  }
+  get plan(): Losses {
+    return this.losses;
+  }
+  /** 편대가 나타난다. kills가 비면 아무도 떨어지지 않는 편대다. */
+  private raid(kills: Readonly<Record<number, number>>, from = 0): void {
+    this.t = from;
+    this.before += this.losses.lost;
+    this.losses = new Losses(TRIO.map(([, y], id): LossPlan => ({ id, at: kills[id] ?? Infinity, side: 1, burn: 0.8, depth: PASS.y + y })));
+  }
+  /** 다음 무리의 편대. 이미 하늘에 있으면 그대로 둔다. */
+  pass(): void {
+    if (this.t < 0) this.raid(KILLS[this.no++] ?? {});
+  }
+  /** 수송기 n대를 지금 맞힌다. 하늘이 비었으면 한 편대를 불러온다. 맞힌 수를 돌려준다. */
+  strike(n = 1): number {
+    if (this.t < 0) this.raid({}, 2);
+    let hit = 0;
+    while (hit < n && this.losses.strike() !== null) hit++;
+    return hit;
+  }
+
+  tumble(id: number): Tumble | null {
+    return this.losses.tumble(id);
+  }
+  /** 수송기의 자리. 맞은 기체는 기운 쪽(동쪽)으로 미끄러지며 떨어진다. */
+  plane(id: number): Vec3 {
+    const [x, y, back] = TRIO[id]!;
+    const t = this.losses.tumble(id);
+    return { x: x - (t?.x ?? 0), y: PASS.y + y + (t?.y ?? 0), z: PASS.from + this.t * PASS.speed + back - (t?.z ?? 0) };
+  }
+
+  step(dt: number, drop: Airdrop): BatteryEvent[] {
+    this.clock += dt;
+    // 무리가 뛰어내릴 즈음 머리 위에 오도록 미리 나타난다
+    if (this.t < 0 && drop.wave < drop.waves && drop.next < PASS.lead && !drop.over) this.pass();
+    const out: BatteryEvent[] = [];
+    if (this.t >= 0) {
+      this.t += dt;
+      out.push(...this.losses.step(dt));
+      if (this.t > PASS.life && !TRIO.some((_, id) => this.losses.hit(id) && !this.losses.down(id))) this.t = -1;
+    }
+    this.guns.forEach((g, i) => this.aim(g, i, dt, drop.over, out));
+    return out;
+  }
+  /** 가장 가까운 성한 수송기, 없으면 마을 너머로 내려오는 먼 무리 */
+  private target(g: Gun, i: number): { at: Vec3; plane: boolean } {
+    let at: Vec3 | null = null;
+    if (this.t >= 0) {
+      for (let id = 0; id < TRIO.length; id++) {
+        const p = this.plane(id);
+        if (this.losses.down(id) || Math.abs(p.z) > 210 || (at && Math.abs(at.z - g.z) <= Math.abs(p.z - g.z))) continue;
+        at = p;
+      }
+    }
+    if (at) return { at, plane: true };
+    return { at: { x: 210 + i * 22, y: 62 + Math.sin(this.clock * 0.35 + i) * 26, z: Math.sin(this.clock * 0.21 + i * 1.9) * 120 }, plane: false };
+  }
+  private aim(g: Gun, i: number, dt: number, over: boolean, out: BatteryEvent[]): void {
+    const { at, plane } = this.target(g, i);
+    const want = anglesTo(g, at);
+    g.yaw = wrapAngle(g.yaw + wrapAngle(want.yaw - g.yaw) * damp(7, dt));
+    g.pitch = lerp(g.pitch, want.pitch, damp(7, dt));
+    const [every, sec] = BURST.idle;
+    const busy = plane || (this.clock + i * 2.3) % every < sec;
+    const on = (this.clock + i * 0.4) % (BURST.on + BURST.off) < BURST.on;
+    g.firing = this.order ?? (!over && busy && on);
+    if (!g.firing) return;
+    // 느린 기기에서 한 걸음이 길어도 한 번에 한 발씩만 낸다
+    if ((g.cool -= dt) > 0) return;
+    g.cool = BURST.gap;
+    const off = (k: number): number => (this.rng() * 2 - 1) * k;
+    const miss = plane ? 7 : 26;
+    out.push({ t: 'shot', gun: i, to: { x: at.x + off(miss), y: at.y + off(miss), z: at.z + off(miss) + (plane ? 6 : 0) }, burst: this.rng() < 0.34 });
+  }
+}

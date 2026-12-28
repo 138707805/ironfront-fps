@@ -894,7 +894,8 @@ export class Game {
     this.fx.update(dt, this.camera, h);
     // 함포와 대공포에 앉은 동안에는 멈춰 선 보병들을 그리지 않는다
     this.troops.group.visible = this.tactics.mesh.visible = !manned;
-    this.troops.update(sim, dt, this.camera, this.beach.cast, this.beach.clock);
+    const show = six.airdrop.on ? six.airdrop : this.beach;
+    this.troops.update(sim, dt, this.camera, show.cast, show.clock);
     this.tactics.update(sim);
     this.relays.update(sim.jammers);
     // 연막탄은 수류탄과 한 묶음으로 그리고 색만 다르다. 바닥에 닿은 통에서는 가스가 새기 시작한다.
@@ -1503,6 +1504,10 @@ export class Game {
       phase: this.phase,
       mode: this.mode,
       landing: { ...this.landing.state(), ...this.beach.state() },
+      // campaign12 아래의 것과 같다. 하늘 막의 상태를 바로 읽는 검증 도구를 위한 지름길이다.
+      airdrop: this.six.airdrop.state(),
+      bomber: this.six.bomber.state(),
+      drop: this.six.drop.state(),
       frontline: sim.front && {
         stage: sim.front.stage, name: STAGES[sim.front.stage - 1]!.label, stages: sim.front.stages(),
         allySpawn: { x: sim.bases.ally.x, z: sim.bases.ally.z }, enemySpawn: { x: sim.bases.enemy.x, z: sim.bases.enemy.z },
@@ -1969,6 +1974,10 @@ export class Game {
     /** 내려오는 적 n명을 바로 착지시킨다 */
     airdropLand: (n?: number): number => this.six.airdrop.land(n),
     airdropDamageLine: (n: number): boolean => this.six.airdrop.damage(n),
+    /** 아군 대공포가 적 수송기 n대를 떨어뜨린다. 하늘이 비었으면 한 편대를 불러온다. */
+    airdropAADown: (n?: number): number => this.six.airdrop.aaDown(n),
+    /** 아군 대공포를 계속 쏘게(true) 하거나 멈춘다(false). null이면 다시 스스로 정한다. */
+    airdropAAFire: (on?: boolean | null): boolean => this.six.airdrop.aaFire(on),
     completeAirdrop: (): boolean => this.six.airdrop.complete(),
     /** 제6막. 터렛을 그 각(라디안)으로 바로 돌린다. 비우면 가까운 적기의 예측 조준점이다. */
     bomberAim: (yaw?: number, pitch?: number): boolean => this.six.bomber.aim(yaw, pitch),
@@ -1982,6 +1991,8 @@ export class Game {
     completeBomber: (): boolean => this.six.bomber.complete(),
     /** 제7막. 초록 불을 기다리지 않고 문에서 뛴다. */
     dropJump: (): boolean => this.six.drop.jump(),
+    /** 다른 수송기 n대를 지금 맞힌다. 맞힌 수를 돌려준다. */
+    dropPlaneHit: (n?: number): number => this.six.drop.planeHit(n),
     /** 조종 줄을 당긴다. 월드 축이고 -1..1이다(x 동쪽, z 남쪽이 +). 0, 0이면 놓는다. */
     dropSteer: (x: number, z: number): boolean => this.six.drop.steer(x, z),
     dropLand: (): boolean => this.six.drop.land(),

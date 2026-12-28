@@ -994,7 +994,9 @@ export const CAMPAIGN10 = {
     lost: [['까치', '아군기 하나 내려간다! 낙하산은 폈어!']],
     // 첫 줄은 맞은 순간, 나머지는 줄을 벗어날 때
     wing: [['기장', '옆 기체가 맞았다. 엔진에 불.'], ['매', '줄에서 빠진다. 낙하산 셋 봤다.'], ['기장', '간격 메워라. 계속 간다.']],
-  } as Record<'airdrop' | 'bomber' | 'dogfight' | 'mate' | 'lost' | 'wing', readonly Line[]>,
+    carrier: [['까치', '옆 수송기가 맞았다. 하얀 우산 몇 개 봤어.'], ['곰', '하나 더 불붙었다. 위 보지 마라.'], ['매', '한 대 북쪽으로 떨어진다.']],
+    battery: [['까치', '대공포가 한 대 잡았어!'], ['곰', '포대가 일하는군. 우리는 우산 쪽이다.'], ['매', '수송기 하나 동쪽으로 떨어진다.']],
+  } as Record<'airdrop' | 'bomber' | 'dogfight' | 'mate' | 'lost' | 'wing' | 'carrier' | 'battery', readonly Line[]>,
   /** 실패 카드. again은 다시 하기 버튼 글이다. */
   fails: {
     5: { title: '방어선 돌파', text: ['노바', '참호를 하나 물렸다. 다음 무리는 여기서 막는다.'], again: '다시 방어선으로' },

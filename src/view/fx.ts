@@ -60,7 +60,7 @@ export class Fx {
   private readonly points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
   private readonly tracer: THREE.InstancedMesh;
-  private readonly tr = Array.from({ length: TRACERS }, () => ({ from: new THREE.Vector3(), dir: new THREE.Vector3(), len: 0, t: 1, live: false }));
+  private readonly tr = Array.from({ length: TRACERS }, () => ({ from: new THREE.Vector3(), dir: new THREE.Vector3(), len: 0, t: 1, fat: 1, live: false }));
   private trHead = 0;
 
   private readonly holes: THREE.InstancedMesh;
@@ -125,7 +125,8 @@ export class Fx {
     this.group.add(this.points);
 
     this.tracer = this.inst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false,
+      // 빛을 더하면서 뒤를 조금 가려, 밝은 하늘 앞에서도 색이 남는다
+      transparent: true, opacity: 0.6, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: false, toneMapped: false, fog: false,
     }), TRACERS);
     this.holes = this.inst(new THREE.PlaneGeometry(1, 1), decalMat(bulletHole()), HOLES);
     this.burns = this.inst(new THREE.PlaneGeometry(1, 1), decalMat(scorch()), SCORCHES);
@@ -161,7 +162,8 @@ export class Fx {
     this.misc[i * 2 + 1] = e.add ?? 0;
   }
 
-  tracerLine(from: THREE.Vector3, to: { x: number; y: number; z: number }, color: number): void {
+  /** fat: 굵기와 길이의 배율. 대공포는 소총보다 크다. */
+  tracerLine(from: THREE.Vector3, to: { x: number; y: number; z: number }, color: number, fat = 1): void {
     const i = this.trHead;
     this.trHead = (i + 1) % TRACERS;
     const t = this.tr[i]!;
@@ -171,6 +173,7 @@ export class Fx {
     if (t.len < 2) return;
     t.dir.divideScalar(t.len);
     t.t = 0;
+    t.fat = fat;
     t.live = true;
     this.tracer.setColorAt(i, col.setHex(color, THREE.LinearSRGBColorSpace));
     this.tracer.instanceColor!.needsUpdate = true;
@@ -413,7 +416,7 @@ export class Fx {
       if (!t.live) return;
       live = true;
       t.t += dt * 230;
-      const headAt = Math.min(t.t + 5, t.len);
+      const headAt = Math.min(t.t + 5 * t.fat, t.len);
       const tail = clamp(t.t - 2, 0, t.len);
       if (tail >= t.len - 0.05) {
         t.live = false;
@@ -421,7 +424,7 @@ export class Fx {
       } else {
         const l = headAt - tail;
         p3.copy(t.from).addScaledVector(t.dir, tail + l / 2);
-        const w = 0.018 + p3.distanceTo(camera.position) * 0.0011;
+        const w = (0.018 + p3.distanceTo(camera.position) * 0.0011) * t.fat;
         q.setFromUnitVectors(Z, t.dir);
         this.tracer.setMatrixAt(i, m4.compose(p3, q, s3.set(w, w, l)));
       }
