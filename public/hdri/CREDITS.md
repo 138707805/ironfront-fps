@@ -1,5 +1,7 @@
 # HDRI 출처와 라이선스
 
+Poly Haven이 퍼블릭 도메인(CC0)으로 공개한 HDRI 한 장만 싣는다.
+
 | 파일 | 원본 에셋 | 작성자 | 원본 페이지 | 라이선스 |
 | --- | --- | --- | --- | --- |
 | `dusk_1k.hdr` | Venice Sunset (1K, Radiance HDR) | Greg Zaal | https://polyhaven.com/a/venice_sunset | CC0 1.0 (퍼블릭 도메인) |
