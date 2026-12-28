@@ -1,6 +1,6 @@
 # IRONFRONT
 
-브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.12.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
+브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.13.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
 
 - **작전 캠페인 「최후의 불빛 (OPERATION LAST LIGHT) — 연막·근접·장갑」**: 함포, 상륙, 대공포, 전차, 시가지, 공수 저지, 폭격기 터렛, 낙하산 강하, 공중전, 벙커, 대전차전, 절벽을 사흘로 잇는 12단계 캠페인입니다. 막을 끝낼 때마다 저장됩니다.
 - **다중 시점 상륙전 「쇠물결 (OPERATION IRON TIDE)」**: 같은 새벽을 구축함의 함포, 해변의 보병, 해안 대공포 세 자리에서 이어서 치릅니다.
@@ -47,6 +47,21 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 - **나무**: 잎 뭉치의 윤곽을 흩뜨리고 잎사귀 결을 넣었습니다.
 
 조작·판정·밸런스·맵 충돌은 그대로입니다.
+
+## v0.13.0에서 바뀐 것: 휴대폰 조작
+
+휴대폰에서 버튼이 너무 많고 무기 바꾸기가 불편하던 것을 고쳤습니다. 844×390 화면에서 시가전의 버튼이 14개에서 9개로 줄었습니다(마지막 하나는 탄약 숫자입니다). PC의 화면과 키, 판정과 밸런스는 그대로입니다.
+
+- **자동 발사**: 조준선에 적이 걸리면 저절로 쏩니다. 처음부터 켜져 있고, 일시정지 화면의 「자동 발사」로 끄면 다음에도 꺼져 있습니다. 빨간 버튼으로 직접 쏠 수도 있습니다.
+  - 벽 뒤의 적, 아군이나 짙은 연막이 가로막은 적에게는 쏘지 않습니다.
+  - 탄이 크게 퍼지는 먼 거리에서는 기다립니다. 조준 버튼을 누르면 더 멀리(최대 80m) 쏩니다.
+  - 보병의 총에만 됩니다. 로켓, 전차, 함포, 대공포, 터렛, 전투기는 전처럼 직접 쏩니다.
+- **무기 고르기**: 오른쪽 아래 무기 그림을 누르면 총 네 자루와 투척무기 네 가지가 그림과 남은 수로 펼쳐집니다. 한 번 누르면 바로 바뀝니다. 투척 버튼은 고른 것을 던집니다.
+- **재장전**: 탄창이 비면 저절로 되고, 탄약 숫자를 눌러도 됩니다.
+- **지원 버튼**: 분대 명령 다섯 가지와 정찰 드론을 깃발 버튼 하나에 모았습니다. 드론을 부를 수 있으면 버튼에 불이 들어옵니다.
+- **일시정지 화면**: 점수판, 음소거, 조준 보조를 이리로 옮겼습니다.
+- **크기와 자리**: 보통 버튼은 48에서 60px로, 발사 버튼은 96px로 키우고 엄지가 닿는 아래쪽에 서로 떨어뜨려 놓았습니다. 모든 막이 같은 자리를 씁니다.
+- **고친 것**: 스틱을 잡은 채로는 분대 명령, 문 여는 단추, 일시정지, 지원 요청, 대공포 탑승, 함포 배율이 눌리지 않았습니다. 이제 움직이면서 누를 수 있습니다.
 
 ## v0.12.0에서 바뀐 것
 
@@ -111,7 +126,7 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 
 - 휠이 열린 동안 `5`나 마우스 휠로 수류탄 → 연막탄 → 섬광탄 → 소이탄을 돕니다. 2초 동안 손대지 않거나 `G`, 발사, `1`~`4`를 누르면 닫힙니다. 닫혀 있을 때 마우스 휠은 전처럼 무기를 바꿉니다.
 - `G`는 고른 것을 던집니다. 처음에는 수류탄이라 전과 같습니다. 발사기만 든 제10막에서도 던질 수 있습니다.
-- 휴대폰에서는 투척 버튼이 고른 것을 던지고, 전환 버튼은 짧게 누르면 다음 것으로, 0.45초 넘게 누르면 휠이 열립니다. 전환 버튼에는 다음 것의 그림과 수가 뜹니다.
+- 휴대폰에서는 휠 대신 무기 그림을 눌러 고르고(v0.13.0), 투척 버튼이 고른 것을 던집니다.
 - **섬광탄** (2개): 반경 16m 안의 적과 차량, 벙커 기관총이 3.4초 동안 거의 보지 못하고(시야 최대 −95%) 잘 맞히지 못합니다(명중 최대 −90%). 가까우면 내 화면도 잠깐 하얘지고 귀가 울립니다. 동작 줄이기 설정에서는 옅게 뜹니다.
 - **소이탄** (2개): 바닥에 닿으면 바로, 벽에 맞으면 1.2초 뒤 번집니다. 적 보병은 불 속에서 초당 26씩 다칩니다.
 - 섬광탄과 소이탄은 보급, 부활, 벙커 구역 확보, 장갑 파도 돌파 때 채워집니다.
@@ -415,21 +430,21 @@ npm run dev
 | Shift | 달리기 | 스틱을 끝까지 밀기 |
 | Space | 점프 | 위 화살표 버튼 |
 | C, Ctrl | 숙이기 · 일어서기, 달리는 중에는 슬라이딩 | 아래 화살표 버튼 |
-| 좌클릭 | 발사 | 빨간 버튼 (누르고 있기) |
+| 좌클릭 | 발사 | 적을 조준하면 저절로, 또는 빨간 버튼 (누르고 있기) |
 | 우클릭 누르고 있기 | 조준 | 조준 버튼 (켜기/끄기) |
-| R | 재장전 | 재장전 버튼 |
-| 1 · 2 · 3 · 4, 휠 | 무기 전환 (네 무기 순환) | 화살표 두 개 버튼 |
-| 5 | 투척무기 선택 휠 열기, 열려 있으면 다음 것 (분대 명령이 열려 있으면 방어 명령) | 「전환」 버튼: 짧게 누르면 다음 것, 길게 누르면 휠 |
-| 선택 휠이 열린 동안 마우스 휠 | 수류탄 · 연막탄 · 섬광탄 · 소이탄 고르기 | 「전환」 버튼 |
+| R | 재장전 | 탄약 숫자 누르기 (탄창이 비면 저절로) |
+| 1 · 2 · 3 · 4, 휠 | 무기 전환 (네 무기 순환) | 무기 그림을 누르고 고르기 |
+| 5 | 투척무기 선택 휠 열기, 열려 있으면 다음 것 (분대 명령이 열려 있으면 방어 명령) | 무기 그림을 누르고 고르기 |
+| 선택 휠이 열린 동안 마우스 휠 | 수류탄 · 연막탄 · 섬광탄 · 소이탄 고르기 | (없음) |
 | G | 고른 투척무기 던지기 (처음에는 수류탄) | 투척 버튼 (고른 것의 그림과 남은 수) |
-| X, 이어서 1 · 2 · 3 · 4 · 5 | 분대 명령: 집결 · A 공격 · B 공격 · C 공격 · 방어 (X, Esc로 닫기) | 깃발 버튼, 이어서 명령 누르기 |
-| V | 정찰 드론 (게이지가 가득 찼을 때) | 드론 버튼 |
-| Tab 누르고 있기 | 점수판 | 줄 셋 버튼 |
+| X, 이어서 1 · 2 · 3 · 4 · 5 | 분대 명령: 집결 · A 공격 · B 공격 · C 공격 · 방어 (X, Esc로 닫기) | 「지원」 버튼, 이어서 명령 누르기 |
+| V | 정찰 드론 (게이지가 가득 찼을 때) | 「지원」 버튼, 이어서 드론 누르기 |
+| Tab 누르고 있기 | 점수판 | 일시정지 화면의 「점수판」 |
 | 타이틀·배치 선택의 「장비 설정」 | 부착물과 전장 환경 고르기 | 같은 버튼 |
 | 쓰러졌을 때 1 · 2 · 3 · 4 또는 클릭 | 본부 · A · B · C 배치 선택 | 지도에서 누르기 |
-| (없음) | 조준 보조 켜기/끄기 | 조준 보조 버튼 |
+| (없음) | 자동 발사 · 조준 보조 켜기/끄기 | 일시정지 화면의 스위치 |
 | F | 지원 요청 (제11막에서 관측소를 점령한 뒤) | 지원 요청 단추 |
-| M | 음소거 | 스피커 버튼 |
+| M | 음소거 | 일시정지 화면의 스위치, 타이틀의 스피커 버튼 |
 | Esc | 일시정지, 작전 기록·일지 닫기 | 일시정지 버튼, 닫기 버튼. 캠페인 카드와 일지는 뒤로가기로도 닫힘 |
 | 작전 브리핑 카드에서 Enter · Esc | 출격 · 닫기 | 출격 · 건너뛰기(상륙 연출 없이 시작) · 닫기 버튼 |
 | 브리핑 중 Esc · Space | 건너뛰고 타이틀로 | 건너뛰기 버튼 |
@@ -485,11 +500,11 @@ npm run dev
 | --- | --- | --- | --- |
 | 9. 벙커 | E | 닫힌 문은 안으로 밀기, 열린 문은 닫기 | 「안으로 밀기」 단추, 「문」 버튼 (손이 닿으면 켜짐) |
 | 9. 벙커 | Q | 닫힌 문을 밖으로 당기기 | 「밖으로 당기기」 단추 |
-| 9 · 10 | 5, G | 투척무기 고르기, 던지기 | 「전환」 버튼, 투척 버튼 |
+| 9 · 10 | 5, G | 투척무기 고르기, 던지기 | 무기 그림, 투척 버튼 |
 | 10. 장갑 | 마우스 | 발사기 조준 | 오른쪽 화면 드래그 |
 | 10. 장갑 | 좌클릭 | 로켓 발사 (Space는 점프) | 로켓 버튼 |
 | 10. 장갑 | 우클릭 누르고 있기, V(켜기/끄기) | 3배 조준경 | ×3 버튼 (켜기/끄기) |
-| 10. 장갑 | R | 재장전 (저절로도 됨) | 재장전 버튼 |
+| 10. 장갑 | R | 재장전 (저절로도 됨) | 로켓 수 누르기 |
 | 10. 장갑 | 6 | 자폭 드론 띄우기, 비행 중에는 불러들이기 | 「드론」 버튼, 비행 중에는 「복귀」 |
 | 10. 드론 비행 | WASD, 마우스 | 날기, 기수 돌리기 (Shift 가속) | 왼쪽 스틱, 오른쪽 화면 드래그 |
 | 10. 드론 비행 | 좌클릭 | 돌진 | 빨간 버튼 |
@@ -589,14 +604,14 @@ src/game.ts   루프, 카메라, 화면 상태    src/multiview.ts  다중 시�
 src/campaign12.ts  12단계 캠페인의 진행과 저장    src/tankfront.ts  전차 막의 진행(규칙과 화면·소리 잇기)
 src/missions/  제5~10막의 진행: 입력 → 규칙(core) → 화면·HUD·소리
 src/beach.ts  해변의 저항과 첫 파도의 진행    public/hdri/  노을 HDRI와 출처
-tests/      Vitest 1031개 (v0.10.1까지 898 + v0.11.0 119: v110-throwables 24 · atdrone 23 · door 22 · atmine 21 · incendiary 15 · flash 14 + v0.12.0 14: v120-assault)
+tests/      Vitest 1041개 (v0.10.1까지 898 + v0.11.0 119: v110-throwables 24 · atdrone 23 · door 22 · atmine 21 · incendiary 15 · flash 14 + v0.12.0 14: v120-assault + v0.13.0 10: v130-touch)
 ```
 
 `core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 시가전이 `layout.ts`, 해안이 `landmap.ts`, 제5·7막의 들판이 `fieldmap.ts`, 제9막의 벙커가 `bunkermap.ts`, 제10막의 교차로가 `crossmap.ts`이고, 각 파일 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
 
 ## 자동 검증용 훅
 
-주요 버튼과 HUD에는 `data-testid`가 있습니다 (`title-play`, `hud-hp`, `hud-ammo`, `hud-weapon`, `hud-cover`, `hud-killstreak`, `hud-aim-assist`, `hit-direction`, `grenade-warning`, `spawn-select`, `spawn-option-hq/a/b/c`, `spawn-timer`, `spawn-confirm`, `title-aim-assist`, `pause-aim-assist`, `touch-aim-assist-toggle`, `point-a/b/c`, `touch-*` 등). 3주차에는 `title-briefing`, `title-codex`, `pause-codex`, `briefing`, `briefing-title`, `briefing-subtitle`, `briefing-skip`, `briefing-play`, `radio-toast`, `radio-callsign`, `radio-text`, `codex`, `codex-tab-ops/factions/weapons`, `codex-close`, `end-ending`, `end-epilogue`, `end-record`, `end-quit`이 늘었습니다. 4주차에는 `hud-squad`, `squad-panel`, `squad-order-follow/attack-a/attack-b/attack-c/defend`, `touch-squad`, `hud-drone`, `drone-hud`, `touch-drone`, `title-loadout`, `spawn-loadout`, `loadout`, `loadout-tab-rifle/smg/dmr`, `loadout-rifle-none/scope/suppressor/extended`(`smg`·`dmr`도 같은 규칙), `loadout-close`, `env-preset-overcast/dusk/night`, `winstreak`, `scoreboard`, `scoreboard-ally/enemy/points/mine/squad`, `scoreboard-close`, `pause-scoreboard`, `touch-scoreboard`가 늘었습니다. 5주차에는 `mode-select`, `mode-city`, `mode-landing`, `landing`(오프닝 화면), `landing-skip`, `frontline-hud`, `pillbox-warning`이 늘었습니다.
+주요 버튼과 HUD에는 `data-testid`가 있습니다 (`title-play`, `hud-hp`, `hud-ammo`, `hud-weapon`, `hud-cover`, `hud-killstreak`, `hud-aim-assist`, `hit-direction`, `grenade-warning`, `spawn-select`, `spawn-option-hq/a/b/c`, `spawn-timer`, `spawn-confirm`, `title-aim-assist`, `pause-aim-assist`, `point-a/b/c`, `touch-*` 등). 3주차에는 `title-briefing`, `title-codex`, `pause-codex`, `briefing`, `briefing-title`, `briefing-subtitle`, `briefing-skip`, `briefing-play`, `radio-toast`, `radio-callsign`, `radio-text`, `codex`, `codex-tab-ops/factions/weapons`, `codex-close`, `end-ending`, `end-epilogue`, `end-record`, `end-quit`이 늘었습니다. 4주차에는 `hud-squad`, `squad-panel`, `squad-order-follow/attack-a/attack-b/attack-c/defend`, `touch-squad`, `hud-drone`, `drone-hud`, `touch-drone`, `title-loadout`, `spawn-loadout`, `loadout`, `loadout-tab-rifle/smg/dmr`, `loadout-rifle-none/scope/suppressor/extended`(`smg`·`dmr`도 같은 규칙), `loadout-close`, `env-preset-overcast/dusk/night`, `winstreak`, `scoreboard`, `scoreboard-ally/enemy/points/mine/squad`, `scoreboard-close`, `pause-scoreboard`가 늘었습니다. 5주차에는 `mode-select`, `mode-city`, `mode-landing`, `landing`(오프닝 화면), `landing-skip`, `frontline-hud`, `pillbox-warning`이 늘었습니다.
 
 6주차에 늘어난 것은 다음과 같습니다.
 
@@ -635,12 +650,14 @@ tests/      Vitest 1031개 (v0.10.1까지 898 + v0.11.0 119: v110-throwables 24 
 
 | 화면 | `data-testid` |
 | --- | --- |
-| 연막 | `smoke-count`(「연막 2」), `smoke-conceal`(「연기 은폐」), `touch-smoke`, `touch-smoke-count` |
+| 연막 | `smoke-count`(「연막 2」), `smoke-conceal`(「연기 은폐」) |
 | 제9막 HUD | `cqb-hud`, `cqb-sector`, `cqb-enemies`, `cqb-objective`, `cqb-hint`, `cqb-hp`, `cqb-msg`, `cqb-warn`, `touch-use` |
 | 제10막 HUD | `atk-hud`, `atk-reticle`, `atk-sight`(겨눈 부위와 거리), `atk-hit`, `atk-rockets`, `atk-reload`, `atk-wave`, `atk-targets`, `atk-objective`, `atk-hp`, `atk-msg`, `atk-warn` |
-| 제10막 터치 | `touch-atk-fire`, `touch-atk-zoom`, `touch-atk-reload` |
+| 제10막 터치 | `touch-atk-fire`, `touch-atk-zoom` |
 
-v0.11.0에서 늘어난 것은 다음과 같습니다. `touch-smoke`는 전환 버튼, `touch-smoke-count`는 다음 투척무기의 남은 수(처음에는 연막탄)로 뜻이 넓어졌습니다.
+v0.13.0의 휴대폰 조작에는 `touch-swap`(무기 그림), `touch-reload`(탄약 숫자), `arms`(무기 판), `arm-rifle/dmr/shotgun/smg`, `arm-grenade/smoke/flash/incendiary`, `pause-autofire`, `pause-mute`를 씁니다. `touch-drone`은 `squad-panel` 안으로 옮겼고, `touch-smoke`, `touch-smoke-count`, `touch-atk-reload`, `touch-scoreboard`, `touch-aim-assist-toggle`은 없어졌습니다.
+
+v0.11.0에서 늘어난 것은 다음과 같습니다.
 
 | 화면 | `data-testid` |
 | --- | --- |
@@ -675,6 +692,7 @@ window.__IRONFRONT__.getState();
 //   destructibles: { total, alive, destroyed, barrelsAlive },
 //   killstreak: { count, label, run, badge },     // run: 쓰러지지 않고 처치한 수, badge: '' | '연승'
 //   aimAssist: { enabled, targetAngle },          // 도, 표적이 없으면 null
+//   touch: { autoFire, shooting, armsOpen },         // 자동 발사 설정(터치일 때만 true), 저절로 쏘는 중, 무기 판
 //   incoming: { kind: 'hit' | 'grenade', angleDeg, ttl } | null,
 //   hits: [{ angleDeg, ttl, heavy }],             // 화면에 떠 있는 피격 방향 (최대 3)
 //   botGrenades: { active, warning, threat: { angleDeg, ttl, dist } | null },
@@ -1167,6 +1185,15 @@ v0.12.0은 같은 세 자리를 같은 방법으로 이전 빌드와 나란히 �
 
 장면은 위의 `debug` 함수로 재현했습니다.
 
+### v0.13.0
+
+| | |
+| --- | --- |
+| ![가로 휴대폰: 줄어든 버튼](docs/screenshots/land-v130-play.jpg) | ![가로 휴대폰: 펼친 무기 판](docs/screenshots/land-v130-arms.jpg) |
+| ![가로 휴대폰: 지원 판](docs/screenshots/land-v130-support.jpg) | ![가로 휴대폰: 일시정지 화면의 스위치](docs/screenshots/land-v130-pause.jpg) |
+| ![가로 휴대폰: 제10막](docs/screenshots/land-v130-antitank.jpg) | |
+| ![세로 휴대폰: 줄어든 버튼](docs/screenshots/mobile-v130-play.jpg) | ![세로 휴대폰: 펼친 무기 판](docs/screenshots/mobile-v130-arms.jpg) |
+
 ### v0.12.0
 
 | | |
@@ -1315,6 +1342,8 @@ v0.12.0은 같은 세 자리를 같은 방법으로 이전 빌드와 나란히 �
 
 ## 알려진 한계
 
+- v0.13.0의 휴대폰 조작은 헤드리스 브라우저의 터치 흉내로만 확인했습니다. 실제 휴대폰에서 손맛은 보지 못했습니다.
+- v0.13.0보다 앞선 휴대폰 스크린샷은 옛 버튼 배치입니다.
 - 화염 구역은 적과 적 차량만 다치게 합니다. 플레이어와 아군은 지나가도 다치지 않습니다.
 - 섬광은 병사마다 기억하지 않고 터진 자리까지의 거리로 따집니다. 그 사이 들어온 적도 눈이 멀고, 빠져나간 적은 바로 봅니다.
 - PC에서 마우스가 화면에 잠겨 있으면 커서가 없어 문 단추를 클릭할 수 없습니다. 이때는 `E`와 `Q`를 씁니다. 잠금을 거부한 브라우저에서는 클릭으로도 열립니다.

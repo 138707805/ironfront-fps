@@ -46,7 +46,7 @@
       </div>
       <section class="controls" data-testid="title-controls" aria-label="조작 안내">
         <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>숙이기 · 달리며 슬라이딩</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li class="door"><kbd>E</kbd><span>문 밀기 · 닫기</span></li><li class="door"><kbd>Q</kbd><span>문 당기기</span></li><li><kbd>X</kbd><span>분대 명령</span></li><li><kbd>V</kbd><span>정찰 드론</span></li><li><kbd>F</kbd><span>지원 요청</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-        <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 스틱을 끝까지 밀면 달리고, 조준 보조가 적 쪽으로 살짝 끌어 줍니다. 깃발은 분대, 드론은 정찰입니다. 전환 단추로 투척무기를 바꾸고 그 옆 단추로 던집니다.</p>
+        <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 조준선을 적에게 맞추면 저절로 쏩니다. 오른쪽 아래 무기 그림을 누르면 총과 투척무기를 고릅니다.</p>
       </section>
       <footer class="title-foot">
         <button class="icon-btn js-mute" data-testid="title-mute" type="button" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path class="on" d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/><path class="off" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
@@ -113,9 +113,7 @@
       <div id="lamp" data-testid="radio-lamp" role="img" aria-label="무전 표시등"><i></i><span>무전</span></div>
       <div id="cover" data-testid="hud-cover"><span>엄폐물 <b>100%</b></span><div class="bar"><i></i></div><small></small></div>
       <div class="sys">
-        <button class="icon-btn js-score" id="btn-score" data-testid="touch-scoreboard" type="button" aria-label="점수판" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v3H3ZM3 10.500h18v3H3ZM3 17h18v3H3Z"/></svg></button>
         <button class="icon-btn js-mute" data-testid="hud-mute" type="button" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path class="on" d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/><path class="off" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-        <button class="icon-btn js-assist" data-testid="touch-aim-assist-toggle" type="button" aria-label="조준 보조" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg></button>
         <button class="icon-btn" id="btn-pause" data-testid="touch-pause" type="button" aria-label="일시정지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6ZM14 4h4v16h-4Z"/></svg></button>
       </div>
       <div id="markers" aria-hidden="true"></div>
@@ -251,9 +249,11 @@
         <div class="bar"><i id="hpbar"></i></div>
       </div>
       <div class="ammo" data-testid="hud-ammo-panel">
+        <button id="t-swap" data-testid="touch-swap" type="button" aria-label="무기 고르기" aria-haspopup="true" aria-expanded="false"></button>
         <div class="slots" id="slots"></div>
         <div class="count"><span id="wname" data-testid="hud-weapon"></span><b data-testid="hud-ammo" id="ammo">30/120</b></div>
         <div id="atk-tube"><b id="atk-rockets" data-testid="atk-rockets"></b><div id="atk-reload" data-testid="atk-reload" role="status"><span></span><div class="bar"><i></i></div></div></div>
+        <button id="t-reload" data-testid="touch-reload" type="button" aria-label="재장전"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 0 1 7.4 5H22l-4 5-4-5h2.9A5.4 5.4 0 0 0 12 6.6 5.4 5.4 0 1 0 17.2 13.6h2.7A8 8 0 1 1 12 4Z"/></svg></button>
         <div class="throws"><div class="nades" data-testid="hud-grenades" id="nades" aria-label="수류탄"></div><span id="smokes" data-testid="smoke-count"></span><span id="lob" data-testid="throw-selected"></span></div>
       </div>
       <div id="throwwheel" data-testid="throw-wheel" role="status" aria-label="투척무기 선택" hidden></div>
@@ -272,6 +272,7 @@
         </section>
       </div>
       <section id="squad-panel" data-testid="squad-panel" role="group" aria-label="분대 명령" hidden></section>
+      <section id="arms" data-testid="arms" role="group" aria-label="무기 고르기" hidden></section>
     </div>
 
     <div id="touch" data-testid="touch-controls">
@@ -290,16 +291,11 @@
       <button id="t-ads" data-testid="touch-ads" type="button" aria-label="조준" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 2.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6ZM11 1h2v6h-2ZM11 17h2v6h-2ZM1 11h6v2H1ZM17 11h6v2h-6Z" fill-rule="evenodd"/></svg></button>
       <button id="t-jump" data-testid="touch-jump" type="button" aria-label="점프"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 7-2 2-5-5-5 5-2-2ZM12 11l7 7-2 2-5-5-5 5-2-2Z"/></svg></button>
       <button id="t-slide" data-testid="touch-slide" type="button" aria-label="숙이기, 달리는 중에는 슬라이딩" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21l-7-7 2-2 5 5 5-5 2 2ZM12 13L5 6l2-2 5 5 5-5 2 2Z"/></svg></button>
-      <button id="t-reload" data-testid="touch-reload" type="button" aria-label="재장전"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 0 1 7.4 5H22l-4 5-4-5h2.9A5.4 5.4 0 0 0 12 6.6 5.4 5.4 0 1 0 17.2 13.6h2.7A8 8 0 1 1 12 4Z"/></svg></button>
-      <button id="t-swap" data-testid="touch-swap" type="button" aria-label="무기 전환"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v3h11v3H7v3L2 8.500ZM17 11v3H6v3h11v3l5-4.500Z"/></svg></button>
-      <button id="t-squad" class="js-squad" data-testid="touch-squad" type="button" aria-label="분대 명령" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h2v20H5ZM8 3h12l-3.500 4.500L20 12H8Z"/></svg></button>
-      <button id="t-drone" class="js-drone" data-testid="touch-drone" type="button" aria-label="정찰 드론"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4h9v2H1ZM14 4h9v2h-9ZM4.500 6h2v4h-2ZM17.500 6h2v4h-2ZM3.500 10h17L17 15.500H7ZM9.500 17h5v3.500h-5Z"/></svg></button>
+      <button id="t-squad" class="js-squad" data-testid="touch-squad" type="button" aria-label="지원: 분대 명령과 정찰 드론" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h2v20H5ZM8 3h12l-3.500 4.500L20 12H8Z"/></svg><span aria-hidden="true">지원</span></button>
       <button id="t-grenade" data-testid="touch-grenade" type="button" aria-label="수류탄"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z"/></svg><b data-testid="touch-grenade-count"></b></button>
-      <button id="t-smoke" data-testid="touch-smoke" type="button" aria-label="투척무기 전환"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21a5 5 0 0 1-.700-9.950A6 6 0 0 1 17.700 9.600 5.200 5.200 0 0 1 17 21ZM9.500 1h5v2h-1.500v2h-2V3H9.500Z"/></svg><span aria-hidden="true">전환</span><b data-testid="touch-smoke-count"></b></button>
       <button id="t-use" data-testid="touch-use" type="button" aria-label="문 여닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h11v20H5V2Zm2 2v16h7V4ZM17.500 11H23v2h-5.500ZM10.500 11h2v2.500h-2Z" fill-rule="evenodd"/></svg><span>문</span></button>
       <button id="t-atk-fire" class="big" data-testid="touch-atk-fire" type="button" aria-label="로켓 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.600 2.600 3.600 5.200 3.600 8.200V15H8.400V9.200C8.400 6.200 9.400 3.600 12 1ZM8 12l-3 5h3.500ZM16 12l3 5h-3.500ZM9.500 16.500h5L12 23Z"/></svg></button>
       <button id="t-atk-zoom" data-testid="touch-atk-zoom" type="button" aria-label="조준경 확대" aria-pressed="false"><b>×3</b></button>
-      <button id="t-atk-reload" data-testid="touch-atk-reload" type="button" aria-label="로켓 재장전"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 0 1 7.400 5H22l-4 5-4-5h2.900A5.400 5.400 0 0 0 12 6.600 5.400 5.400 0 1 0 17.200 13.600h2.700A8 8 0 1 1 12 4Z"/></svg></button>
       <button id="t-atk-drone" data-testid="touch-atk-drone" type="button" aria-label="자폭 드론 띄우기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 3h8v2H1ZM15 3h8v2h-8ZM4 5h2v3h3l1.500 1h3L15 8h3V5h2v5h-5l-1 4h-4l-1-4H4ZM10.500 15h3v2H16l-4 6-4-6h2.500Z"/></svg><span aria-hidden="true">드론</span></button>
       <button id="t-atk-mine" data-testid="touch-atk-mine" type="button" aria-label="대전차 지뢰 묻기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h6v3H9ZM4 10h16l2 5H2ZM2 16.500h20V20H2ZM11 1h2v4h-2ZM5 3l3 2.500-1.300 1.500-3-2.500ZM19 3l-3 2.500 1.300 1.500 3-2.500Z"/></svg><span aria-hidden="true">지뢰</span></button>
     </div>
@@ -313,7 +309,11 @@
         <button class="btn js-journal" data-testid="pause-journal" type="button" aria-haspopup="dialog">작전 일지</button>
         <button id="quit" class="btn" data-testid="pause-quit" type="button">타이틀로 나가기</button>
       </div>
-      <button class="toggle js-assist" data-testid="pause-aim-assist" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg><span>조준 보조</span><i></i></button>
+      <div class="row toggles">
+        <button id="pause-autofire" class="toggle" data-testid="pause-autofire" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2.400 2.600 3.400 5.200 3.400 8H8.600c0-2.800 1-5.400 3.400-8ZM8.600 11.500h6.800V19H8.600ZM7.800 20.400h8.400V22H7.800Z"/></svg><span>자동 발사</span><i></i></button>
+        <button class="toggle js-assist" data-testid="pause-aim-assist" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg><span>조준 보조</span><i></i></button>
+        <button class="toggle js-mute" data-testid="pause-mute" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>음소거</span><i></i></button>
+      </div>
       <ul class="keys bomber"><li><kbd>마우스</kbd><span>터렛 조준</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>쌍열 기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys drop"><li><kbd>Space</kbd><span>문에서 강하</span></li><li><kbd>W A S D · 방향키</kbd><span>낙하산 조종</span></li><li><kbd>마우스</kbd><span>둘러보기</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys dogfight"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>W S</kbd><span>속도 올리기 · 줄이기</span></li><li><kbd>Shift 누르기</kbd><span>부스트</span></li><li><kbd>Ctrl 누르기</kbd><span>감속</span></li><li><kbd>A D</kbd><span>선회 보조</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
@@ -323,9 +323,9 @@
       <p class="touch-help bomber">화면을 끌어 터렛을 돌리고 붉은 단추를 누르는 동안 연사합니다. 노란 고리가 적기 앞의 예상 조준점입니다. 과열되면 식을 때까지 기다리세요.</p>
       <p class="touch-help drop">초록 불이 켜지면 강하 단추를 누릅니다. 낙하산이 펴지면 왼쪽 스틱으로 당기고 화면을 끌어 둘러봅니다. 빛줄기를 피해 초록 원 안에 내리세요.</p>
       <p class="touch-help dogfight">왼쪽 스틱을 좌우로 밀면 선회, 위로 밀면 상승, 아래로 당기면 하강합니다. 놓으면 저절로 수평을 잡습니다. 오른쪽 붉은 단추로 연사하고 화살표 단추를 누르는 동안 부스트입니다.</p>
-      <p class="touch-help antitank">화면을 끌어 겨누고 붉은 단추로 로켓을 쏩니다. ×3 단추는 조준경 켜고 끄기, 둥근 화살표는 재장전입니다. 재장전은 저절로도 됩니다. 정면은 튕기니 옆과 뒤를 노리세요. 드론 단추를 누르면 자폭 드론을 직접 몹니다. 스틱으로 날고 화면을 끌어 겨눈 뒤 붉은 단추로 들이받으세요. 아래 화살표는 숙이기, 지뢰 단추는 바로 앞에 묻습니다.</p>
+      <p class="touch-help antitank">화면을 끌어 겨누고 붉은 단추로 로켓을 쏩니다. ×3 단추는 조준경 켜고 끄기입니다. 재장전은 저절로 됩니다. 정면은 튕기니 옆과 뒤를 노리세요. 드론 단추를 누르면 자폭 드론을 직접 몹니다. 스틱으로 날고 화면을 끌어 겨눈 뒤 붉은 단추로 들이받으세요. 아래 화살표는 숙이기, 지뢰 단추는 바로 앞에 묻습니다. 오른쪽 아래 그림을 누르면 투척무기를 고릅니다.</p>
       <p class="touch-help tank">왼쪽 스틱을 위아래로 밀면 전진·후진, 좌우로 밀면 차체가 돕니다. 오른쪽 화면을 끌어 포탑을 돌리고 붉은 단추로 주포를 쏩니다. 망원 단추는 켜고 끄기, 기관총 단추는 누르는 동안 연사입니다.</p>
-      <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 스틱을 끝까지 밀면 달리고, 조준 보조가 적 쪽으로 살짝 끌어 줍니다. 깃발은 분대 명령, 드론은 정찰입니다. 전환 단추를 짧게 누르면 다음 투척무기, 길게 누르면 선택 휠이 열립니다. 아래 화살표는 숙이기이고 달리는 중에는 슬라이딩입니다. 문 앞에서는 밀지 당길지 고르는 단추가 뜹니다.</p>
+      <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 조준선을 적에게 맞추면 저절로 쏘고, 끄려면 일시정지에서 「자동 발사」를 누릅니다. 스틱을 끝까지 밀면 달립니다. 오른쪽 아래 무기 그림을 누르면 총과 투척무기를 고르고, 탄약 숫자를 누르면 재장전합니다. 깃발은 분대 명령과 정찰 드론입니다. 아래 화살표는 숙이기이고 달리는 중에는 슬라이딩입니다. 문 앞에서는 밀지 당길지 고르는 단추가 뜹니다.</p>
     </div>
 
     <div id="end" class="screen modal" data-testid="end" role="dialog" aria-label="작전 엔딩 리포트">

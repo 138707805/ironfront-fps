@@ -10,7 +10,7 @@ import { STAGES, type Frontline, type StageStatus } from '../core/frontline';
 import { clamp, type Vec3 } from '../core/math';
 import type { Pillbox } from '../core/pillbox';
 import { MAX_GRENADES, PLAYER_RESPAWN, SPAWN_IDS, type Cause, type Sim, type Soldier, type SpawnId } from '../core/sim';
-import { cycleThrowable, THROWABLE_ORDER, THROWABLES, type ThrowableId } from '../core/throwables';
+import { THROWABLE_ORDER, THROWABLES, type ThrowableId } from '../core/throwables';
 import { scoped, spreadOf, WEAPONS } from '../core/weapons';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -44,15 +44,15 @@ const ICON: Record<Cause, string> = {
 const CAUSE_NAME: Record<Cause, string> = {
   rifle: WEAPONS.rifle.name, dmr: WEAPONS.dmr.name, shotgun: WEAPONS.shotgun.name, smg: WEAPONS.smg.name, grenade: '수류탄', barrel: '드럼통', pillbox: '기관총', fire: '소이탄',
 };
-const svg = (id: Cause): string => `<svg viewBox="0 0 38 15"><path fill-rule="evenodd" d="${ICON[id]}"/></svg>`;
-/** 투척무기 그림: 선택 휠과 터치 단추가 함께 쓴다 */
+export const svg = (id: Cause): string => `<svg viewBox="0 0 38 15" aria-hidden="true"><path fill-rule="evenodd" d="${ICON[id]}"/></svg>`;
+/** 투척무기 그림: 선택 휠, 무기 판, 터치 단추가 함께 쓴다 */
 const LOB: Record<ThrowableId, string> = {
   grenade: 'M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z',
   smoke: 'M7 21a5 5 0 0 1-.700-9.950A6 6 0 0 1 17.700 9.600 5.200 5.200 0 0 1 17 21ZM9.500 1h5v2h-1.500v2h-2V3H9.500Z',
   flash: 'M12 1l2.200 6.200L20 4l-3.200 5.800L23 12l-6.200 2.200L20 20l-5.800-3.200L12 23l-2.200-6.200L4 20l3.200-5.800L1 12l6.200-2.200L4 4l5.800 3.200Z',
   incendiary: 'M13 1c1 4.500 6.500 6.500 6.500 13A7.500 7.500 0 0 1 12 22a7.500 7.500 0 0 1-7.500-8c0-3.500 2-5 2.800-8 1.700 1 2.400 2.600 2.400 4.300C11.800 8 13 5 13 1Z',
 };
-const lob = (id: ThrowableId): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${LOB[id]}"/></svg>`;
+export const lob = (id: ThrowableId): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${LOB[id]}"/></svg>`;
 const SPAWN_NAME: Record<SpawnId, string> = { hq: '본부', a: 'A 거점', b: 'B 거점', c: 'C 거점' };
 const LOCK = '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h2v11H5V10Zm2.500 0h5V7a2.500 2.500 0 0 0-5 0Z"/></svg>';
 /** 연속 처치 훈장 한 칸 */
@@ -245,7 +245,7 @@ export class Hud {
     this.callouts.push({ el, who, until: time + 1.3 });
   }
 
-  /** 고른 투척무기: 선택 휠, 던지기 단추, 다음 것을 보여 주는 전환 단추 */
+  /** 고른 투척무기: 선택 휠과 던지기 단추 */
   private lobs(sim: Sim): void {
     const { throwable: cur, throwCounts: n } = sim;
     const key = `${cur}|${THROWABLE_ORDER.map((id) => n[id])}`;
@@ -253,15 +253,11 @@ export class Hud {
     this.lobKey = key;
     $('throwwheel').innerHTML = THROWABLE_ORDER.map((id) => `<span class="${id === cur ? 'on' : ''}${n[id] ? '' : ' empty'}" data-id="${id}"${id === cur ? ' aria-current="true"' : ''}>${lob(id)}<em>${THROWABLES[id].label}</em><b>${n[id]}</b></span>`).join('');
     text($('lob'), `G ${THROWABLES[cur].label} ${n[cur]}`);
-    const next = cycleThrowable(cur, 1);
-    for (const [btn, id] of [['t-grenade', cur], ['t-smoke', next]] as const) {
-      const el = $(btn);
-      el.querySelector('path')!.setAttribute('d', LOB[id]);
-      text(el.querySelector('b')!, String(n[id]));
-      el.classList.toggle('empty', !n[id]);
-    }
-    $('t-grenade').setAttribute('aria-label', `${THROWABLES[cur].label} 던지기`);
-    $('t-smoke').setAttribute('aria-label', `투척무기 전환, 다음은 ${THROWABLES[next].label}`);
+    const el = $('t-grenade');
+    el.querySelector('path')!.setAttribute('d', LOB[cur]);
+    text(el.querySelector('b')!, String(n[cur]));
+    el.classList.toggle('empty', !n[cur]);
+    el.setAttribute('aria-label', `${THROWABLES[cur].label} 던지기`);
   }
 
   hurt(me: Vec3, from: Vec3, damage: number, head: boolean, time: number): void {
@@ -332,6 +328,14 @@ export class Hud {
     text($('ammo'), `${g.slot.mag}/${g.slot.reserve}`);
     $('ammo').classList.toggle('low', g.slot.mag <= g.def.mag * 0.2);
     text($('wname'), g.reloadT > 0 ? '재장전 중' : `${g.def.name} ${g.def.label}`);
+    // 손에 든 것. 총이 없는 막에서는 던질 것을 보여 준다.
+    const chip = $('t-swap');
+    chip.parentElement!.classList.toggle('loading', g.reloadT > 0);
+    const held = sim.unarmed ? sim.throwable : g.def.id;
+    if (chip.dataset.held !== held) {
+      chip.dataset.held = held;
+      chip.innerHTML = sim.unarmed ? `${lob(sim.throwable)}<span>${THROWABLES[sim.throwable].label}</span>` : `${svg(g.def.id)}<span>${g.def.label}</span>`;
+    }
     const key = `${g.cur}|${sim.grenadeCount}`;
     if (key !== this.slotKey) {
       this.slotKey = key;

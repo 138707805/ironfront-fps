@@ -4,6 +4,7 @@ import { clamp, type Vec3 } from '../core/math';
 import { cutSec, heading, type CutPhase, type Multiview, type Stats, type Tally } from '../core/multiview';
 import type { Naval } from '../core/naval';
 import { teamOf, TIDE, type Line } from '../story';
+import { tap } from './tap';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const text = (el: Element, s: string): void => {
@@ -63,8 +64,14 @@ export class MultiviewUi {
     });
     on('tide-open', () => hooks.start());
     on('mv-skip', () => hooks.skip());
-    on('aa-mount', () => hooks.mount());
-    on('t-zoom', () => hooks.zoom());
+    tap($('aa-mount'), () => {
+      hooks.tap();
+      hooks.mount();
+    });
+    tap($('t-zoom'), () => {
+      hooks.tap();
+      hooks.zoom();
+    });
     on('mv-again', () => hooks.start());
     on('mv-retry', () => hooks.retry());
     on('mv-quit', () => this.debrief.close());

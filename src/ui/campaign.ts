@@ -11,6 +11,7 @@ import { CAMPAIGN, CAMPAIGN10, CAMPAIGN12, CAMPAIGN6, DIARIES, LOGS, NOVA, SQUAD
 import { briefMap, frontMap } from './briefmap';
 import { Overlays } from './overlays';
 import { showTab, wireTabs } from './tabs';
+import { tap } from './tap';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const badge = (by: string): string => `<b class="badge" data-team="${teamOf(by)}">${by}</b>`;
@@ -77,7 +78,10 @@ export class CampaignUi {
     on($('campaign-brief-close'), () => this.brief.close());
     on($('debrief-next'), () => hooks.leave(true));
     on($('debrief-quit'), () => this.debrief.close());
-    on($('uplink-btn'), () => hooks.support());
+    tap($('uplink-btn'), () => {
+      hooks.tap();
+      hooks.support();
+    });
     document.querySelectorAll<HTMLElement>('.js-journal').forEach((b) => on(b, () => this.openJournal()));
     on($('journal-close'), () => this.journal.close());
     // 안쪽은 자식 요소가 받으므로, dialog 자신이 눌렸다면 배경이다

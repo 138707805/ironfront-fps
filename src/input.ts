@@ -1,8 +1,8 @@
 import { clamp, wrapAngle } from './core/math';
 import { idleInput, SPAWN_IDS, type PlayerInput, type SpawnId } from './core/sim';
 import { orderOfKey, ORDERS } from './core/squad';
-import { HOLD_SEC } from './core/throwables';
 import { cycleSlot, slotOfKey } from './core/weapons';
+import { tap } from './ui/tap';
 
 const MOUSE_SENS = 0.0021;
 const TOUCH_SENS = 0.0062;
@@ -47,6 +47,8 @@ export interface InputHooks {
   throwing(): boolean;
   throwMode(open: boolean): void;
   throwCycle(dir: number): void;
+  /** 터치의 무기 고르기 판. 비우면 뒤집는다. */
+  arms(open?: boolean): void;
 }
 
 /** 키보드·마우스·터치를 하나의 PlayerInput으로 합친다. */
@@ -93,7 +95,7 @@ export class Input {
     this.keys.clear();
     for (const k of Object.keys(this.pressed) as (keyof typeof this.pressed)[]) this.pressed[k] = false;
     this.stick = { x: 0, y: 0 };
-    document.querySelectorAll('#touch .down').forEach((b) => b.classList.remove('down'));
+    document.querySelectorAll('.down').forEach((b) => b.classList.remove('down'));
     this.setAds(false);
   }
   setAds(on: boolean): void {
@@ -269,7 +271,11 @@ export class Input {
       const k = TOUCH_SENS * this.hooks.zoom() * this.hooks.assist();
       this.turn(dx * k, dy * k);
     };
-    drag(document.getElementById('look')!, () => {}, look, () => {});
+    // 빈 화면을 짚으면 열어 둔 판이 닫힌다
+    drag(document.getElementById('look')!, () => {
+      this.hooks.arms(false);
+      this.hooks.panel(false);
+    }, look, () => {});
 
     // 보병과 전차의 스틱은 자리만 다르고 하는 일이 같다
     for (const id of ['stick', 'tank-stick']) {
@@ -309,26 +315,13 @@ export class Input {
     };
     button('t-fire', () => this.trigger(), () => (s.fire = false));
     for (const id of ['t-ads', 't-atk-zoom']) button(id, () => this.setAds(!s.ads));
-    // 짧게 누르면 다음 투척무기, 길게 누르면 휠
-    let hold = 0;
-    button('t-smoke', () => {
-      hold = window.setTimeout(() => {
-        hold = 0;
-        this.hooks.throwMode(true);
-      }, HOLD_SEC * 1000);
-    }, () => {
-      if (hold) this.hooks.throwCycle(1);
-      clearTimeout(hold);
-      hold = 0;
-    });
     button('t-use', () => (this.pressed.use = true));
-    button('t-atk-reload', () => (s.reload = true));
     button('t-atk-drone', () => (this.pressed.drone = true));
     button('t-atk-mine', () => (this.pressed.mine = true));
     // 문 앞의 두 갈래 안내는 마우스로도 손가락으로도 누른다
     for (const [id, key] of [['cqb-door-push', 'use'], ['cqb-door-pull', 'pull']] as const) {
       const el = document.getElementById(id)!;
-      el.addEventListener('click', () => {
+      tap(el, () => {
         this.pressed[key] = true;
         // 남은 초점이 Space·Enter를 가로채지 않게 한다
         el.blur();
@@ -338,9 +331,8 @@ export class Input {
     button('t-slide', () => (s.slide = true));
     button('t-reload', () => (s.reload = true));
     button('t-grenade', () => this.lob());
-    button('t-swap', () => (s.weapon = cycleSlot(this.hooks.weapon(), 1)));
+    button('t-swap', () => this.hooks.arms());
     button('t-squad', () => this.hooks.panel(!this.hooks.ordering()));
-    button('t-drone', () => this.hooks.drone());
     button('t-tank-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
     button('t-tank-zoom', () => (this.pressed.ads = true));
     for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire']) button(id, () => this.trigger(), () => (s.fire = false));

@@ -1,5 +1,8 @@
-import { clamp, dirFromAngles, smooth, wrapAngle, yawTo, type Vec3 } from './math';
+import { raySoldier } from './hit';
+import { clamp, dirFromAngles, lerp, smooth, wrapAngle, yawTo, type Vec3 } from './math';
+import type { Sim } from './sim';
 import { blocked, type Solid } from './solids';
+import type { WeaponDef } from './weapons';
 
 /** 모바일 조준 보조. 각도는 도 단위. */
 export const ASSIST = {
@@ -56,4 +59,28 @@ export function assistPull(aim: AssistAim | null, hot: boolean, dt: number): { y
   const fade = 1 - smooth(ASSIST.cone * 0.5, ASSIST.cone, aim.angle);
   const step = Math.min(err * Math.min(1, (hot ? ASSIST.hotPull : ASSIST.pull) * dt), (hot ? ASSIST.hotMax : ASSIST.pullMax) * DEG * dt) * fade;
   return { yaw: (aim.yaw / err) * step, pitch: (aim.pitch / err) * step };
+}
+
+/** 자동 발사: 탄퍼짐 원의 반지름이 이만큼(m) 벌어지는 거리까지, 멀어도 range까지. slack은 조준선의 여유(도). */
+export const AUTO_FIRE = { size: 1.5, range: 80, slack: 0.7, smoke: 0.5 } as const;
+
+/** 총과 조준 정도에 따라 저절로 쏘는 거리(m). 먼 적은 조준해야 쏜다. */
+export const autoReach = (w: WeaponDef, ads: number): number => Math.min(AUTO_FIRE.range, AUTO_FIRE.size / Math.tan(lerp(w.spreadHip, w.spreadAds, ads) * DEG));
+
+/** 방아쇠를 대신 당겨도 되는지: 조준선 바로 옆까지의 적에게 탄이 닿고, 그 앞에 벽·아군·짙은 연기가 없다 */
+export function autoFire(sim: Sim, yaw: number, pitch: number): boolean {
+  const p = sim.player;
+  const g = p.loadout;
+  if (!p.alive || sim.unarmed || !g.slot.mag || g.reloadT > 0 || g.switchT > 0) return false;
+  const eye = sim.eye(p);
+  const reach = autoReach(g.def, p.ads);
+  const mid = dirFromAngles(yaw, pitch);
+  // 조준선 한가운데가 벽에 먼저 막히면 옆으로 보이는 적에게도 쏘지 않는다. 1m는 적이 딛거나 기댄 면의 여유다.
+  const open = sim.cast(eye, mid, p.team, reach).t + 1;
+  return [0, -1, 1].some((k) => {
+    const d = dirFromAngles(yaw + k * AUTO_FIRE.slack * DEG, pitch);
+    const { t, victim, impact } = sim.cast(eye, d, p.team, reach);
+    return !!victim && t < open && sim.smoke.coverage(eye, impact) < AUTO_FIRE.smoke
+      && !sim.soldiers.some((s) => s !== p && s.alive && s.team === p.team && (raySoldier(eye, d, s, t) || raySoldier(eye, mid, s, t)));
+  });
 }

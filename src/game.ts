@@ -14,7 +14,7 @@ import { MODES, readMode, type Mode } from './core/mode';
 import type { MultiviewPhase } from './core/multiview';
 import type { PlaneKind } from './core/aa';
 import { clamp, damp, dirFromAngles, lerp, mulberry32, smooth, yawTo, type Team, type Vec3 } from './core/math';
-import { assistGain, assistPull, findAssist, type AssistAim } from './core/assist';
+import { assistGain, assistPull, autoFire, findAssist, type AssistAim } from './core/assist';
 import type { Owner, PointId } from './core/conquest';
 import { BattleRecord, makeReport, type Report } from './core/ending';
 import { GRENADE } from './core/explosion';
@@ -40,6 +40,7 @@ import { BRIEFING, DAWN, FIELD_PLACES, PLACES, RADIO, TAGLINE, TIDE, type ActNo,
 import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import { Hud } from './ui/hud';
 import { Panels } from './ui/panels';
+import { tap } from './ui/tap';
 import { StoryUi } from './ui/story';
 import { Beach } from './beach';
 import { LastLight } from './campaign12';
@@ -76,7 +77,7 @@ const HOLD_RESPAWN = 0.6;
 /** 대화 장면이 도는 동안에는 이보다 덜 급한 상황 무전을 미룬다 */
 const URGENT_LEVEL = 2;
 
-const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign', multiview: 'ironfront.multiview', campaign6: 'ironfront.campaign6', campaign10: 'ironfront.campaign10', campaign12: 'ironfront.campaign12' } as const;
+const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign', multiview: 'ironfront.multiview', campaign6: 'ironfront.campaign6', campaign10: 'ironfront.campaign10', campaign12: 'ironfront.campaign12', autoFire: 'ironfront.autofire' } as const;
 const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES, bunker: FIELD_PLACES, crossroads: FIELD_PLACES };
 /** 열 막, 여섯 막이던 때의 번호를 지금의 번호로 */
 const from10 = (n: number): number => STAGES12.find((s) => s.old === n)?.id ?? -1;
@@ -199,6 +200,10 @@ export class Game {
   /** 조준 보조 설정. null이면 터치 기기에서만 켠다. */
   private assist: boolean | null = null;
   private aim: AssistAim | null = null;
+  /** 터치의 자동 발사. 끈 것만 기억한다. */
+  private autoFire = load(KEY.autoFire) !== 'off';
+  /** 조준선에 적이 걸려 저절로 쏘는 중 */
+  private shooting = false;
   /** 피격으로 화면이 기우는 양 */
   private tilt = 0;
   private ghostA = 0;
@@ -252,6 +257,17 @@ export class Game {
         this.sound.ui();
         this.setEnvironment(id);
       },
+      weapon: (slot) => {
+        this.input.state.weapon = slot;
+        this.showArms(false);
+      },
+      throwable: (id) => {
+        this.pickThrowable(id);
+        this.showArms(false);
+      },
+      drone: () => {
+        if (this.callDrone()) this.showOrders(false);
+      },
     });
     this.campaign = new CampaignUi(() => this.progress, {
       tap: () => {
@@ -292,6 +308,7 @@ export class Game {
       throwing: () => this.wheelT > 0,
       throwMode: (open) => this.showWheel(open),
       throwCycle: (dir) => this.pickThrowable(cycleThrowable(this.sim.throwable, dir)),
+      arms: (open = !this.panels.arming) => this.showArms(open),
     });
     this.dpr = Math.min(devicePixelRatio, MAX_DPR);
     this.resize();
@@ -442,7 +459,10 @@ export class Game {
       else return;
       e.preventDefault();
     });
-    on('btn-pause', () => this.pause());
+    tap($('btn-pause'), () => {
+      this.sound.ui();
+      this.pause();
+    });
     on('hud-squad', () => this.showOrders(!this.panels.ordering));
     on('hud-drone', () => this.callDrone());
     document.querySelectorAll('.js-score').forEach((b) => b.addEventListener('click', () => {
@@ -468,6 +488,8 @@ export class Game {
     }));
     addEventListener('pointerdown', () => this.setAssist(this.assist));
     this.setAssist(null);
+    on('pause-autofire', () => this.setAutoFire(!this.autoFire));
+    this.setAutoFire(this.autoFire);
     // 어떤 입력이든 첫 사용자 동작에서 오디오를 깨운다
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => this.sound.start(), { once: true });
   }
@@ -485,6 +507,12 @@ export class Game {
     document.querySelectorAll('.js-assist').forEach((b) => b.setAttribute('aria-pressed', String(this.assistOn)));
   }
 
+  private setAutoFire(on: boolean): void {
+    this.autoFire = on;
+    save(KEY.autoFire, on ? 'on' : 'off');
+    $('pause-autofire').setAttribute('aria-pressed', String(on));
+  }
+
   private chooseSpawn(id: SpawnId): void {
     if (this.phase !== 'playing' || this.sim.player.alive) return;
     if (this.sim.pickSpawn(id)) this.sound.ui();
@@ -500,6 +528,7 @@ export class Game {
     this.panels.showOrders(open);
     if (open) {
       this.showWheel(false);
+      this.showArms(false);
       this.input.state.fire = false;
       this.input.unlock();
     } else if (this.phase === 'playing' && this.sim.player.alive) {
@@ -513,6 +542,12 @@ export class Game {
     this.sim.command(type, point);
     this.showOrders(false);
     return true;
+  }
+  /** 터치의 무기 판: 총 네 자루와 투척무기 네 가지 */
+  private showArms(open: boolean): void {
+    if (open === this.panels.arming || (open && !this.onFoot)) return;
+    if (open) this.showOrders(false);
+    this.panels.showArms(open);
   }
   /** 투척무기 선택 휠. 손대지 않으면 WHEEL_SEC 뒤에 저절로 닫힌다. */
   private showWheel(open: boolean): boolean {
@@ -880,7 +915,12 @@ export class Game {
       this.aimAssist(dt);
       const me = sim.player;
       if (this.panels.equipping && this.phase === 'playing' && !me.alive) me.respawnT = Math.max(me.respawnT, HOLD_RESPAWN);
-      sim.step(dt, this.phase !== 'playing' ? idleInput() : this.piloting ? { ...idleInput(), ...this.six.antitank.body } : this.input.state);
+      const s = this.input.state;
+      const held = s.fire;
+      // 반자동 총은 손을 뗐다 다시 눌러야 나간다
+      if (this.shooting) s.fire = me.loadout.def.auto || this.frameNo % 2 > 0;
+      sim.step(dt, this.phase !== 'playing' ? idleInput() : this.piloting ? { ...idleInput(), ...this.six.antitank.body } : s);
+      s.fire = held;
       for (const e of sim.events) {
         if (!sim.demo) {
           this.record.add(e, sim);
@@ -923,6 +963,7 @@ export class Game {
     if (dt) this.stepShore(dt);
     if (dt) this.ambient(dt);
     if (this.wheelT > 0 && ((this.wheelT -= dt) <= 0 || !this.onFoot)) this.showWheel(false);
+    if (!this.onFoot) this.showArms(false);
     this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
     if (dt) this.fx.flames(sim.fire.zones, dt);
     if (this.phase === 'playing') this.sound.burning(manned ? 0 : Math.max(0, ...sim.fire.zones.map((q) => 1 - Math.hypot(q.x - this.camera.position.x, q.z - this.camera.position.z) / 45)));
@@ -952,7 +993,7 @@ export class Game {
     r.render(this.world.scene, this.camera);
     if (this.phase === 'playing' || paused) {
       const s = this.input.state;
-      this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && s.mz > 0.3 && !s.fire && !s.ads);
+      this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && s.mz > 0.3 && !s.fire && !s.ads && !this.shooting);
       this.input.look.x = this.input.look.y = 0;
       if (!landing.active && !manned && !this.piloting) {
         r.clearDepth();
@@ -986,7 +1027,8 @@ export class Game {
     const i = this.input.state;
     const on = this.phase === 'playing' && this.assistOn && sim.player.alive;
     this.aim = on ? findAssist(sim.eye(sim.player), i.yaw, i.pitch, sim.soldiers.filter((s) => s.alive && s.team === 'enemy'), sim.solids) : null;
-    const pull = assistPull(this.aim, i.fire || i.ads, dt);
+    this.shooting = this.autoFire && this.input.touch && this.onFoot && autoFire(sim, i.yaw, i.pitch);
+    const pull = assistPull(this.aim, i.fire || i.ads || this.shooting, dt);
     i.yaw += pull.yaw;
     i.pitch = clamp(i.pitch + pull.pitch, -1.5, 1.5);
   }
@@ -1616,6 +1658,7 @@ export class Game {
       environment: { preset: this.envId, rain: this.env.rain, fog: this.env.fog, sky: this.env.label },
       scoreboard: { open: this.panels.scoring, ...makeScoreboard(sim, this.record) },
       aimAssist: { enabled: this.assistOn, targetAngle: this.aim ? this.aim.angle : null },
+      touch: { autoFire: this.autoFire && this.input.touch, shooting: this.shooting, armsOpen: this.panels.arming },
       // 방금 맞은 방향이 우선, 없으면 날아오는 적 수류탄
       incoming: hit
         ? { kind: 'hit' as const, angleDeg: hit.angleDeg, ttl: hit.ttl }

@@ -19,5 +19,3 @@ export const cycleThrowable = (cur: ThrowableId, dir: number): ThrowableId => th
 
 /** 선택 휠을 건드리지 않으면 저절로 닫히기까지(초) */
 export const WHEEL_SEC = 2;
-/** 터치 전환 단추를 이만큼 누르고 있으면 휠이 열린다(초) */
-export const HOLD_SEC = 0.45;
