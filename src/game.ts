@@ -22,6 +22,8 @@ import { gapTo } from './core/covers';
 import { readFitting, type Attachment, type Fittable } from './core/attachments';
 import { DRONE_FULL } from './core/drone';
 import { ENVIRONMENTS, readEnv, type Environment, type EnvId } from './core/environment';
+import { gradingState, LOOKS } from './core/grading';
+import { HDRI, iblOf } from './core/hdri';
 import { ARC_TIME, bearing, closeShake, HEAVY_DAMAGE, Hitstop, streakLabel, winLabel } from './core/feedback';
 import type { Nav } from './core/nav';
 import { raySoldier } from './core/hit';
@@ -46,7 +48,8 @@ import { buildCrossroads, type ArmorZone } from './core/antitank';
 import { STAGES12 } from './core/campaign12';
 import { Tide } from './multiview';
 import { installFog, makeSky, SUN } from './view/atmosphere';
-import { LOOKS, Post } from './view/post';
+import { HdriSky } from './view/hdri';
+import { Post } from './view/post';
 import { Fx } from './view/fx';
 import { SmokeView } from './view/smoke';
 import { cloudDensity, cloudRadius, SMOKE } from './core/smoke';
@@ -196,9 +199,11 @@ export class Game {
   /** 그림자 패스까지 포함한 프레임의 렌더 통계 */
   private stats = { drawCalls: 0, triangles: 0 };
   private readonly post: Post;
-  /** 총에 비치는 하늘. 프리셋이 바뀔 때만 다시 굽는다. */
+  /** 총과 전장에 비치는 하늘. 프리셋이 바뀔 때만 다시 굽는다. */
   private readonly pmrem: THREE.PMREMGenerator;
   private readonly skyOnly = new THREE.Scene();
+  private readonly hdri: HdriSky;
+  private baked: THREE.WebGLRenderTarget | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     installFog();
@@ -215,6 +220,7 @@ export class Game {
 
     this.post = new Post(!this.mobile);
     this.pmrem = new THREE.PMREMGenerator(r);
+    this.hdri = new HdriSky(this.pmrem, () => this.light());
     this.sim = this.demo();
     this.nades = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), new THREE.MeshLambertMaterial(), 16);
     this.nades.setColorAt(0, tint.setHex(0x55703a));
@@ -522,12 +528,21 @@ export class Game {
   }
   private light(): void {
     const e = this.env;
-    this.world.setEnvironment(e);
-    this.vm.setEnvironment(e);
+    const { world, vm } = this;
+    const lit = this.hdri.source === 'hdri';
+    const ibl = iblOf(e);
+    world.setEnvironment(e, lit ? ibl.ambient : 1);
+    vm.setEnvironment(e);
     this.renderer.toneMappingExposure = e.exposure;
     this.post.setLook(LOOKS[e.id]);
-    this.vm.scene.environment?.dispose();
-    this.vm.scene.environment = this.pmrem.fromScene(this.skyOnly).texture;
+    const old = this.baked;
+    this.baked = this.hdri.bake(e) ?? this.pmrem.fromScene(this.skyOnly);
+    old?.dispose();
+    vm.scene.environment = this.baked.texture;
+    // 절차적 하늘은 화면 기준 값이라 총에만 약하게 비춘다. 전장은 HDRI가 있을 때만 환경맵을 받는다.
+    vm.scene.environmentIntensity = lit ? ibl.power : 0.45;
+    world.scene.environment = lit ? this.baked.texture : null;
+    world.scene.environmentIntensity = ibl.power;
   }
 
   setPhase(p: Phase): void {
@@ -1514,6 +1529,8 @@ export class Game {
         hitstopMs: this.hitstop.since < 1000 ? this.hitstop.last : 0, hitstopLeft: this.hitstop.left,
         shake: this.trauma, recoil: ((this.recover + this.punch) * 180) / Math.PI,
       },
+      visual: this.visualState(),
+      hudStress: this.hud.stressed,
       environment: { preset: this.envId, rain: this.env.rain, fog: this.env.fog, sky: this.env.label },
       scoreboard: { open: this.panels.scoring, ...makeScoreboard(sim, this.record) },
       aimAssist: { enabled: this.assistOn, targetAngle: this.aim ? this.aim.angle : null },
@@ -1544,6 +1561,14 @@ export class Game {
       campaign10: this.six.state10(),
       campaign12: this.six.state(),
       assault: { time: sim.time, surging: sim.surging, sheltered: sim.sheltered, garrison: bots.filter((s) => s.garrison && s.alive).length, pinnedAgo: sim.time - sim.pinnedAt < 99 ? sim.time - sim.pinnedAt : null },
+    };
+  }
+  private visualState() {
+    const { status, source } = this.hdri;
+    return {
+      hdri: { loaded: status === 'ready', using: source === 'hdri', source },
+      ibl: !!this.world.scene.environment, toneMapping: 'ACESFilmic' as const,
+      grading: gradingState(LOOKS[this.env.id], this.post.enabled),
     };
   }
   /** 연막: 구름 목록과, 가장 가까운 적의 눈에 비친 플레이어의 시야·명중 배율 */
@@ -1724,6 +1749,27 @@ export class Game {
       if (!Object.hasOwn(ENVIRONMENTS, preset)) return false;
       this.setEnvironment(preset);
       return true;
+    },
+    /** 배너·전선·수류탄 경고·킬피드·엄폐 게이지를 한꺼번에 띄워 겹침을 본다. 비우면 뒤집는다. 켜져 있는지 돌려준다. */
+    hudStress: (on = !this.hud.stressed): boolean => {
+      if (this.phase === 'playing' || !on) this.hud.setStress(on, this.sim);
+      return this.hud.stressed;
+    },
+    /** HDRI 하늘과 환경광을 켜고 끈다. 바뀐 뒤 HDRI를 쓰고 있는지 돌려준다(읽지 못했으면 켜도 false). */
+    setHDRI: (on: boolean): boolean => {
+      const using = this.hdri.set(on);
+      this.light();
+      return using;
+    },
+    /** 컬러 그레이딩을 켜고 끈다. 끄면 후처리 없이 원색 그대로 나온다. */
+    setGrading: (on: boolean): boolean => (this.post.enabled = on),
+    /** 지금 하늘·환경광·노출·톤매핑 값 */
+    visual: () => {
+      const { scene } = this.world;
+      return {
+        ...this.visualState(), url: HDRI.url, status: this.hdri.status, preset: this.env.id, sky: this.env.label,
+        exposure: this.renderer.toneMappingExposure, acesFilmic: this.renderer.toneMapping === THREE.ACESFilmicToneMapping, iblIntensity: scene.environment ? scene.environmentIntensity : 0,
+      };
     },
     /** yaw(라디안, 0 = 북쪽 -z)를 주면 시선도 함께 돌린다 */
     teleport: (x: number, y: number, z: number, yaw?: number): boolean => {

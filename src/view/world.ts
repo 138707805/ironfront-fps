@@ -427,7 +427,8 @@ export class World {
     this.coast?.bare(on);
   }
 
-  setEnvironment(e: Environment): void {
+  /** soft: 환경맵이 대신하는 만큼 반구광과 환경광을 줄이는 배율 */
+  setEnvironment(e: Environment, soft = 1): void {
     this.env = e;
     setAir(e, !!this.coast);
     this.sun.color.setHex(e.sun.color);
@@ -436,9 +437,9 @@ export class World {
     this.sun.shadow.radius = e.shadow.blur;
     this.hemi.color.setHex(e.sky.top);
     this.hemi.groundColor.setHex(e.sky.ground);
-    this.hemi.intensity = e.sky.power;
+    this.hemi.intensity = e.sky.power * soft;
     this.ambient.color.setHex(e.ambient.color);
-    this.ambient.intensity = e.ambient.power;
+    this.ambient.intensity = e.ambient.power * soft;
     this.fill.color.setHex(e.fill.color);
     this.fill.intensity = e.fill.power;
     this.windows.color.setScalar(e.window);
