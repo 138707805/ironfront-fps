@@ -3,7 +3,7 @@ import { duelScene } from '../core/campaign10';
 import type { Dialogue } from '../core/dialogue';
 import { DUEL, Dogfight, type Craft, type DuelEvent } from '../core/dogfight';
 import { CLEAR } from '../core/environment';
-import { angleOf, anglesTo, sub } from '../core/flight';
+import { angleOf, anglesTo, gap, sub } from '../core/flight';
 import { clamp, damp, dirFromAngles, lerp, mulberry32, wrapAngle } from '../core/math';
 import { BOOST_KEY } from '../input';
 import { CAMPAIGN10, type Scene } from '../story';
@@ -284,7 +284,7 @@ export class DuelFront extends SkyMission<DuelView> {
       active: true, ...at2(me), yaw: me.yaw, pitch: me.pitch, bank: r2(me.bank), speed: r2(me.speed), throttle: r2(g.throttle), boost: r2(g.boost), burning: g.burning, firing: g.firing,
       hp: Math.ceil(me.hp), wave: g.wave, waves: g.waves, kills: g.kills, mateKills: g.mateKills, total: g.total, left: g.total - g.downed, allies: g.mates.length, shots: g.shotsFired, hits: g.shotsHit, accuracy: r2(g.accuracy),
       tail: g.tail === null ? null : r2(g.tail), stray: g.stray, withdrawn: g.withdrawn, done: g.done, failed: g.failed, sec: r2(g.time),
-      targets: g.foes.map((c) => ({ id: c.id, hp: c.hp, mode: c.mode, ...at2(c) })),
+      targets: g.foes.map((c) => ({ id: c.id, hp: c.hp, mode: c.mode, dist: Math.round(gap(c, me)), ...at2(c) })),
     };
   }
 }

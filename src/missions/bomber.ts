@@ -3,7 +3,7 @@ import { BOMBER, Bomber, MATES, type BomberEvent } from '../core/bomber';
 import { bomberScene } from '../core/campaign10';
 import type { Dialogue } from '../core/dialogue';
 import { DAWNLIGHT } from '../core/environment';
-import { angleOf, anglesTo, sub } from '../core/flight';
+import { angleOf, anglesTo, gap, sub } from '../core/flight';
 import { damp, dirFromAngles, mulberry32, wrapAngle, type Vec3 } from '../core/math';
 import { CAMPAIGN10, type Scene } from '../story';
 import { BomberUi } from '../ui/missions';
@@ -266,7 +266,7 @@ export class BomberFront extends SkyMission<BomberView> {
     return {
       active: true, yaw: b.yaw, pitch: b.pitch, heat: Math.round(b.heat), overheated: b.overheated, firing: b.firing, status: b.status, formation: Math.ceil(b.formation), wave: b.wave, waves: b.waves,
       kills: b.kills, total: b.total, shots: b.shotsFired, hits: b.shotsHit, accuracy: r2(b.accuracy), bombed: b.bombed, threat: b.threat, done: b.done, failed: b.failed, sec: r2(b.time),
-      targets: b.raiders.filter((p) => p.state !== 'gone').map((p) => ({ id: p.id, state: p.state, alive: p.alive, hp: p.hp, ...at2(p) })),
+      targets: b.raiders.filter((p) => p.state !== 'gone').map((p) => ({ id: p.id, state: p.state, alive: p.alive, hp: p.hp, dist: Math.round(gap(p, BOMBER.eye)), ...at2(p) })),
     };
   }
 }

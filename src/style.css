@@ -5782,8 +5782,11 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     height: 108px;
     margin: -54px;
   }
+  #dogfight-hud .warn {
+    top: calc(82px + var(--st));
+  }
   :is(#bomber-hud, #dogfight-hud, #drop-hud) .msg {
-    top: calc(50% + 112px);
+    top: calc(113px + var(--st));
     font-size: 15px;
   }
   #drop-hud .hint {
@@ -5799,6 +5802,9 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   }
   :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"]) #banner {
     top: 28%;
+  }
+  [data-view="drop"] #banner {
+    top: 42%;
   }
 }
 @media (prefers-reduced-motion: reduce) {

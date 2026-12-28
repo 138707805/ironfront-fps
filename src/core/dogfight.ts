@@ -33,7 +33,7 @@ export const DUEL = {
   roof: 560,
   start: 260,
   /** 적기·아군기가 도는 빠르기와 속도 */
-  foe: { turn: 0.62, speed: 64, range: 300, hit: 0.3, damage: 2.4 },
+  foe: { turn: 0.62, speed: 64, range: 300, hit: 0.32, damage: 3.6 },
   mate: { turn: 0.66, speed: 68, range: 300, hit: 0.24, damage: 9 },
   limit: 240,
   gap: 44,

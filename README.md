@@ -1,8 +1,8 @@
 # IRONFRONT
 
-브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.8.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
+브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.9.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
 
-- **작전 캠페인 「최후의 불빛 (OPERATION LAST LIGHT)」**: 함포, 상륙, 대공포, 전차, 시가지, 절벽을 하루로 잇는 6단계 캠페인입니다. 막을 끝낼 때마다 저장됩니다.
+- **작전 캠페인 「최후의 불빛 (OPERATION LAST LIGHT) — 하늘과 땅」**: 함포, 상륙, 대공포, 전차, 시가지, 공수 저지, 폭격기 터렛, 낙하산 강하, 공중전, 절벽을 사흘로 잇는 10단계 캠페인입니다. 막을 끝낼 때마다 저장됩니다.
 - **다중 시점 상륙전 「쇠물결 (OPERATION IRON TIDE)」**: 같은 새벽을 구축함의 함포, 해변의 보병, 해안 대공포 세 자리에서 이어서 치릅니다.
 - **솔바크 시가전** (기본): A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
 - **해안 상륙작전 「OPERATION DAWN」**: 상륙정에서 내려 해변, 방벽, 절벽을 차례로 점령하면 이깁니다.
@@ -48,7 +48,65 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 
 조작·판정·밸런스·맵 충돌은 그대로입니다.
 
+## 9주차에 추가된 것: 10단계 대서사 캠페인 「하늘과 땅」
+
+6막이던 캠페인에 하늘에서 치르는 막 넷을 더해 10단계가 됐습니다. 기존 여섯 막의 규칙, 조작, 무전, 컷신은 그대로이고, 옛 제5막 「마지막 신호」가 제9막으로 옮겨졌습니다.
+
+| 막 | 자리 | 이겨야 하는 것 | 지는 때 |
+| --- | --- | --- | --- |
+| 서막 · 함포 지원 | 구축함 함포 | 토치카 3기 파괴 | |
+| 제1막 · 새벽 상륙 | 보병 | 교두보 A, 돌파구 B 점령 | 아군 티켓 0 |
+| 제2막 · 대공포 방어 | 2연장 대공포 | 적 공격기 15기 격추 | 티켓 0 |
+| 제3막 · 전차 돌파 | 아군 전차 | 바리케이드, 적 차량·진지, 관문 | 전차 내구도 0 |
+| 제4막 · 꺼진 시계탑 | 보병 | 시계탑 B 점령, 중계기 3기 파괴 | 아군 티켓 0 |
+| **제5막 · 적 공수 저지** (신규) | 들판 방어선의 보병 | 낙하산 다섯 무리 28명 저지 | 방어선 0 |
+| **제6막 · 폭격기 엄호 사수** (신규) | 편대 폭격기의 회전 터렛 | 적 요격기 여섯 파도 24기 격퇴 | 편대 0 |
+| **제7막 · 아군 공수 강하** (신규) | 수송기 문 → 낙하산 → 보병 | 착지 뒤 적 소대 8명 격퇴 또는 마을 C 점령 | 착지 뒤 세 번 쓰러짐 |
+| **제8막 · 하늘의 결투** (신규) | 프로펠러 전투기 | 적 전투기 세 파도 8기 격추 | 기체 0 |
+| 제9막 · 마지막 신호 | 보병 | 관측소 C 점령, 지원 요청 6초 송신 | 아군 티켓 0 |
+
+- **저장**: 진행, 막별 기록 열 칸, 최고 총점은 새 키 `ironfront.campaign10`에 저장합니다. 막을 깨는 순간 카드나 컷신보다 먼저 저장하고, 망가진 값은 칸마다 기본값으로 읽습니다.
+- **v0.8.0 저장 이어받기**: 새 키가 비어 있고 `ironfront.campaign6`이 있으면 0~4의 완료와 기록은 그대로, 옛 5는 9의 완료로 옮깁니다. 옛 키는 읽기만 하고 고치지 않습니다.
+- **막 사이**: 완료 카드에 점수, 기록, 분대의 대화, 다음 막 예고가 나옵니다. 실패하면 그 막만 다시 합니다.
+- **총점**: 열 막의 점수에, 모두 끝냈다면 50분 안에 마친 만큼의 시간 점수를 더합니다.
+- **작전 일지**: 지금처럼 제1·4·9막을 끝내면 열립니다.
+
+### 제5막 적 공수 저지
+
+해 질 녘 들판의 방어선입니다. 수송기가 지나가면 적 공수부대가 낙하산을 펴고 초속 3.3m로 내려옵니다. 바람에 흐르므로 발밑을 보고 겨눕니다.
+
+- 하늘에서 떨어뜨리면 「낙하 저지」이고, 땅에 닿으면 보통 적이 되어 방어선으로 걸어오며 쏩니다.
+- 착지한 적은 방어선(100)을 깎습니다. 멀리서는 초당 0.16, 코앞에서는 0.9입니다.
+- 무리는 4·5·6·6·7명입니다. 빨리 치우면 다음 무리가 일찍 옵니다.
+
+### 제6막 폭격기 엄호 사수
+
+선두 폭격기의 위쪽 터렛입니다. 폭격기 네 대가 곁에서 함께 납니다. 좌표는 편대와 함께 움직입니다.
+
+- 쌍열 기관총은 초당 14발, 탄은 초속 300m입니다. 적기 앞의 노란 원을 겨누면 맞습니다.
+- 3.8초쯤 이어 쏘면 과열로 2.4초 잠깁니다.
+- 적 요격기는 곧게 달려들어 쏘고, 스쳐 지나간 뒤 돌아서 다시 옵니다. 쏘는 동안 편대가 기체마다 초당 1.6씩 깎입니다.
+- 네 번째 파도를 막으면 폭격 지점을 지나고, 남은 두 파도를 막으면 돌아갑니다.
+
+### 제7막 아군 공수 강하
+
+- **문**: 문이 열리고 5.6초 뒤 초록 불이 켜집니다. 그때부터 뛸 수 있고, 12초까지 망설이면 떠밀립니다.
+- **강하**: 고도 250m에서 뛰어 1.5초 뒤 낙하산이 펴집니다. 바람은 높이마다 방향이 다릅니다. 불빛 원(반지름 12m) 안에 내리면 점수가 붙습니다.
+- **서치라이트**: 셋이 하늘을 훑습니다. 오래 드러나면 예광탄이 노리지만, 공중에서 쓰러지지는 않습니다.
+- **지상**: 내린 자리에서 바로 보병 전투가 이어집니다. 분대 6명이 둘레에 모입니다.
+
+### 제8막 하늘의 결투
+
+- 기수는 겨눈 곳을 따라 돌고, 손을 떼면 날개와 기수가 스스로 수평으로 돌아옵니다. 뒤집히지 않습니다.
+- 속도는 스로틀로 초속 46~86m, 부스트가 34를 더합니다. 부스트는 4초를 쓰고 9초에 다시 찹니다.
+- 아군 전투기 3기가 함께 싸우고 스스로 격추합니다. 적은 플레이어와 아군을 나눠 노리고, 겨눠지면 꺾어 달아납니다.
+- 땅에 부딪히지 않게 기수가 저절로 들리고, 싸움터 밖으로 나가면 돌아옵니다. 4분을 버티면 남은 적이 물러납니다.
+
+폭격기, 전투기, 낙하산, 구름, 들판, 엔진과 기관총 소리는 모두 코드로 만든 도형과 셰이더, Web Audio 합성입니다.
+
 ## 8주차에 추가된 것: 통합 캠페인
+
+아래는 6막이던 v0.8.0의 설명입니다. 제5막 「마지막 신호」는 이제 제9막입니다.
 
 타이틀의 「작전 캠페인」을 누르면 캠페인 시트가 열립니다. 이어 하기, 열린 막 고르기, 작전 일지, 처음부터가 모두 여기에 있습니다. 앞 막의 결과는 다음 막에 이어지고, 막을 깨는 순간 체크포인트가 저장됩니다.
 
@@ -199,7 +257,7 @@ npm run dev
 | 타이틀·배치 선택의 「장비 설정」 | 부착물과 전장 환경 고르기 | 같은 버튼 |
 | 쓰러졌을 때 1 · 2 · 3 · 4 또는 클릭 | 본부 · A · B · C 배치 선택 | 지도에서 누르기 |
 | (없음) | 조준 보조 켜기/끄기 | 조준 보조 버튼 |
-| F | 지원 요청 (제5막에서 관측소를 점령한 뒤) | 지원 요청 단추 |
+| F | 지원 요청 (제9막에서 관측소를 점령한 뒤) | 지원 요청 단추 |
 | M | 음소거 | 스피커 버튼 |
 | Esc | 일시정지, 작전 기록·일지 닫기 | 일시정지 버튼, 닫기 버튼. 캠페인 카드와 일지는 뒤로가기로도 닫힘 |
 | 작전 브리핑 카드에서 Enter · Esc | 출격 · 닫기 | 출격 · 건너뛰기(상륙 연출 없이 시작) · 닫기 버튼 |
@@ -233,6 +291,22 @@ npm run dev
 | E 누르고 있기 | 망원 없이 기관총만 연사 | 기관총 버튼 누르고 있기 |
 | 컷신에서 Space · Enter · Esc | 건너뛰기 (0.6초 뒤부터) | 건너뛰기 버튼 |
 | Esc | 일시정지, 카드에서는 타이틀로 | 일시정지 버튼, 뒤로가기 |
+
+9주차의 새 막에서 쓰는 조작입니다. 제5막과 착지한 뒤의 제7막은 맨 위 보병 표와 같습니다. 어느 막에서도 마우스가 잠기지 않아도 됩니다.
+
+| 막 | PC | 동작 | 모바일 |
+| --- | --- | --- | --- |
+| 6. 폭격기 | 마우스 | 터렛 조준 (좌우 한 바퀴, 위아래 −16~80도) | 화면 드래그 |
+| 6. 폭격기 | 좌클릭, Space 누르고 있기 | 쌍열 기관총 연사 | 빨간 버튼 누르고 있기 |
+| 7. 수송기 문 | Space | 초록 불에 강하 | 「강하」 버튼 |
+| 7. 낙하산 | WASD, 방향키 | 보는 방향을 기준으로 앞뒤·좌우로 흐르기 | 왼쪽 스틱 |
+| 7. 낙하산 | 마우스 | 둘러보기 (3초 동안 손을 떼면 집결지를 본다) | 오른쪽 화면 드래그 |
+| 8. 전투기 | 마우스 | 기수 돌리기 | 왼쪽 스틱 (놓으면 수평으로) |
+| 8. 전투기 | A · D, ← · → | 선회 보조 | |
+| 8. 전투기 | W · S, ↑ · ↓, Ctrl | 스로틀 올리기 · 내리기(S, ↓, Ctrl) | |
+| 8. 전투기 | Shift 누르고 있기 | 부스트 | ≫ 버튼 누르고 있기 |
+| 8. 전투기 | 좌클릭, Space 누르고 있기 | 기관총 연사 | 빨간 버튼 누르고 있기 |
+| 카드 · 시트 | Esc | 닫기 (완료·실패 카드는 타이틀로) | 뒤로가기 |
 
 분대 명령 패널이 열려 있는 동안에도 계속 움직일 수 있고, 숫자키는 무기 전환 대신 명령을 고릅니다. 명령을 내리면 패널은 저절로 닫힙니다. 버튼을 마우스로 누를 수 있게 그동안 시점은 멈춥니다. 점수판은 일시정지 화면의 「점수판」으로도 열 수 있습니다.
 
@@ -304,20 +378,25 @@ src/core/   순수 게임 규칙 (DOM·three.js 없음, 테스트 대상)
             campaign 막·목표·진행 저장·장면 조건 · dialogue 대화 재생
             jammer 차단 중계기 · uplink 지원 요청 · assault 상륙 저항과 보호
             multiview 세 시점의 순서·컷신·점수 저장 · naval 함포 · aa 대공포와 적 공격기
-            campaign6 여섯 막의 순서·체크포인트·기록·총점 · tank 전차전 규칙과 탄도 · front 전차 전선 맵
-src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식, 중계기, 구축함·잔해·구덩이(naval), 대공포·공격기(aa), 전차와 추격 카메라(tank), 전차 전선(front)
+            campaign10 열 막의 순서·체크포인트·기록·총점·옛 저장 이어받기 (campaign6의 여섯 막 규칙 위에 얹는다)
+            airdrop 적 공수 저지 · bomber 폭격기 터렛 · drop 강하와 지상 합류 · dogfight 공중전
+            flight 탄 비행·예측 조준·선회 (폭격기·공중전 공용) · fieldmap 들판과 마을 맵
+            campaign6 여섯 막의 순서·기록·총점 · tank 전차전 규칙과 탄도 · front 전차 전선 맵
+src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식, 중계기, 구축함·잔해·구덩이(naval), 대공포·공격기(aa), 전차와 추격 카메라(tank), 전차 전선(front), 비행기·낙하산(planes), 구름바다와 먼 땅(sky)
+src/view/missions/  새 막 넷의 장면. 막에 들어갈 때 동적 import로 내려받는다
 src/ui/     HUD, 분대 명령·점수판·장비 설정, 브리핑·무전·작전 기록·엔딩 화면
             campaign 캠페인 화면 · briefmap 전술 지도 SVG · overlays 뒤로가기로 창 닫기 · tabs 탭
             multiview 다중 시점의 조준경·대공포 HUD와 완료 카드
-            campaign6 캠페인 시트·컷신·막 카드·통합 엔딩 · tank 전차 HUD
+            campaign10 캠페인 시트·컷신·막 카드·통합 엔딩 · tank 전차 HUD · missions 새 막 넷의 HUD
 src/story.ts  세계관·캠페인·일지 글과 브리핑 카메라 (순수 데이터)
 src/input.ts  키보드·마우스·터치    src/audio.ts  사운드 합성
 src/game.ts   루프, 카메라, 화면 상태    src/multiview.ts  다중 시점 상륙전의 진행
-src/campaign6.ts  통합 캠페인의 진행과 저장    src/tankfront.ts  전차 막의 진행(규칙과 화면·소리 잇기)
-tests/      Vitest 569개 (7주차까지 457 + 8주차 112: tank 60 · campaign6 52)
+src/campaign10.ts  10단계 캠페인의 진행과 저장    src/tankfront.ts  전차 막의 진행(규칙과 화면·소리 잇기)
+src/missions/  새 막 넷의 진행: 입력 → 규칙(core) → 화면·HUD·소리
+tests/      Vitest 692개 (8주차까지 569 + 9주차 123: campaign10 38 · bomber 23 · dogfight 22 · airdrop 21 · drop 19)
 ```
 
-`core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 시가전이 `layout.ts`, 해안이 `landmap.ts`이고, 각 파일 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
+`core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 시가전이 `layout.ts`, 해안이 `landmap.ts`, 제5·7막의 들판이 `fieldmap.ts`이고, 각 파일 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
 
 ## 자동 검증용 훅
 
@@ -345,6 +424,16 @@ tests/      Vitest 569개 (7주차까지 457 + 8주차 112: tank 60 · campaign6
 | 막 완료 카드 | `campaign6-debrief`, `campaign6-debrief-title`, `campaign6-debrief-lines`, `campaign6-debrief-record`, `campaign6-debrief-teaser`, `campaign6-continue`, `campaign6-quit` |
 | 실패 카드 | `campaign6-failed`, `campaign6-retry`, `campaign6-failed-quit` |
 | 통합 엔딩 | `campaign6-ending`, `campaign6-ending-title`, `campaign6-ending-score`, `campaign6-ending-best`, `campaign6-record-0`~`campaign6-record-5`, `campaign6-ending-lines`, `campaign6-ending-scroll`, `campaign6-ending-again`, `campaign6-ending-quit` |
+
+9주차 10단계 캠페인에서 늘어난 것은 다음과 같습니다. 캠페인 시트와 카드의 이름은 8주차와 같고, 막 카드는 `campaign-stage-0`~`campaign-stage-9`, 엔딩의 기록 카드는 `campaign6-record-0`~`campaign6-record-9`입니다.
+
+| 화면 | `data-testid` |
+| --- | --- |
+| 제5막 HUD | `airdrop-hud`, `airdrop-objective`, `airdrop-wave`, `airdrop-inbound`, `airdrop-downed`, `airdrop-landed`, `airdrop-line`, `airdrop-msg`, `airdrop-warn` |
+| 제6막 HUD | `bomber-hud`, `bomber-reticle`, `bomber-lead`, `bomber-hit`, `bomber-heat`, `bomber-status`, `bomber-formation`, `bomber-wave`, `bomber-kills`, `bomber-msg`, `bomber-warn` |
+| 제7막 HUD | `drop-hud`, `drop-alt`, `drop-wind`, `drop-zone`, `drop-hp`, `drop-expose`, `drop-hint`, `drop-warn`, `drop-msg`, `drop-result`, `drop-objective`(착지한 뒤) |
+| 제8막 HUD | `dogfight-hud`, `dogfight-reticle`, `dogfight-lead`, `dogfight-hit`, `dogfight-hp`, `dogfight-speed`, `dogfight-alt`, `dogfight-kills`, `dogfight-left`, `dogfight-ally`, `dogfight-msg`, `dogfight-warn` |
+| 터치 | `touch-bomber-fire`, `touch-drop-jump`, `touch-dogfight-fire`, `touch-dogfight-boost` |
 
 7주차 다중 시점 상륙전에서 늘어난 것은 다음과 같습니다.
 
@@ -435,7 +524,32 @@ window.__IRONFRONT__.getState();
 
 각도는 시선 기준이고 0이 정면, +90이 오른쪽입니다. `incoming`은 방금 맞은 방향을 먼저 알려 주고, 없으면 날아오는 적 수류탄을 알려 줍니다.
 
-통합 캠페인의 상태는 `getState().campaign6`입니다.
+캠페인의 상태는 `getState().campaign10`입니다. 새 막 넷의 상태는 그 막을 하는 동안만 `active: true`이고, 아니면 수가 0이고 목록이 빕니다.
+
+```js
+// { active, phase: 'idle' | 'naval' | 'assault' | 'aa' | 'tank-intro' | 'tank' | 'city' | 'anti_airdrop' | 'bomber_gunner'
+//                  | 'paratrooper_drop' | 'dogfight' | 'cliff' | 'card' | 'failed' | 'ending',
+//   stage: 0..9 | null, title, elapsed,
+//   next, cleared, unlocked, label,               // 저장된 진행. label은 타이틀의 이어 하기 문구
+//   records, scores, total, best: { score, sec }, final,   // records와 scores는 열 칸. 기록이 없으면 null과 0
+//   cut, open, tank,                              // campaign6과 같다
+//   airdrop: { active, wave, waves, inbound, downed, landed, total, left, lineHp, done, failed, sec,
+//              mine, cleared,                     // 플레이어가 떨어뜨린 수, 치운 수
+//              targets: [{ id, state: 'fall' | 'downed' | 'ground' | 'body', x, y, z }] },
+//   bomber: { active, yaw, pitch, heat, overheated, firing, status: '사격 가능' | '과열' | '식는 중', formation, wave, waves,
+//             kills, total, shots, hits, accuracy, bombed, threat, done, failed, sec,   // bombed: 폭격 지점을 지났는지
+//             targets: [{ id, state: 'attack' | 'break' | 'turn' | 'falling', alive, hp, dist, x, y, z }] },
+//   drop: { active, phase: 'plane' | 'fall' | 'ground', alt, x, z, vx, vy, vz, door, green, canopy,   // door·canopy는 0~1
+//           zone: { x, z, r }, distance, error, inside,   // distance: 지금 거리, error: 착지 오차(내리기 전 -1)
+//           expose, hp, wind: { x, z }, lights: [{ x, z, tracking }],
+//           manned, foes, kills, deaths, done, failed, sec },   // manned: 낙하산을 조종하는 중인지, foes: 남은 적 소대
+//   dogfight: { active, x, y, z, yaw, pitch, bank, speed, throttle, boost, burning, firing, hp, wave, waves,
+//               kills, mateKills, total, left, allies, shots, hits, accuracy,
+//               tail, stray, withdrawn, done, failed, sec,   // tail: 뒤를 문 적까지의 거리 | null, stray: 싸움터 밖
+//               targets: [{ id, hp, mode: 'chase' | 'evade' | 'extend', dist, x, y, z }] } }
+```
+
+`getState().campaign6`도 그대로 있습니다. 같은 진행을 옛 여섯 막의 번호(0~5, 제9막이 5)로 옮긴 값입니다. 새 막을 하는 동안 `stage`는 `null`입니다.
 
 ```js
 // { active, phase: 'idle' | 'naval' | 'assault' | 'aa' | 'tank-intro' | 'tank' | 'city' | 'cliff' | 'card' | 'failed' | 'ending',
@@ -518,11 +632,45 @@ window.__IRONFRONT__.getState();
 | `skipMultiviewCut()` | 전환 컷신을 건너뛴다 |
 | `multiviewAgain()` | 완료 카드에서는 처음부터, 실패 카드에서는 그 시점부터 다시 한다 |
 
-통합 캠페인 함수입니다. `tank`로 시작하거나 끝나는 함수와 `destroyBarricade`는 전차 막에서만 동작하고, 아니면 `false`나 `0`을 돌려줍니다.
+10단계 캠페인 함수입니다. 막 이름으로 시작하는 함수는 그 막에서만 동작하고, 아니면 `false`나 `0`을 돌려줍니다. 각도는 라디안이고 yaw 0이 앞(북쪽), +가 왼쪽입니다.
 
 | 함수 | 하는 일 |
 | --- | --- |
-| `startCampaign6(stage?)` | 카드를 건너뛰고 그 막(0~5)을 시작한다. 비우면 서막. 잠긴 막도 된다 |
+| `startCampaign10(stage?)` | 카드를 건너뛰고 그 막(0~9)을 시작한다. 비우면 서막. 잠긴 막도 된다 |
+| `campaign10Continue()` | 완료 카드에서는 다음 막으로, 아니면 저장된 막부터 시작한다 |
+| `selectCampaign10Stage(n)` | 캠페인 시트를 열고 그 막의 브리핑 카드를 편다. 잠긴 막이면 `false` |
+| `exitCampaign10()` | 타이틀로 나간다. 저장은 남는다 |
+| `campaign10Next()` | 완료 카드에서만 다음 막으로 넘어간다 |
+| `campaign10Advance()` | 지금 단계를 바로 끝내고 다음으로 넘어간다. 되풀이하면 엔딩까지 간다 |
+| `skipCampaign10Cut()` | 전차 컷신을 건너뛴다 |
+| `resetCampaign10()` | 10단계 캠페인의 저장만 지운다 |
+| `airdropHit(n?)` | 내려오는 적 n명(기본 1)을 떨어뜨리고 그 수를 돌려준다 |
+| `airdropLand(n?)` | 내려오는 적 n명을 바로 착지시킨다 |
+| `airdropDamageLine(n)` | 방어선을 n만큼 깎는다. 0이면 실패 카드 |
+| `completeAirdrop()` | 남은 무리까지 모두 막은 것으로 친다. 3초쯤 뒤 완료 카드가 뜬다 |
+| `bomberAim(yaw?, pitch?)` | 터렛을 바로 돌린다. 비우면 가까운 적기의 예측 조준점 |
+| `bomberFire(on)` | 방아쇠를 누르거나 놓는다 |
+| `bomberHeat(n?)` | 과열 정도를 0~100으로 정한다. 비우면 바로 과열 |
+| `bomberKill(n?)` | 적기 n기를 격추하고 그 수를 돌려준다 |
+| `bomberDamageFormation(n)` | 편대를 n만큼 깎는다. 0이면 실패 카드 |
+| `completeBomber()` | 남은 파도까지 모두 격추하고 끝낸다 |
+| `dropJump()` | 초록 불을 기다리지 않고 문에서 뛴다 |
+| `dropSteer(x, z)` | 조종 줄을 당긴다. 월드 축이고 각각 −1~1(x 동쪽, z 남쪽이 +). `0, 0`이면 놓는다 |
+| `dropLand()` | 지금 자리에 바로 내린다 |
+| `dropExpose(n?)` | 서치라이트에 드러난 정도를 0~1로 정한다. 비우면 1 |
+| `completeDrop()` | 내려서 적 소대까지 물리친 것으로 끝낸다 |
+| `dogfightSteer(yaw?, pitch?)` | 기수를 그 방향으로 돌린다. 비우면 가까운 적기의 예측 조준점 |
+| `dogfightThrottle(n)` / `dogfightBoost(on)` | 스로틀을 0~1로 정한다 / 부스트를 켜고 끈다 |
+| `dogfightFire(on)` | 방아쇠를 누르거나 놓는다 |
+| `dogfightKill(n?)` | 적기 n기를 격추하고 그 수를 돌려준다 |
+| `dogfightDamage(n)` | 내 기체를 n만큼 깎는다. 0이면 실패 카드 |
+| `completeDogfight()` | 남은 적을 모두 격추하고 끝낸다 |
+
+8주차의 함수도 그대로 있고 10단계 캠페인을 움직입니다. 막 번호는 옛 번호(0~5)를 받아 0~4와 9로 옮깁니다. `campaign6Next()`는 `campaign10Advance()`와 같습니다. `tank`로 시작하거나 끝나는 함수와 `destroyBarricade`는 전차 막에서만 동작하고, 아니면 `false`나 `0`을 돌려줍니다.
+
+| 함수 | 하는 일 |
+| --- | --- |
+| `startCampaign6(stage?)` | 카드를 건너뛰고 옛 번호의 막(0~5)을 시작한다. 비우면 서막. 잠긴 막도 된다 |
 | `campaign6Continue()` | 완료 카드에서는 다음 막으로, 아니면 저장된 막부터 시작한다 |
 | `selectCampaign6Stage(n)` | 캠페인 시트를 열고 그 막의 브리핑 카드를 편다. 잠긴 막이면 `false` |
 | `exitCampaign6()` | 타이틀로 나간다. 저장은 남는다 |
@@ -616,13 +764,54 @@ window.__IRONFRONT__.getState();
 
 같은 방식으로 다시 잰 자유 시가전은 87 / 275,176, 자유 해안은 93 / 269,096입니다. 헤드리스 소프트웨어 렌더러로 잰 값이라 실제 기기의 프레임은 재지 못했습니다.
 
+9주차에는 10단계의 모든 막에서 교전, 착지, 격추를 `debug`로 일으키며 최댓값을 쟀습니다. 낙하산, 비행기, 연기, 구름, 예광탄은 인스턴스나 병합으로 그리고, 하늘의 막에서는 땅의 전장을 끕니다. 목표는 드로우콜 110 이하, 삼각형 35만 이하입니다.
+
+| 단계 | PC 1280×720 | 모바일 390×844 |
+| --- | --- | --- |
+| 서막 함포 | 87 / 214,842 | 82 / 209,910 |
+| 제1막 상륙 | 94 / 268,208 | 91 / 263,730 |
+| 제2막 대공포 | 75 / 202,174 | 73 / 197,792 |
+| 전차 컷신 | 77 / 307,458 | 77 / 288,658 |
+| 제3막 전차 | 83 / 314,108 | 85 / 296,412 |
+| 제4막 시가지 | 83 / 273,200 | 80 / 264,278 |
+| 제5막 적 공수 저지 | 87 / 178,386 | 85 / 172,142 |
+| 제6막 폭격기 | 23 / 42,612 | 22 / 39,492 |
+| 제7막 수송기 문 | 20 / 37,392 | 20 / 37,058 |
+| 제7막 낙하산 | 59 / 101,680 | 59 / 96,964 |
+| 제7막 지상 교전 | 87 / 162,740 | 85 / 156,834 |
+| 제8막 전투기 | 19 / 13,070 | 19 / 12,894 |
+| 제9막 절벽 | 86 / 262,116 | 80 / 252,108 |
+
+새 막의 화면은 들어갈 때 내려받습니다(막마다 1~8 kB, 함께 쓰는 비행기·하늘 조각 약 18 kB). three.js도 따로 나눠서, 1,051.70 kB이던 한 덩어리가 505.58 kB와 570.09 kB로 갈라졌고 빌드 경고가 사라졌습니다.
+
 ## 스크린샷
 
 장면은 위의 `debug` 함수로 재현했습니다.
 
+### 10단계 캠페인
+
+엔딩의 서막~제8막 기록은 미리 넣어 둔 저장값이고, 제9막은 `debug`로 바로 끝낸 기록입니다.
+
+| PC 1280×720 | 모바일 390×844 |
+| --- | --- |
+| ![10단계 캠페인 시트](docs/screenshots/pc-sky-select.jpg) | ![모바일 캠페인 시트](docs/screenshots/mobile-sky-select.jpg) |
+| ![제6막 브리핑 카드와 지도](docs/screenshots/pc-sky-brief.jpg) | |
+| ![제5막: 들판으로 내려오는 낙하산 편대](docs/screenshots/pc-sky-airdrop.jpg) | ![모바일 제5막 HUD](docs/screenshots/mobile-sky-airdrop.jpg) |
+| ![제5막: 낙하산을 향한 사격](docs/screenshots/pc-sky-airdrop-fire.jpg) | ![모바일: 착지한 적과 방어선](docs/screenshots/mobile-sky-airdrop-line.jpg) |
+| ![제6막: 터렛과 예측 조준점](docs/screenshots/pc-sky-bomber.jpg) | ![모바일 제6막 HUD](docs/screenshots/mobile-sky-bomber.jpg) |
+| ![제6막: 적 요격기 격추](docs/screenshots/pc-sky-bomber-kill.jpg) | ![모바일 격추](docs/screenshots/mobile-sky-bomber-kill.jpg) |
+| ![제7막: 수송기 문과 초록 불](docs/screenshots/pc-sky-drop-door.jpg) | ![모바일 수송기 문과 강하 버튼](docs/screenshots/mobile-sky-drop-door.jpg) |
+| ![제7막: 낙하산과 불빛 원](docs/screenshots/pc-sky-drop-fall.jpg) | ![모바일 제7막 HUD](docs/screenshots/mobile-sky-drop-fall.jpg) |
+| ![제7막: 착지 직전의 서치라이트](docs/screenshots/pc-sky-drop-low.jpg) | ![모바일 착지 직전](docs/screenshots/mobile-sky-drop-low.jpg) |
+| ![제7막: 마을 앞 지상 교전](docs/screenshots/pc-sky-drop-ground.jpg) | ![모바일 지상 교전](docs/screenshots/mobile-sky-drop-ground.jpg) |
+| ![제8막: 적 전투기와 예측 조준점](docs/screenshots/pc-sky-dogfight.jpg) | ![모바일 제8막 HUD](docs/screenshots/mobile-sky-dogfight.jpg) |
+| ![제8막: 격추](docs/screenshots/pc-sky-dogfight-kill.jpg) | ![모바일 격추](docs/screenshots/mobile-sky-dogfight-kill.jpg) |
+| ![10단계 엔딩: 총점과 기록 카드 10장](docs/screenshots/pc-sky-ending.jpg) | ![모바일 엔딩](docs/screenshots/mobile-sky-ending.jpg) |
+| ![엔딩의 뒷이야기](docs/screenshots/pc-sky-ending-lines.jpg) | ![모바일 뒷이야기](docs/screenshots/mobile-sky-ending-lines.jpg) |
+
 ### 통합 캠페인
 
-엔딩의 서막~제4막 기록은 미리 넣어 둔 저장값이고, 제5막은 `debug`로 바로 끝낸 기록입니다.
+8주차(6막)의 모습입니다. 엔딩의 서막~제4막 기록은 미리 넣어 둔 저장값이고, 제5막은 `debug`로 바로 끝낸 기록입니다.
 
 | PC 1280×720 | 모바일 390×844 |
 | --- | --- |
@@ -710,7 +899,10 @@ window.__IRONFRONT__.getState();
 ## 알려진 한계
 
 - 멀티플레이, 계정, 결제, 설정 화면(감도·화질)은 없습니다.
-- 통합 캠페인은 막의 처음부터 저장됩니다. 전차 막도 도중의 바리케이드나 위치는 저장되지 않습니다.
+- 캠페인은 막의 처음부터 저장됩니다. 도중의 점령, 무리, 파도, 바리케이드, 위치는 저장되지 않습니다.
+- 새 막의 난이도는 사람을 흉내 낸 사격 봇으로만 맞췄습니다. 사람이 해 보며 다듬지는 못했습니다.
+- 제8막의 적은 땅과 구름을 이용하지 않습니다. 아군은 보통 끝까지 살아남습니다.
+- 제6막에서 다른 폭격기는 따로 부서지지 않습니다. 편대 전체의 내구도만 있습니다.
 - 전차의 적과 아군은 정해진 길을 따라 움직입니다. 플레이어를 우회하거나 쫓아오지 않습니다.
 - 멀리 떨어지는 아군 포격은 화면과 소리뿐이고 적을 부수지 않습니다.
 - 다중 시점 상륙전은 시점 도중에 저장되지 않습니다. 새로고침하면 시점 1부터 다시 시작합니다.
@@ -726,7 +918,6 @@ window.__IRONFRONT__.getState();
 - 해안의 연막은 화면에만 보입니다. 봇과 토치카의 시야를 가리지 않습니다.
 - 해안에서 플레이어가 돕지 않으면 분대만으로는 대개 전선 1~2에서 집니다.
 - 상륙 보호가 끝나는 10초 뒤에도 트인 모래밭에 서 있으면 곧 쓰러집니다. 그 안에 모래주머니 뒤로 들어가야 합니다.
-- 캠페인은 막의 처음부터 저장됩니다. 막 도중의 점령 상태는 저장되지 않습니다.
 - 대화는 자막과 무전음뿐이고 목소리는 없습니다.
 - 분대 명령은 분대 전체에 내립니다. 한 명씩 따로 지시할 수는 없습니다.
 - 조준 보조 설정은 저장되지 않아 새로고침하면 기본값(터치 기기에서 켜짐)으로 돌아갑니다.

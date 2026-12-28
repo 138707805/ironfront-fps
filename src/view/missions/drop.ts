@@ -25,8 +25,8 @@ function cabinGeo(): THREE.BufferGeometry {
   }
   b.b(-4.5, 1.2, 0.75, 0.1, 2.5, 3.1, W).b(4.5, 1.2, 0.75, 0.1, 2.5, 3.1, W).b(4.44, 1, 0.75, 0.04, 1.9, 0.85, R);
   // 문틀과 손잡이
-  for (const s of [-1, 1]) b.b(s * 0.8, 1.05, -0.84, 0.1, 2.1, 0.16, 0xb59a3e).b(s * 0.92, 1.15, -0.72, 0.04, 0.7, 0.05, 0xc7ccc8);
-  b.b(0, 2.08, -0.84, 1.7, 0.1, 0.16, 0xb59a3e).b(0, 0.02, -0.84, 1.6, 0.05, 0.2, 0xb59a3e);
+  for (const s of [-1, 1]) b.b(s * 0.8, 1.05, -0.84, 0.1, 2.1, 0.16, R).b(s * 0.745, 1.05, -0.8, 0.014, 2.04, 0.05, 0xd9b23a).b(s * 0.92, 1.15, -0.72, 0.04, 0.7, 0.05, 0xc7ccc8);
+  b.b(0, 2.08, -0.84, 1.7, 0.1, 0.16, R).b(0, 2.025, -0.8, 1.48, 0.014, 0.05, 0xd9b23a).b(0, 0.02, -0.84, 1.6, 0.05, 0.2, 0xb59a3e);
   // 긴 의자와 등받이 끈, 머리 위 고리줄
   for (const x of [-2.8, 2.8]) b.b(x, 0.45, -0.52, 2.9, 0.06, 0.5, 0x7a6a4a);
   b.b(0, 0.45, 1.96, 8.4, 0.06, 0.5, 0x7a6a4a);
@@ -84,7 +84,7 @@ const glow = (): THREE.Texture => canvasTexture(64, 64, (c) => {
 });
 
 const RED = new THREE.Color(1, 0.36, 0.28);
-const GREEN = new THREE.Color(0.42, 1, 0.55);
+const GREEN = new THREE.Color(0.1, 0.62, 0.5);
 /** 신호등 알의 색. 번짐 뒤에도 빛깔이 남게 진하다. */
 const BULB = { red: new THREE.Color(0.95, 0.05, 0.03), green: new THREE.Color(0.04, 0.9, 0.2) } as const;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -184,7 +184,7 @@ export class DropView {
       this.door.position.x = drop.door * -1.72;
       this.lamp.position.set(1.12, drop.green ? 1.5 : 1.74, -0.7);
       this.lamp.material.color.copy(drop.green ? BULB.green : BULB.red);
-      this.shell.material.color.lerp(this.tint.copy(drop.green ? GREEN : RED).lerp(new THREE.Color(1, 0.94, 0.84), 0.34), damp(9, dt));
+      this.shell.material.color.lerp(this.tint.copy(drop.green ? GREEN : RED).lerp(new THREE.Color(1, 0.94, 0.84), 0.34).multiplyScalar(drop.green ? 0.6 : 1), damp(9, dt));
     } else this.planeX += dt * 30;
 
     // 타고 온 수송기와 나란히 나는 두 대
