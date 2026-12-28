@@ -40,7 +40,8 @@ export class BunkerView {
   readonly group = new THREE.Group();
   private readonly leaves: THREE.InstancedMesh;
   private readonly locks: THREE.InstancedMesh;
-  private readonly torch = new THREE.SpotLight(0xffeed2, 40, 32, 0.56, 0.9, 1.25);
+  /** 감쇠를 낮춰 코앞의 벽은 덜 타고 통로 끝까지는 닿는다 */
+  private readonly torch = new THREE.SpotLight(0xffeed2, 13, 32, 0.56, 0.9, 0.7);
 
   constructor() {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });

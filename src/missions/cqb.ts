@@ -103,7 +103,7 @@ export class CqbFront extends SkyMission<BunkerView> {
       }
       case 'secured':
         hud.banner(`구역 확보 · ${e.sector.name}`, 'ally');
-        ui.say('체크포인트 저장 — 탄약과 연막을 채웠습니다', m.time, 3.4);
+        ui.say('체크포인트 저장 · 보급 완료', m.time, 3.4);
         if (!m.done) this.chat(CAMPAIGN12.lines.cqb);
         return sound.captured();
       case 'crossed':

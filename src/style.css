@@ -2110,6 +2110,13 @@ body:not(.touch) .js-assist {
   gap: 5px;
   margin-bottom: 14px;
 }
+/* 목표가 다섯이면 두 줄로 나눠 아래의 분대 여섯 줄이 잘리지 않게 한다 */
+@media (min-width: 1000px) {
+  #campaign-brief .checks:has(li:nth-child(5)) {
+    grid-template-columns: repeat(2, max-content);
+    column-gap: 26px;
+  }
+}
 .checks li {
   display: flex;
   align-items: center;
@@ -5127,19 +5134,21 @@ body[data-view] #end {
   }
 }
 
-/* 막이 열 개라 넓은 화면에서는 다섯 장씩 두 줄로 놓는다 */
+/* 막이 열두 개라 넓은 화면에서는 넉 장씩 세 줄로 놓고, 기록 카드는 여섯 장씩 두 줄로 놓는다 */
 @media (min-width: 1180px) {
   #campaign-select,
   #campaign6-ending {
     width: min(1220px, calc(100vw - 24px));
   }
-  .stages,
+  .stages {
+    grid-template-columns: repeat(4, 1fr);
+  }
   .records {
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
   }
   .stages button {
-    min-height: 178px;
-    padding: 11px 13px 13px;
+    min-height: 134px;
+    padding: 9px 13px 10px;
   }
   .stages b {
     font-size: 19px;
@@ -5184,6 +5193,7 @@ body[data-view] #end {
 body:not([data-sky="antitank"]) :is(#atk-tube, #t-atk-fire, #t-atk-zoom, #t-atk-reload, .keys.antitank, .touch-help.antitank),
 [data-sky="antitank"] #pause :is(.keys, .touch-help):not(.antitank),
 body:not([data-sky="cqb"]) :is(#t-use, .keys .door),
+[data-sky="cqb"] .keys .squad,
 /* 조종석에 앉은 동안에는 병사의 화면을 걷는다 */
 [data-view="bomber"] #hud > :not(#bomber-hud, .sys, #banner, #dialogue),
 [data-view="drop"] #hud > :not(#drop-hud, .sys, #banner, #dialogue),
@@ -5910,6 +5920,10 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   [data-sky] #killfeed {
     top: calc(190px + var(--st));
   }
+  /* 처치 기록은 두 줄만: 바로 아래에 안내 문구가 선다 */
+  :is([data-sky="cqb"], [data-sky="antitank"]) #killfeed li:nth-child(n + 3) {
+    display: none;
+  }
   .sky-hud .warn {
     top: calc(212px + var(--st));
     font-size: 15.5px;
@@ -5969,6 +5983,14 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   #cqb-hud .hint {
     top: calc(50% - 124px);
     font-size: 16px;
+  }
+  /* 연속 처치 표시가 떠 있는 동안에는 안내 문구가 조준선 아래로 비킨다 */
+  body:has(#streak.show) :is(#cqb-hud, #atk-hud) .msg {
+    top: calc(50% + 30px);
+  }
+  body:has(#streak.show) #cqb-hud .hint,
+  body:has(#streak.show):has(#banner.show) #conceal {
+    visibility: hidden;
   }
   #atk-hit {
     top: calc(50% - 118px);
@@ -6122,6 +6144,19 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   :is(#cqb-hud, #atk-hud) .msg {
     top: calc(108px + var(--st));
   }
+  /* 처치 기록 두 줄이 연막 단추 위에서 끝난다 */
+  .touch:is([data-sky="cqb"], [data-sky="antitank"]) #killfeed li {
+    padding-block: 0;
+  }
+  .touch:is([data-sky="cqb"], [data-sky="antitank"]) #killfeed li:nth-child(n + 3) {
+    display: none;
+  }
+  #cqb-hud .hint {
+    top: calc(50% - 53px);
+  }
+  body:has(#banner.show) #cqb-hud .hint {
+    visibility: hidden;
+  }
   #airdrop-hud .msg {
     top: calc(140px + var(--st));
   }
@@ -6171,5 +6206,11 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   }
   #radio {
     transform: none;
+  }
+}
+/* 새 두 막은 조준선 위에 문 안내와 은폐 표시가 서므로 배너를 조준선 아래로 내린다 */
+@media (max-width: 760px) and (min-height: 700px) {
+  body:is([data-sky="cqb"], [data-sky="antitank"]):not(:has(#streak.show)) #banner {
+    top: calc(50% + 34px);
   }
 }
