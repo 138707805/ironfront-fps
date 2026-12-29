@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { AA_KINDS, AA_SPECS, rangeOf, type AaNo, type AaPlayer, type AaTarget } from '../core/aaplayer';
 import type { Airdrop } from '../core/airdrop';
 import { DRONE, SPOT_TEXT } from '../core/atdrone';
 import { MINE, mineProgress } from '../core/atmine';
@@ -7,7 +8,8 @@ import { BOMBER, type Bomber } from '../core/bomber';
 import { DOORS, sectorAt, SECTORS, type CqbMission } from '../core/cqb';
 import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
 import { DROP, type Drop } from '../core/drop';
-import { gap } from '../core/flight';
+import type { PlaneHit } from '../core/drophit';
+import { gap, leadOf } from '../core/flight';
 import { clamp, type Vec3 } from '../core/math';
 import { project } from './multiview';
 
@@ -111,6 +113,35 @@ export class AirdropUi extends SkyUi {
     bar(line, hp / 100);
     this.clock(drop.time);
   }
+  /** 대공포: 곁에 서면 탑승 안내, 앉으면 탄·과열·격추 수와 수송기의 앞선 조준점 */
+  gun(aa: AaPlayer, near: AaNo | null, plane: AaTarget | null, cam: THREE.PerspectiveCamera): void {
+    const { spec, rack, gun } = aa;
+    const seated = gun !== null;
+    const prompt = this.q('aa-prompt');
+    const [ask, name] = [prompt.querySelector('span')!, prompt.querySelector('b')!];
+    prompt.hidden = !seated && near === null;
+    prompt.dataset.seated = String(seated);
+    text(ask, seated ? '대공포 하차' : '대공포 탑승');
+    text(name, seated || near === null ? '' : `· ${AA_SPECS[AA_KINDS[near]!].name}`);
+    const button = document.getElementById('t-aa-mount')!;
+    button.classList.toggle('ready', !prompt.hidden);
+    button.setAttribute('aria-label', seated ? '대공포 하차' : '대공포 탑승');
+    text(button.querySelector('span')!, seated ? '하차' : '탑승');
+    const box = this.q('aa-hud');
+    box.hidden = !seated;
+    this.q('aa-reticle').classList.toggle('show', seated);
+    this.pin(this.q('lead'), seated && plane ? leadOf(aa.eye, plane, spec!.speed) : null, cam, false);
+    if (!spec || !rack) return;
+    text(this.q('aa-kind'), spec.name);
+    text(this.q('aa-ammo'), rack.reload > 0 ? `장전 ${rack.reload.toFixed(1)}초` : `${rack.ammo}/${spec.mag}`);
+    text(this.q('aa-kills'), `격추 ${aa.men + aa.planes} · 수송기 ${aa.planes}`);
+    text(this.q('aa-range'), `${spec.fuse ? '시한신관' : '사거리'} ${Math.round(rangeOf(spec))}m`);
+    const heat = this.q('aa-heat');
+    heat.dataset.level = rack.jam > 0 ? 'lock' : rack.heat > 70 ? 'hot' : 'ok';
+    heat.setAttribute('aria-valuenow', String(Math.round(rack.heat)));
+    text(heat.firstElementChild!, rack.jam > 0 ? '과열 — 식는 중' : `과열 ${Math.round(rack.heat)}%`);
+    bar(heat, rack.heat / 100);
+  }
 }
 
 /** 제6막: 터렛의 조준선, 과열, 편대 */
@@ -171,7 +202,7 @@ export class DropUi extends SkyUi {
     this.resultEnd = performance.now() + 6000;
   }
   /** foes: 땅에 내려 총을 든 뒤 남은 적. 하늘에 있으면 null. */
-  update(drop: Drop, cam: THREE.PerspectiveCamera, foes: number | null, manned: boolean): void {
+  update(drop: Drop, { hit, light, alarm }: PlaneHit, cam: THREE.PerspectiveCamera, foes: number | null, manned: boolean): void {
     const { zone } = DROP;
     const plane = drop.phase === 'plane';
     this.q('result').classList.toggle('show', performance.now() < this.resultEnd);
@@ -184,6 +215,10 @@ export class DropUi extends SkyUi {
       if (drop.phase === 'ground') text(this.q('hint'), '');
       return;
     }
+    const lamp = this.q('light');
+    lamp.dataset.light = light;
+    lamp.classList.toggle('alarm', alarm);
+    text(lamp.lastElementChild!, light === 'red' ? '빨간불 · 대기' : '초록불 · 강하');
     text(this.q('alt').lastElementChild!, `${Math.round(drop.alt)}m`);
     text(this.q('zone').lastElementChild!, `집결지 ${Math.round(drop.distance)}m`);
     this.q('zone').classList.toggle('in', drop.distance < zone.r);
@@ -201,7 +236,7 @@ export class DropUi extends SkyUi {
     lit.dataset.level = drop.expose > DROP.danger ? 'lock' : drop.expose > 0.2 ? 'hot' : '';
     bar(lit, drop.expose);
     text(this.q('hint'), plane
-      ? drop.green ? (document.body.classList.contains('touch') ? '초록 불 — 강하 단추를 누르세요' : '초록 불 — Space로 뛰세요') : drop.door > 0.1 ? '문 앞에 서서 초록 불을 기다리세요' : '강하 준비'
+      ? drop.green ? (document.body.classList.contains('touch') ? '초록 불 — 강하 단추를 누르세요' : '초록 불 — Space로 뛰세요') : hit ? '기체 피격 — 초록 불을 기다리세요' : drop.door > 0.1 ? '문 앞에 서서 초록 불을 기다리세요' : '강하 준비'
       : drop.canopy < 0.5 ? '낙하산이 펴진다' : drop.distance < zone.r ? '원 안입니다 — 그대로 버티세요' : '불빛 원으로 몸을 당기세요');
     this.pin(this.q('mark'), plane ? null : { x: zone.x, y: 0.5, z: zone.z }, cam);
     text(this.q('mark').lastElementChild!, `${Math.round(drop.distance)}m`);

@@ -47,9 +47,9 @@ export class Losses {
   private of(id: number): LossPlan {
     return this.plan.find((p) => p.id === id)!;
   }
-  /** 아직 성한 다음 기체를 지금 맞힌다. 없으면 null. */
-  strike(): number | null {
-    const next = this.plan.find(({ id }) => !this.struck.has(id));
+  /** 아직 성한 다음 기체를, id를 주면 그 기체를 지금 맞힌다. 없으면 null. */
+  strike(only?: number): number | null {
+    const next = this.plan.find(({ id }) => !this.struck.has(id) && (only ?? id) === id);
     if (!next) return null;
     this.struck.set(next.id, this.clock);
     return next.id;

@@ -103,6 +103,10 @@ export class LastLight {
   get watcher(): Vec3 | null {
     return this.antitank.watcher;
   }
+  /** 몸은 들판에 둔 채 다른 눈으로 보는 막: 자폭 드론과 직접 앉은 대공포 */
+  get eyes(): AntitankFront | AirdropFront | null {
+    return this.antitank.piloting ? this.antitank : this.airdrop.mounted ? this.airdrop : null;
+  }
   get cut(): boolean {
     return this.flow.phase === 'tank-intro';
   }

@@ -2723,7 +2723,7 @@ body:has(#debrief[open]) #end {
   opacity: 0.45;
 }
 /* 왼쪽 단추. 문과 공격 드론·지뢰는 지원 단추가 없는 막에서만 켜져 그 자리를 쓴다. */
-#touch :is(#t-squad, #t-use, #t-atk-drone, #t-atk-mine) {
+#touch :is(#t-squad, #t-use, #t-atk-drone, #t-atk-mine, #t-aa-mount) {
   right: auto;
   left: calc(var(--x) + var(--sl));
 }
@@ -2731,7 +2731,7 @@ body:has(#debrief[open]) #end {
   --x: 18px;
   --y: 222px;
 }
-#t-atk-drone {
+:is(#t-atk-drone, #t-aa-mount) {
   --x: 90px;
   --y: 222px;
 }
@@ -2750,7 +2750,7 @@ body:has(#debrief[open]) #end {
   background: var(--amber);
 }
 /* 누를 문이 없거나 두 갈래 안내가 떠 있으면 문 단추는 비켜 준다 */
-#t-use:not(.ready),
+:is(#t-use, #t-aa-mount):not(.ready),
 body:has(#cqb-doors:not([hidden])) #t-use {
   visibility: hidden;
 }
@@ -3104,6 +3104,176 @@ body:not(.touch) #btn-pause {
 }
 .touch :is(#landing, #mv-cut, #c6-cut) kbd {
   display: none;
+}
+
+/* 상륙 90초: 위 가운데 한 줄기로 출력·카운트다운·경고가 차례로 놓여 서로 겹치지 않는다 */
+#landing-glare {
+  position: absolute;
+  inset: 9% 0;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 38%, rgba(236, 243, 255, 0.95), rgba(214, 228, 255, 0.4) 38%, transparent 78%);
+  pointer-events: none;
+}
+#landing-hud {
+  position: absolute;
+  top: calc(9% + 12px);
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: min(340px, calc(100vw - 44px));
+  text-align: center;
+  text-shadow: 0 2px 10px rgba(5, 6, 10, 0.85);
+  pointer-events: none;
+}
+/* 작전명은 1막에만 걸어 두고, 손이 바빠지면 무전 줄만 남긴다 */
+#landing .dawn p:first-child {
+  transition: opacity 0.6s;
+}
+#landing:is([data-act="2"], [data-act="3"]) .dawn p:first-child {
+  visibility: hidden;
+  opacity: 0;
+}
+#landing-qte:not([hidden]) {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  padding: 7px 14px 8px;
+  background: var(--panel);
+  clip-path: var(--cut);
+}
+#landing-qte p {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#landing-qte p b {
+  font: 800 19px/1 var(--num);
+}
+#landing-qte p em {
+  margin-left: auto;
+  font: 700 15px/1 var(--num);
+  color: var(--dim);
+}
+#landing-qte > span {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--dim);
+}
+#landing-qte > div {
+  position: relative;
+  height: 8px;
+  overflow: hidden;
+  background: rgba(246, 236, 216, 0.16);
+}
+#landing-qte .out i {
+  position: absolute;
+  inset: 0;
+  background: var(--ally);
+  transform: scaleX(var(--out));
+  transform-origin: left;
+}
+#landing-qte.low .out i {
+  background: var(--enemy);
+}
+#landing-qte .beat {
+  height: 14px;
+}
+#landing-qte .beat u {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--from) * 100%);
+  width: calc(var(--span) * 100%);
+  background: rgba(255, 178, 74, 0.5);
+}
+#landing-qte .beat i {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--at) * 100%);
+  width: 4px;
+  margin-left: -4px;
+  background: #fff;
+}
+#landing-qte.open .beat u {
+  background: var(--amber);
+}
+#landing-qte.open > span {
+  color: var(--amber);
+}
+#landing-count:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 26px;
+  font-weight: 800;
+}
+#landing-count b {
+  font: 900 52px/1 "Arial Black", var(--num);
+  color: var(--amber);
+}
+#landing-duck-warn:not([hidden]) {
+  padding: 2px 22px 4px;
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1.25;
+  background: rgba(196, 44, 26, 0.86);
+  clip-path: var(--cut);
+}
+#landing-duck-warn.safe {
+  background: rgba(38, 104, 168, 0.86);
+}
+#landing-duck-fb {
+  min-height: 1.5em;
+  font-weight: 800;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+#landing-duck-fb.show {
+  opacity: 1;
+}
+#landing-duck-fb.bad {
+  color: #ff9a86;
+}
+:is(#t-landing-pump, #t-landing-duck) {
+  position: absolute;
+  display: none;
+  place-items: center;
+  align-content: center;
+  border-radius: 50%;
+  border: 2px solid rgba(246, 236, 216, 0.42);
+  background: rgba(14, 16, 24, 0.6);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  touch-action: none;
+}
+.touch :is(#t-landing-pump, #t-landing-duck) {
+  display: grid;
+}
+:is(#t-landing-pump, #t-landing-duck) svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  pointer-events: none;
+}
+#t-landing-pump {
+  right: calc(16px + var(--sr));
+  bottom: calc(9% + 76px);
+  width: 96px;
+  height: 96px;
+  background: rgba(214, 74, 40, 0.72);
+}
+#t-landing-duck {
+  right: calc(126px + var(--sr));
+  bottom: calc(9% + 84px);
+  width: 72px;
+  height: 72px;
+}
+#t-landing-duck[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--amber);
 }
 
 /* ---------- 전선 진행 · 토치카 경고 ---------- */
@@ -3474,6 +3644,9 @@ body:not([data-view="tank-intro"]) #dialogue.show {
   :is(#landing, #mv-cut, #c6-cut) .dawn {
     bottom: calc(9% + 88px);
   }
+  :is(#t-landing-pump, #t-landing-duck) {
+    bottom: calc(9% + 236px);
+  }
   .modes {
     gap: 8px;
     margin-bottom: 10px;
@@ -3702,6 +3875,13 @@ body:not([data-view="tank-intro"]) #dialogue.show {
 }
 /* 가로로 눕힌 휴대폰 */
 @media (max-height: 480px) {
+  #landing-hud {
+    top: calc(9% + 8px);
+    gap: 3px;
+  }
+  #landing-count b {
+    font-size: 40px;
+  }
   /* 스틱 오른쪽, 체력과 탄약 패널 사이 */
   .touch #radio {
     left: calc(172px + var(--sl));
@@ -5302,6 +5482,10 @@ body[data-view] #end {
 body:not([data-sky="antitank"]) :is(#atk-tube, #t-atk-fire, #t-atk-zoom, #t-atk-drone, #t-atk-mine, .keys.antitank, .touch-help.antitank),
 [data-sky="antitank"] #pause :is(.keys, .touch-help):not(.antitank),
 body:not([data-sky="cqb"]) :is(#t-use, .keys .door),
+body:not([data-sky="airdrop"]) :is(#t-aa-mount, .keys .aagun),
+/* 대공포에 앉은 동안에는 총의 화면을 걷는다. 체력과 처치 기록은 남는다. */
+[data-view="aagun"] :is(#crosshair, #assist, .ammo, #tactics, #throwwheel, #cover, #mv-hud),
+[data-view="aagun"] #touch > :not(#look, #t-fire, #t-aa-mount),
 [data-sky="cqb"] .keys .squad,
 /* 조종석에 앉은 동안에는 병사의 화면을 걷는다 */
 [data-view="bomber"] #hud > :not(#bomber-hud, .sys, #banner, #dialogue),
@@ -5460,6 +5644,104 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
 }
 :is(#airdrop-hud, #cqb-hud, #atk-hud) .msg {
   top: calc(176px + var(--st));
+}
+/* 대공포: 곁에 서면 탑승 안내, 앉으면 탄약 칸 자리에 포의 형편 */
+#airdrop-aa-prompt {
+  left: 50%;
+  top: calc(50% + 104px);
+  translate: -50% 0;
+  padding: 5px 16px;
+  font-size: 16.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  background: rgba(10, 12, 18, 0.74);
+}
+#airdrop-aa-prompt b {
+  color: var(--amber);
+}
+/* 앉은 뒤에는 조준을 가리지 않게 포의 형편 칸 위로 비킨다 */
+#airdrop-aa-prompt[data-seated="true"] {
+  left: auto;
+  right: calc(16px + var(--sr));
+  top: auto;
+  bottom: calc(136px + var(--sb));
+  translate: none;
+  font-size: 14.5px;
+}
+#airdrop-aa-hud {
+  right: calc(16px + var(--sr));
+  bottom: calc(26px + var(--sb));
+  width: 292px;
+  padding: 9px 14px 11px;
+  background: var(--panel);
+}
+#airdrop-hud :is(#airdrop-aa-hud, #airdrop-aa-prompt)[hidden],
+#airdrop-aa-reticle:not(.show) {
+  display: none;
+}
+/* 터치: 단추가 곧 하차 안내이고, 형편 칸은 발사 단추 아래에 눌러 담는다 */
+.touch #airdrop-aa-prompt kbd,
+.touch #airdrop-aa-prompt[data-seated="true"] {
+  display: none;
+}
+.touch #airdrop-aa-prompt {
+  top: calc(50% + 60px);
+  padding: 3px 12px;
+  font-size: 15px;
+}
+.touch #airdrop-aa-hud {
+  right: calc(10px + var(--sr));
+  bottom: calc(10px + var(--sb));
+  width: 226px;
+  padding: 4px 10px 5px;
+}
+.touch #airdrop-aa-hud p {
+  font-size: 12.5px;
+  line-height: 16px;
+}
+.touch #airdrop-aa-hud b {
+  font-size: 14px;
+}
+.touch #airdrop-aa-hud strong {
+  font-size: 16px;
+  line-height: 18px;
+}
+.touch #airdrop-aa-hud .heat {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 16px;
+}
+.touch #airdrop-aa-hud .bar {
+  margin: 0;
+}
+#airdrop-aa-hud p {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 14.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#airdrop-aa-hud b {
+  font-size: 17px;
+  font-weight: 800;
+}
+#airdrop-aa-hud strong {
+  font: 800 21px/1.2 var(--num);
+}
+#airdrop-aa-hud .heat {
+  position: static;
+  translate: none;
+  width: auto;
+  margin: 2px 0 5px;
+  padding: 0;
+  text-align: left;
+  background: none;
 }
 #airdrop-hud .meter {
   display: grid;
@@ -5679,6 +5961,44 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
   text-align: center;
   background: var(--panel);
 }
+/* 점프 신호등: 기내 등과 같은 빛 */
+#drop-light {
+  --lamp: #ff3b2c;
+  top: calc(14px + var(--st));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 16px 6px 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  background: var(--panel);
+}
+#drop-light[data-light="green"] {
+  --lamp: #35ff7c;
+}
+#drop-light i {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--lamp);
+  box-shadow: 0 0 14px 3px var(--lamp);
+}
+#drop-light b {
+  color: var(--lamp);
+}
+#drop-light.alarm i {
+  animation: lamp 0.46s steps(2, jump-none) infinite;
+}
+@keyframes lamp {
+  to {
+    opacity: 0.25;
+  }
+}
+#drop-hud:not([data-phase="plane"]) #drop-light {
+  display: none;
+}
 #drop-hud .result {
   left: 50%;
   top: calc(72px + var(--st));
@@ -5806,18 +6126,18 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 #cqb-hud .hint:empty {
   display: none;
 }
-#touch #t-use.ready {
+#touch :is(#t-use, #t-aa-mount).ready {
   color: var(--ink);
   background: var(--amber);
 }
-:is(#t-squad, #t-use, #t-atk-drone, #t-atk-mine) span {
+:is(#t-squad, #t-use, #t-atk-drone, #t-atk-mine, #t-aa-mount) span {
   position: absolute;
   bottom: 5px;
   font-size: 11.5px;
   font-weight: 900;
   line-height: 1;
 }
-:is(#t-squad, #t-use, #t-atk-drone, #t-atk-mine) svg {
+:is(#t-squad, #t-use, #t-atk-drone, #t-atk-mine, #t-aa-mount) svg {
   margin-bottom: 12px;
 }
 /* 닫힌 문 앞의 두 갈래: 마우스로도 손가락으로도 누르는 단추 */
@@ -6779,6 +7099,14 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   .touch .sky-hud .aim {
     width: min(380px, calc(100vw - 464px - var(--sl) - var(--sr)));
   }
+  /* 발사 단추의 왼쪽, 대화 줄의 오른쪽 */
+  .touch #airdrop-aa-hud {
+    right: calc(120px + var(--sr));
+    width: 240px;
+  }
+  .touch #airdrop-aa-prompt {
+    top: calc(50% + 98px);
+  }
   .touch #airdrop-hud .aim p {
     font-size: 13px;
     line-height: 16px;
@@ -6989,7 +7317,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     --x: 150px;
     --y: 62px;
   }
-  .touch #touch #t-atk-drone {
+  .touch #touch :is(#t-atk-drone, #t-aa-mount) {
     --x: 150px;
     --y: 130px;
   }

@@ -1,3 +1,4 @@
+import type { AaKind } from './core/aaplayer';
 import type { CoverKind } from './core/layout';
 import type { WeaponId } from './core/weapons';
 
@@ -702,6 +703,35 @@ export class Sound {
     this.tone(o, t + 0.72, 0.18, 'triangle', [[0, 130], [0.16, 48]], 1.3);
     this.hiss(o, t + 0.6, 1.4, 'lowpass', [[0, 500], [0.5, 1700], [1.3, 500]], 0.8, 0.7, 0.4);
   }
+  /** 탄 기체가 맞았다: 굉음과 함께 외피가 길게 찢어진다 */
+  rip(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1.5, 0.25, 0.6);
+    this.tone(o, t, 1.1, 'sine', [[0, 128], [0.12, 46], [1.1, 24]], 2, 0.002);
+    this.hiss(o, t, 1.4, 'lowpass', [[0, 5200], [0.2, 900], [1.4, 90]], 1.6);
+    // 찢어지는 쇳소리: 어긋난 톱니파가 비틀리며 내려간다
+    for (const [f, v] of [[930, 0.22], [1270, 0.17], [1730, 0.1]] as const) this.tone(o, t + 0.09, 0.95, 'sawtooth', [[0, f], [0.25, f * 1.28], [0.5, f * 0.8], [0.95, f * 0.46]], v, 0.03);
+    this.hiss(o, t + 0.12, 0.8, 'bandpass', [[0, 3600], [0.8, 1100]], 0.8, 4, 0.04);
+  }
+  /** 엔진 하나가 헛돌다 멎는다 */
+  stall(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.8, 0.35, 0.3);
+    [0, 0.13, 0.3, 0.53, 0.84].forEach((d, i) => {
+      this.tone(o, t + d, 0.16, 'square', [[0, 96 - i * 11], [0.15, 34]], 0.8);
+      this.hiss(o, t + d, 0.1, 'lowpass', [[0, 1700 - i * 240], [0.1, 180]], 0.8);
+    });
+  }
+  /** 기내 비상 경보: 삐- 한 번 */
+  alarm(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.2, 0.1, 0.25);
+    this.tone(o, t, 0.26, 'square', [[0, 1040], [0.26, 1040]], 0.5, 0.01);
+    this.tone(o, t, 0.26, 'sawtooth', [[0, 1046], [0.26, 1040]], 0.3, 0.01);
+  }
   /** 초록 불과 함께 울리는 종 */
   bell(): void {
     const t = this.now();
@@ -769,12 +799,46 @@ export class Sound {
     this.hiss(o, t, 0.12, 'lowpass', [[0, 5600], [0.11, 420]], 1);
     this.hiss(o, t + 0.045, 0.035, 'bandpass', [[0, 2100], [0.035, 1500]], 0.24, 5);
   }
+  /** 플레이어가 앉은 대공포 한 발. 20mm는 짧고 마르게, 88mm는 깊게 울리고, 화망포는 낮고 잘게 이어진다. */
+  aagun(kind: AaKind, side: number): void {
+    const big = kind === 'flak88';
+    const t = this.now(big ? 1 : 0);
+    if (t < 0) return;
+    const v = 0.95 + Math.random() * 0.1;
+    if (big) {
+      const o = this.out(1.5, 0, 0.8);
+      this.tone(o, t, 0.5, 'sine', [[0, 214], [0.08, 64], [0.5, 27]], 2, 0.002);
+      this.hiss(o, t, 0.1, 'highpass', [[0, 3200], [0.09, 1300]], 1);
+      this.hiss(o, t, 0.8, 'lowpass', [[0, 5200], [0.16, 820], [0.8, 90]], 1.6);
+      this.hiss(o, t + 0.12, 2, 'lowpass', [[0, 420], [2, 60]], 0.55, 0.5, 0.15);
+      // 튀어나온 탄피가 바닥에 떨어진다
+      for (const [d, f] of [[0.5, 1320], [0.62, 1640], [0.7, 1180]] as const) this.tone(o, t + d, 0.24, 'triangle', [[0, f], [0.24, f * 0.9]], 0.12);
+      return;
+    }
+    const quad = kind === 'quad';
+    const o = this.out(quad ? 0.5 : 0.66, side * 0.24, quad ? 0.24 : 0.36);
+    this.tone(o, t, quad ? 0.08 : 0.12, 'triangle', [[0, (quad ? 132 : 226) * v], [quad ? 0.075 : 0.11, quad ? 44 : 52]], 1.35);
+    this.hiss(o, t, quad ? 0.06 : 0.1, 'lowpass', [[0, (quad ? 3400 : 6800) * v], [quad ? 0.055 : 0.09, 480]], 1);
+    if (!quad) this.hiss(o, t + 0.04, 0.03, 'bandpass', [[0, 2600], [0.03, 1700]], 0.26, 5);
+  }
   /** 과열: 김이 빠지며 노리쇠가 물러난다 */
   overheat(): void {
     const t = this.now();
     if (t < 0) return;
     this.hiss(this.out(0.5, 0, 0.1), t, 1.7, 'highpass', [[0, 5200], [1.6, 2400]], 0.7, 0.8, 0.05);
     this.click(t, 700, 0.5);
+  }
+  /** 기관실 배수 펌프 한 번. 박자가 맞으면 물이 빠지고, 어긋나면 헛돈다. */
+  pump(ok: boolean): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.6, 0, 0.12);
+    this.tone(o, t, 0.13, 'triangle', [[0, ok ? 210 : 120], [0.12, ok ? 92 : 58]], 1.1);
+    this.hiss(o, t, 0.05, 'bandpass', [[0, 1700], [0.05, 900]], 0.7, 2);
+    if (ok) {
+      this.hiss(o, t + 0.05, 0.5, 'bandpass', [[0, 700], [0.18, 1900], [0.5, 600]], 0.75, 1.1, 0.05);
+      this.tone(o, t + 0.09, 0.2, 'sine', [[0, 330], [0.2, 520]], 0.3, 0.02);
+    } else this.hiss(o, t + 0.04, 0.34, 'lowpass', [[0, 900], [0.3, 130]], 0.9, 3);
   }
   /** 상륙정 램프: 풀리는 사슬, 유압 소리, 바닥을 치는 철판 */
   ramp(): void {
@@ -1002,10 +1066,17 @@ export class Sound {
     this.hiss(o, t + 0.05, 1.5, 'bandpass', [[0, 2900], [0.3, 1900], [1.5, 420]], 0.8, 1.1, 0.05);
     this.hiss(o, t + 0.05, 0.9, 'highpass', [[0, 4200], [0.9, 2400]], 0.22, 0.7, 0.04);
   }
-  /** 정면 장갑에 튕긴 로켓: 높고 길게 우는 "탱" */
-  ricochet(dist: number, pan: number): void {
+  /** 정면 장갑에 튕긴 로켓: 높고 길게 우는 "탱". thin: 뱃전 철판에 튕긴 총알. 짧게 "팅" 하고 휘어져 날아간다. */
+  ricochet(dist: number, pan: number, thin = false): void {
     const t = this.now();
     if (t < 0) return;
+    if (thin) {
+      const o = this.out(0.62 / (1 + dist * 0.05), pan, 0.45);
+      const f = 1750 + Math.random() * 1500;
+      for (const [k, v, d] of [[1, 0.8, 0.26], [1.52, 0.5, 0.18], [2.77, 0.3, 0.1]] as const) this.tone(o, t, d, 'triangle', [[0, f * k * 1.06], [d, f * k]], v, 0.001);
+      this.hiss(o, t, 0.03, 'highpass', [[0, 5200], [0.03, 4200]], 0.8);
+      return this.tone(o, t + 0.03, 0.42, 'sine', [[0, f * 1.6], [0.42, f * 0.42]], 0.28, 0.02);
+    }
     const o = this.out(1.1 / (1 + dist * 0.016), pan, 0.6);
     for (const [f, v, d] of [[640, 0.8, 0.7], [1510, 0.55, 0.55], [2870, 0.3, 0.34]] as const) this.tone(o, t, d, 'triangle', [[0, f * 1.12], [0.05, f], [d, f * 0.94]], v, 0.001);
     this.tone(o, t + 0.04, 0.5, 'sine', [[0, 2600], [0.5, 760]], 0.2, 0.02);

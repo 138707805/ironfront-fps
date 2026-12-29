@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AA_KINDS, AA_POSTS, AA_SPECS, type AaNo, type AaPlayer } from '../../core/aaplayer';
 import type { Airdrop, Jumper } from '../../core/airdrop';
 import { GUNS, GUN_Y, TRIO, type Battery } from '../../core/battery';
 import { clamp, mulberry32, smooth, type Vec3 } from '../../core/math';
@@ -7,6 +8,11 @@ import { Chutes, clothOf, Discs, dollGeo, Fleet } from '../planes';
 
 /** 상륙 해변의 대공포(view/aa)를 줄여 쓴다: 크기, 총열 하나가 가운데서 벌어진 거리 */
 const PIT = { scale: 0.72, side: 0.36 } as const;
+/** 플레이어가 앉는 세 문의 총열 굵기와 길이. 88mm는 하나가 길고 굵다. */
+const TUBE = [[0.62, 0.66], [1.12, 1.7], [0.62, 0.6]] as const;
+/** 총열들이 한 묶음 안에서 시작하는 차례 */
+const FIRST = AA_KINDS.map((_, i) => GUNS.length * 2 + AA_KINDS.slice(0, i).reduce((n, k) => n + AA_SPECS[k].barrels.length, 0));
+const TUBES = FIRST[2]! + AA_SPECS.quad.barrels.length;
 /** 좌석에 앉은 사수. 회전부와 한 덩이라 표적을 따라 함께 돈다. */
 function seatGeo(): THREE.BufferGeometry {
   const b = yoke();
@@ -33,7 +39,10 @@ export class AirdropView {
   private readonly pits: THREE.InstancedMesh;
   private readonly seats: THREE.InstancedMesh;
   private readonly barrels: THREE.InstancedMesh;
-  private readonly kick = GUNS.map(() => 0);
+  /** 플레이어가 앉는 세 문의 빈 회전부 */
+  private readonly mounts: THREE.InstancedMesh;
+  private readonly kick = Array.from({ length: TUBES }, () => 0);
+  private readonly pose = AA_POSTS.map(() => ({ yaw: -Math.PI / 2, pitch: 0.5 }));
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly unit = new THREE.Vector3().setScalar(PIT.scale);
@@ -49,11 +58,12 @@ export class AirdropView {
       m.castShadow = true;
       return m;
     };
-    [this.pits, this.seats, this.barrels] = [inst(pitGeo(), GUNS.length), inst(seatGeo(), GUNS.length), inst(barrelGeo(), GUNS.length * 2)];
+    const spots = [...GUNS, ...AA_POSTS];
+    [this.pits, this.seats, this.barrels, this.mounts] = [inst(pitGeo(), spots.length), inst(seatGeo(), GUNS.length), inst(barrelGeo(), TUBES), inst(yoke().build(), AA_POSTS.length)];
     // shortcut: 진지는 몸과 총알을 막지 않는다, 엄폐물로 쓰게 하려면 fieldmap의 solids에 넣는다
-    GUNS.forEach(({ x, z }, i) => this.pits.setMatrixAt(i, this.m.makeScale(PIT.scale, PIT.scale, PIT.scale).setPosition(x, 0, z)));
+    spots.forEach(({ x, z }, i) => this.pits.setMatrixAt(i, this.m.makeScale(PIT.scale, PIT.scale, PIT.scale).setPosition(x, 0, z)));
     this.pits.receiveShadow = true;
-    this.group.add(this.fleet.mesh, this.discs.mesh, this.chutes.mesh, this.dolls, this.pits, this.seats, this.barrels);
+    this.group.add(this.fleet.mesh, this.discs.mesh, this.chutes.mesh, this.dolls, this.pits, this.seats, this.barrels, this.mounts);
   }
 
   /** 새 판이면 땅에 남은 천부터 걷는다 */
@@ -67,15 +77,29 @@ export class AirdropView {
     return clamp(1 - Math.hypot(ear.x, y - ear.y, z - ear.z) / 330, 0, 1);
   }
   fired(gun: number): void {
-    this.kick[gun] = 1;
+    this.kick[gun * 2] = this.kick[gun * 2 + 1] = 1;
   }
   /** 총구의 자리. 두 총열이 번갈아 쏜다. */
   muzzle(gun: number, side: number, out: THREE.Vector3): THREE.Vector3 {
-    this.barrels.getMatrixAt(gun * 2 + side, this.m);
+    return this.mouth(gun * 2 + side, out);
+  }
+  /** 플레이어의 포가 한 발 쏜다. 그 총구의 자리를 돌려준다. */
+  shoot(gun: AaNo, barrel: number, out: THREE.Vector3): THREE.Vector3 {
+    this.kick[FIRST[gun]! + barrel] = 1;
+    return this.mouth(FIRST[gun]! + barrel, out);
+  }
+  private mouth(tube: number, out: THREE.Vector3): THREE.Vector3 {
+    this.barrels.getMatrixAt(tube, this.m);
     return out.set(0, -0.56, -3.35).applyMatrix4(this.m);
   }
+  /** 총열 하나를 놓는다. x, y는 회전축에서 벗어난 자리, w와 l은 굵기와 길이의 배율. */
+  private tube(i: number, p: { x: number; z: number }, x: number, y: number, back: number, w: number, l: number, dt: number): void {
+    const k = (this.kick[i] = Math.max(0, this.kick[i]! - dt * (back > 0.3 ? 3 : 12)));
+    const at = new THREE.Vector3(x, y, k * back).applyQuaternion(this.q);
+    this.barrels.setMatrixAt(i, this.m.compose(at.add(new THREE.Vector3(p.x, GUN_Y, p.z)), this.q, new THREE.Vector3(w, w, l)));
+  }
 
-  update(drop: Airdrop, battery: Battery, dt: number, time: number): void {
+  update(drop: Airdrop, battery: Battery, aa: AaPlayer, dt: number, time: number): void {
     this.discs.begin();
     this.fleet.begin();
     if (battery.t >= 0) TRIO.forEach(([x], id) => {
@@ -89,10 +113,18 @@ export class AirdropView {
     battery.guns.forEach((g, i) => {
       this.seats.setMatrixAt(i, this.m.compose(new THREE.Vector3(g.x, 0, g.z), this.q.setFromEuler(new THREE.Euler(0, g.yaw, 0)), this.unit));
       this.q.setFromEuler(new THREE.Euler(g.pitch, g.yaw, 0, 'YXZ'));
-      const k = (this.kick[i] = Math.max(0, this.kick[i]! - dt * 12));
-      for (const s of [0, 1]) this.barrels.setMatrixAt(i * 2 + s, this.m.compose(new THREE.Vector3((s * 2 - 1) * PIT.side, 0, k * 0.14).applyQuaternion(this.q).add(new THREE.Vector3(g.x, GUN_Y, g.z)), this.q, this.unit));
+      for (const s of [0, 1]) this.tube(i * 2 + s, g, (s * 2 - 1) * PIT.side, 0, 0.14, PIT.scale, PIT.scale, dt);
     });
-    this.seats.instanceMatrix.needsUpdate = this.barrels.instanceMatrix.needsUpdate = true;
+    AA_POSTS.forEach((g, i) => {
+      const pose = this.pose[i]!;
+      if (aa.gun === i) Object.assign(pose, { yaw: aa.yaw, pitch: aa.pitch });
+      this.mounts.setMatrixAt(i, this.m.compose(new THREE.Vector3(g.x, 0, g.z), this.q.setFromEuler(new THREE.Euler(0, pose.yaw, 0)), this.unit));
+      this.q.setFromEuler(new THREE.Euler(pose.pitch, pose.yaw, 0, 'YXZ'));
+      const [w, l] = TUBE[i]!;
+      // 총열은 회전축 아래에 달려 있어, 굵게 키운 만큼 들어 올린다
+      AA_SPECS[AA_KINDS[i]!].barrels.forEach(([x, y], n) => this.tube(FIRST[i]! + n, g, x, y + 0.56 * (w - PIT.scale), i === 1 ? 0.7 : 0.14, w, l, dt));
+    });
+    this.seats.instanceMatrix.needsUpdate = this.barrels.instanceMatrix.needsUpdate = this.mounts.instanceMatrix.needsUpdate = true;
 
     this.chutes.begin();
     for (const j of drop.jumpers) this.hang(j, time);
