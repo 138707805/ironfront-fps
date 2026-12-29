@@ -252,6 +252,8 @@ export class World {
   readonly scene = new THREE.Scene();
   readonly time = TIME;
   readonly coast: CoastView | null;
+  /** 맵을 두른 언덕 */
+  readonly hills: THREE.Mesh;
   readonly sun: THREE.DirectionalLight;
   private readonly sky: THREE.Mesh;
   private readonly glow: THREE.Points;
@@ -338,8 +340,8 @@ export class World {
     scene.add(ground);
     const hillMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     if (layout.mode !== 'city' && !layout.coast) farmland(hillMat);
-    const hillMesh = new THREE.Mesh(hills(!!layout.coast, layout.mode), hillMat);
-    scene.add(hillMesh);
+    this.hills = new THREE.Mesh(hills(!!layout.coast, layout.mode), hillMat);
+    scene.add(this.hills);
 
     this.coast = layout.coast && new CoastView(layout.coast, this.time);
     if (this.coast) scene.add(this.coast.group);

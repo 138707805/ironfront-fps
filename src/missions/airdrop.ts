@@ -367,12 +367,13 @@ export class AirdropFront extends SkyMission<AirdropView> {
     const { gun, kind, rack } = this.aa;
     const playerAA = { available: AA_KINDS.length, mounted: this.mounted, kind, gun, heat: r2(rack?.heat ?? 0), ammo: rack?.ammo ?? 0 };
     const drop = this.on ? this.mission!.drop : null;
-    if (!drop) return { active: false, wave: 0, waves: 0, inbound: 0, downed: 0, landed: 0, total: 0, left: 0, lineHp: 0, done: false, failed: false, sec: 0, targets: [], planes: [], aa, playerAA };
+    if (!drop) return { active: false, wave: 0, waves: 0, inbound: 0, downed: 0, landed: 0, total: 0, left: 0, lineHp: 0, done: false, failed: false, sec: 0, targets: [], planes: [], aa, playerAA, fleet: { planes: 0, escorts: 0, farChutes: 0 } };
     return {
       active: true, wave: drop.wave, waves: drop.waves, inbound: drop.inbound, downed: drop.downed, landed: drop.landed, total: drop.total, left: drop.left,
       lineHp: Math.ceil(drop.lineHp), done: drop.done, failed: drop.failed, sec: r2(drop.time), mine: drop.mine, cleared: drop.cleared,
       targets: drop.jumpers.map((j) => ({ id: j.id, state: j.state, ...at2(j) })), aa, playerAA,
       planes: this.battery.t < 0 ? [] : TRIO.map((_, id) => ({ id, hit: !!this.battery.tumble(id), ...at2(this.battery.plane(id)) })),
+      fleet: this.view?.sky ?? { planes: 0, escorts: 0, farChutes: 0 },
     };
   }
 }

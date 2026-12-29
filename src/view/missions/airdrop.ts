@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { AA_KINDS, AA_POSTS, AA_SPECS, type AaNo, type AaPlayer } from '../../core/aaplayer';
 import type { Airdrop, Jumper } from '../../core/airdrop';
+import { escortAt, escortClock, ESCORTS, HORIZON, horizonAt } from '../../core/armada';
 import { GUNS, GUN_Y, TRIO, type Battery } from '../../core/battery';
-import { clamp, mulberry32, smooth, type Vec3 } from '../../core/math';
+import { clamp, smooth, type Vec3 } from '../../core/math';
 import { barrelGeo, pitGeo, yoke } from '../aa';
-import { Chutes, clothOf, Discs, dollGeo, Fleet } from '../planes';
+import { Chutes, clothOf, Discs, farChuteGeo, farTransportGeo, Fleet, Swarm } from '../planes';
 
 /** 상륙 해변의 대공포(view/aa)를 줄여 쓴다: 크기, 총열 하나가 가운데서 벌어진 거리 */
 const PIT = { scale: 0.72, side: 0.36 } as const;
@@ -21,19 +22,22 @@ function seatGeo(): THREE.BufferGeometry {
   for (const s of [-1, 1]) b.limb(s * 0.28, 2.04, 0.84, s * 0.42, 1.76, 0.42, 0.08, 0.07, COAT, 5).limb(s * 0.42, 1.76, 0.42, s * 0.34, 1.9, 0.02, 0.07, 0.05, SKIN, 5).limb(s * 0.14, 1.42, 0.8, s * 0.24, 1.44, 0.24, 0.11, 0.09, GEAR, 5).limb(s * 0.24, 1.44, 0.24, s * 0.26, 0.92, 0.1, 0.09, 0.08, GEAR, 5);
   return b.build();
 }
-/** 마을 너머로 내려오는 먼 무리: 싸움에는 끼지 않는다 */
-const FAR = 14;
+/** 셋과 함께 자세한 모양으로 그리는 호위의 수 */
+const CLOSE = ESCORTS.filter((e) => e.near).length;
 /** 주저앉은 낙하산이 남아 있는 시간 */
 const LIE = 26;
 
 /** 제5막의 하늘: 수송기 편대와 낙하산 무리. 병사는 보병 전장이 그린다. */
 export class AirdropView {
   readonly group = new THREE.Group();
-  private readonly discs = new Discs(8);
-  private readonly fleet = new Fleet('transport', TRIO.length, this.discs);
+  private readonly discs = new Discs(2 * (TRIO.length + CLOSE));
+  private readonly fleet = new Fleet('transport', TRIO.length + CLOSE, this.discs);
+  /** 뒤따르는 수송기와 마을 너머로 내려오는 먼 무리: 싸움에는 끼지 않는다 */
+  private readonly tail = new Swarm(farTransportGeo(), ESCORTS.length - CLOSE, { haze: 0.6, lamps: 1 });
+  private readonly horizon = new Swarm(farChuteGeo(0x5a4e3c), HORIZON.count, { emissive: 0x14161a, side: THREE.DoubleSide });
+  private escortT = -1;
+  private up = 0;
   private readonly chutes = new Chutes(64);
-  private readonly dolls = new THREE.InstancedMesh(dollGeo(0x5a4e3c, 0x2f2a26), new THREE.MeshLambertMaterial({ vertexColors: true }), FAR);
-  private readonly far: readonly (Vec3 & { seed: number })[];
   private readonly lying: { x: number; z: number; yaw: number; color: number; t: number }[] = [];
   private readonly known = new Set<number>();
   private readonly pits: THREE.InstancedMesh;
@@ -45,12 +49,10 @@ export class AirdropView {
   private readonly pose = AA_POSTS.map(() => ({ yaw: -Math.PI / 2, pitch: 0.5 }));
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
+  private readonly tint = new THREE.Color();
   private readonly unit = new THREE.Vector3().setScalar(PIT.scale);
 
   constructor() {
-    const rng = mulberry32(51);
-    this.far = Array.from({ length: FAR }, () => ({ x: 190 + rng() * 150, y: rng() * 130, z: (rng() - 0.5) * 420, seed: rng() * 100 }));
-    this.dolls.frustumCulled = false;
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const inst = (g: THREE.BufferGeometry, n: number): THREE.InstancedMesh => {
       const m = new THREE.InstancedMesh(g, mat, n);
@@ -63,12 +65,17 @@ export class AirdropView {
     // shortcut: 진지는 몸과 총알을 막지 않는다, 엄폐물로 쓰게 하려면 fieldmap의 solids에 넣는다
     spots.forEach(({ x, z }, i) => this.pits.setMatrixAt(i, this.m.makeScale(PIT.scale, PIT.scale, PIT.scale).setPosition(x, 0, z)));
     this.pits.receiveShadow = true;
-    this.group.add(this.fleet.mesh, this.discs.mesh, this.chutes.mesh, this.dolls, this.pits, this.seats, this.barrels, this.mounts);
+    this.group.add(this.fleet.mesh, this.discs.mesh, this.tail.mesh, this.horizon.mesh, this.chutes.mesh, this.pits, this.seats, this.barrels, this.mounts);
   }
 
   /** 새 판이면 땅에 남은 천부터 걷는다 */
   clear(): void {
     this.lying.length = 0;
+    this.escortT = -1;
+  }
+  /** 지금 하늘에 함께 있는 수: 떨어뜨릴 수 있는 수송기, 화면에만 있는 호위와 후속, 먼 낙하산 */
+  get sky(): { planes: number; escorts: number; farChutes: number } {
+    return { planes: this.up, escorts: this.escortT < 0 ? 0 : ESCORTS.length, farChutes: this.horizon.mesh.count };
   }
   /** 수송기가 얼마나 가까운지 0..1. 하늘에 없으면 null. */
   planes(ear: Vec3, battery: Battery): number | null {
@@ -108,6 +115,15 @@ export class AirdropView {
       const p = battery.plane(id);
       this.fleet.put({ ...p, y: p.y + Math.sin(time * 0.7 + x) * 0.8, yaw: Math.PI, pitch: t?.pitch ?? 0, bank: Math.sin(time * 0.5 + x) * 0.03 + (t?.bank ?? 0) }, (time * 21 + id) * (t ? 0.35 : 1));
     });
+    this.up = this.fleet.mesh.count;
+    this.escortT = escortClock(this.escortT, battery.t, dt);
+    this.tail.begin();
+    if (this.escortT >= 0) ESCORTS.forEach(({ near }, i) => {
+      const p = { ...escortAt(i, this.escortT, time), yaw: Math.PI };
+      if (near) this.fleet.put(p, time * 21 + i * 2);
+      else this.tail.put(p);
+    });
+    this.tail.end();
     this.fleet.end();
     this.discs.end();
     battery.guns.forEach((g, i) => {
@@ -133,15 +149,13 @@ export class AirdropView {
       this.chutes.put(l.x, 0.05 - smooth(LIE - 3, LIE, l.t) * 0.5, l.z, l.yaw, { x: 0, z: 0 }, 1, smooth(0, 1.6, l.t), l.color);
     }
     while (this.lying[0] && this.lying[0].t > LIE) this.lying.shift();
-    this.far.forEach((f, i) => {
-      const y = 130 - ((130 - f.y + time * 2.6) % 136);
-      const sway = Math.sin(time * 0.9 + f.seed) * 0.11;
-      const x = f.x - (130 - y) * 0.16;
-      this.chutes.put(x, y, f.z, f.seed, { x: sway, z: sway * 0.7 }, 1, 0, clothOf(i, true));
-      this.dolls.setMatrixAt(i, this.m.makeRotationFromEuler(new THREE.Euler(sway, f.seed, sway * 0.7)).setPosition(x, y, f.z));
-    });
-    this.dolls.instanceMatrix.needsUpdate = true;
     this.chutes.end();
+    this.horizon.begin();
+    for (let i = 0; i < HORIZON.count; i++) {
+      const { x, y, z, seed, sway } = horizonAt(i, time);
+      this.horizon.put({ x, y, z, yaw: seed, pitch: sway, bank: sway * 0.7 }, 1, 1, this.tint.setHex(clothOf(i, true)));
+    }
+    this.horizon.end();
   }
 
   /** 병사에게 매달린 천. 맞으면 구겨지고 땅에 닿으면 주저앉는다. */

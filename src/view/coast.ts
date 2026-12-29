@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CRAFT, CRAFTS, type Landing } from '../core/landing';
 import type { LandingAct } from '../core/landingact';
+import { POOL, waveClock } from '../core/landingwave';
 import { SHORE } from '../core/landmap';
 import type { Coast } from '../core/layout';
 import type { FirstWave } from '../core/firstwave';
@@ -9,6 +10,7 @@ import { clamp, damp, lerp, yawTo } from '../core/math';
 import type { Sim } from '../core/sim';
 import { AIR, HAZE_GLSL } from './atmosphere';
 import { GeoBuilder, NOISE_GLSL } from './build';
+import { LandingWaveView } from './landingwave';
 import { Searchlights } from './searchlights';
 
 const SPLASHES = 6;
@@ -172,11 +174,11 @@ function wireGeo(): THREE.BufferGeometry {
   return b.build();
 }
 
-/** 포탄이 만든 물기둥·모래기둥. 인스턴스마다 나이만 다르고 모양은 셰이더가 세운다. */
-function splashMesh(): THREE.InstancedMesh {
+/** 포탄이 만든 물기둥·모래기둥·불기둥. 인스턴스마다 나이만 다르고 모양은 셰이더가 세운다. */
+function splashMesh(max: number): THREE.InstancedMesh {
   const geo = new THREE.CylinderGeometry(1, 1, 1, 12, 8, true).translate(0, 0.5, 0);
-  // aLife: 나이 0..1 (1이면 안 보임), 모래 여부
-  geo.setAttribute('aLife', new THREE.InstancedBufferAttribute(new Float32Array(SPLASHES * 2).fill(1), 2));
+  // aLife: 나이 0..1 (1이면 안 보임), 재질(0 물, 1 모래, 2 불)
+  geo.setAttribute('aLife', new THREE.InstancedBufferAttribute(new Float32Array(max * 2).fill(1), 2));
   const m = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uAir: AIR },
     vertexShader: /* glsl */ `
@@ -197,12 +199,13 @@ function splashMesh(): THREE.InstancedMesh {
       void main() {
         float n = sNoise(vec2(vUv.x * 14.0, vUv.y * 5.0 - vLife.x * 6.0)) * 0.6 + sNoise(vec2(vUv.x * 34.0, vUv.y * 13.0 - vLife.x * 9.0)) * 0.4;
         float a = smoothstep(0.12 + vUv.y * 0.38 + vLife.x * 0.32, 0.5 + vUv.y * 0.3 + vLife.x * 0.3, n + 0.14) * (1.0 - smoothstep(0.7, 1.0, vLife.x));
-        vec3 c = mix(mix(AIR_FOAM, AIR_WATER_SKY, 0.35 - n * 0.3), AIR_DUST * vec3(0.62, 0.5, 0.36) * (0.6 + n * 0.6), vLife.y);
+        vec3 c = mix(mix(AIR_FOAM, AIR_WATER_SKY, 0.35 - n * 0.3), AIR_DUST * vec3(0.62, 0.5, 0.36) * (0.6 + n * 0.6), min(vLife.y, 1.0));
+        c = mix(c, mix(vec3(1.7, 0.95, 0.38), vec3(0.75, 0.16, 0.03), smoothstep(0.1, 0.9, vUv.y * 0.6 + vLife.x * 0.7)) * (0.5 + n), step(1.5, vLife.y));
         vec3 ray = vP - cameraPosition;
         gl_FragColor = vec4(mix(c, hazeColor(normalize(ray)), hazeAmount(ray)), a * 0.92);
       }`,
-  }), SPLASHES);
-  for (let i = 0; i < SPLASHES; i++) m.setMatrixAt(i, HIDE);
+  }), max);
+  for (let i = 0; i < max; i++) m.setMatrixAt(i, HIDE);
   m.frustumCulled = m.visible = false;
   m.renderOrder = 4;
   return m;
@@ -217,11 +220,13 @@ export class CoastView {
   private readonly guns: THREE.InstancedMesh;
   private readonly nests: THREE.InstancedMesh;
   private readonly aim: { yaw: number; pitch: number }[];
-  private readonly splash = splashMesh();
+  private readonly splash = splashMesh(SPLASHES);
   private readonly life = new Float32Array(SPLASHES).fill(9);
   private head = 0;
   private readonly wire: THREE.InstancedMesh;
   readonly lights = new Searchlights();
+  /** 둘레의 상륙정 물결과 먼 함대, 연막과 물보라 */
+  readonly wave: LandingWaveView;
 
   constructor(coast: Coast, time: { value: number }) {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -250,11 +255,13 @@ export class CoastView {
     const sea = new THREE.Mesh(seaGeo(), seaMaterial(time, this.swell));
     sea.frustumCulled = false;
     sea.renderOrder = -1;
-    this.group.add(sea, this.splash, this.lights.group);
+    this.wave = new LandingWaveView(time, splashMesh(POOL.bursts));
+    this.group.add(sea, this.splash, this.lights.group, this.wave.group);
   }
 
   /** 다른 전장을 펼친 동안에는 바다와 상륙정만 남긴다 */
   bare(on: boolean): void {
+    this.wave.group.visible = !on;
     this.wire.visible = this.guns.visible = this.nests.visible = !on;
   }
 
@@ -271,6 +278,7 @@ export class CoastView {
   /** away: 상륙정이 램프를 올린 채 바다에서 기다리는 거리. 비우면 상륙 연출을 따른다. wave: 맞아 가라앉는 배. posts: 방벽 위 기관총이 겨누는 곳. act: 진행 중인 상륙 90초 대본. */
   update(dt: number, sim: Sim, landing: Landing, swell: number, time: number, away?: number, wave?: FirstWave | null, posts?: readonly Post[], act?: LandingAct | null): void {
     this.swell.value = swell;
+    this.wave.update(waveClock({ act: act?.active ? act.t : null, away, phase: landing.phase, elapsed: landing.elapsed, sim: sim.time }), time, landing.active && away === undefined);
     // 타이틀에서는 이미 닿아 램프를 내린 모습이다
     const waiting = landing.phase === 'idle';
     const off = away ?? (waiting ? 0 : landing.offshore);

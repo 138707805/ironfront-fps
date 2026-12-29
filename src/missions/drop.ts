@@ -57,7 +57,9 @@ export class DropFront extends SkyMission<DropView> {
     return dropScene({ time: this.clock, drop: this.rules!, won: this.fight.done }, d);
   }
   protected async load(): Promise<DropView> {
-    return new (await import('../view/missions/drop')).DropView();
+    const view = new (await import('../view/missions/drop')).DropView();
+    view.settle(this.game.world.hills);
+    return view;
   }
 
   protected begin(): void {
@@ -470,13 +472,13 @@ export class DropFront extends SkyMission<DropView> {
       extraHit: this.on ? extra.lost : 0, extraDown: this.on ? EXTRA_LOSS.filter(({ id }) => extra.down(id)).length : 0,
     };
     const drop = this.on ? this.rules! : null;
-    if (!drop) return { active: false, phase: 'plane', alt: 0, x: 0, z: 0, door: 0, green: false, canopy: 0, distance: 0, error: -1, inside: false, expose: 0, hp: 0, wind: { x: 0, z: 0 }, lights: [], foes: 0, done: false, failed: false, sec: 0, planes, hit };
+    if (!drop) return { active: false, phase: 'plane', alt: 0, x: 0, z: 0, door: 0, green: false, canopy: 0, distance: 0, error: -1, inside: false, expose: 0, hp: 0, wind: { x: 0, z: 0 }, lights: [], foes: 0, done: false, failed: false, sec: 0, planes, hit, formation: { planes: 0, farPlanes: 0, chutes: 0, landed: 0 } };
     const { sim } = this.game;
     return {
       active: true, phase: drop.phase, alt: r2(drop.alt), x: r2(drop.x), z: r2(drop.z), vx: r2(drop.vx), vy: r2(drop.vy), vz: r2(drop.vz), door: r2(drop.door), green: drop.green, canopy: r2(drop.canopy),
       zone: { ...DROP.zone }, distance: r2(drop.distance), error: r2(drop.error), inside: drop.inside, expose: r2(drop.expose), hp: Math.ceil(drop.hp),
       wind: { x: r2(drop.wind.x), z: r2(drop.wind.z) }, lights: drop.lights.map((l) => ({ x: l.x, z: l.z, tracking: l.tracking })),
-      manned: this.manned, foes: this.fight.foesLeft(sim), kills: sim.player.kills, deaths: sim.player.deaths, done: this.fight.done, failed: sim.winner === 'enemy', sec: r2(drop.time + sim.time), planes, hit,
+      manned: this.manned, foes: this.fight.foesLeft(sim), kills: sim.player.kills, deaths: sim.player.deaths, done: this.fight.done, failed: sim.winner === 'enemy', sec: r2(drop.time + sim.time), planes, hit, formation: this.view?.formation ?? { planes: 0, farPlanes: 0, chutes: 0, landed: 0 },
     };
   }
 }

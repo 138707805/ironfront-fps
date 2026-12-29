@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { armadaAt, DISTANT, driftAt, DRIFTS, FIELD, landingOf, NEAR } from '../../core/armada';
 import { DROP, WINGS, type Drop } from '../../core/drop';
 import { PLANE_HIT, type Fates, type PlaneHit } from '../../core/drophit';
 import { clamp, damp, lerp, smooth, type Vec3 } from '../../core/math';
 import { GeoBuilder } from '../build';
-import { Chutes, chuteGeo, clothOf, Discs, dollGeo, Fleet, PROPS, type Pose } from '../planes';
+import { Chutes, chuteGeo, clothOf, Discs, dollGeo, farChuteGeo, farTransportGeo, Fleet, PROPS, Swarm, type Pose } from '../planes';
 import { LandDisc } from '../sky';
 import { beamMaterial, glow } from '../searchlights';
 
@@ -69,8 +70,17 @@ export class DropView {
   private readonly door: THREE.Mesh;
   private readonly lamp: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly land = new LandDisc(2500, 0.86);
-  private readonly discs = new Discs(2 * (WINGS.length + 1));
-  private readonly fleet = new Fleet('transport', WINGS.length + 1, this.discs);
+  private readonly discs = new Discs(2 * (WINGS.length + 1 + NEAR.length));
+  private readonly fleet = new Fleet('transport', WINGS.length + 1 + NEAR.length, this.discs);
+  /** 중거리와 원거리의 수송기, 지평선까지 흩어진 낙하산 무리 */
+  private readonly armada = new Swarm(farTransportGeo(), DISTANT.length, { emissive: 0x3a4a5c, haze: 0.3, lamps: 2.4 });
+  private readonly field = new Swarm(farChuteGeo(0x3d4b5c), FIELD.count, { emissive: 0x1c2228, haze: 0.5, side: THREE.DoubleSide });
+  /** 낙하산이 저마다 내려앉을 자리의 땅 높이 */
+  private readonly floor = DRIFTS.map(() => 0);
+  private clock = 0;
+  /** 내가 내린 뒤 지난 시간 */
+  private since = 0;
+  private lain = 0;
   /** 내가 뛰어내린 문에서 새어 나오는 초록 불. 편대에서 내 기체를 가려 준다. */
   private readonly exit = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.6, 1.1).translate(-1.36, 0, 3.4), new THREE.MeshBasicMaterial({ color: 0x2cff7a, fog: false, toneMapped: false }));
   /** 내가 탄 기체의 바깥. 문밖으로 왼쪽 날개와 엔진이 보인다. */
@@ -149,7 +159,13 @@ export class DropView {
     g.setAttribute('color', new THREE.Float32BufferAttribute(hue, 3));
     this.lights = new THREE.Points(g, new THREE.PointsMaterial({ map: glow(), size: 3.4, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
     this.lights.frustumCulled = false;
-    this.group.add(this.land.mesh, this.cabin, this.fleet.mesh, this.discs.mesh, this.mine, this.own, this.chutes.mesh, this.dolls, this.beams, this.zone, this.lights);
+    this.group.add(this.land.mesh, this.cabin, this.fleet.mesh, this.discs.mesh, this.armada.mesh, this.field.mesh, this.mine, this.own, this.chutes.mesh, this.dolls, this.beams, this.zone, this.lights);
+  }
+
+  /** 지금 화면의 하늘에 함께 있는 수. chutes에는 이미 내려앉은 landed도 든다. */
+  get formation(): { planes: number; farPlanes: number; chutes: number; landed: number } {
+    const far = this.armada.mesh.count;
+    return { planes: this.fleet.mesh.count + far, farPlanes: far, chutes: this.field.mesh.count, landed: this.lain };
   }
 
   point(p: Vec3): THREE.Vector3 {
@@ -213,9 +229,14 @@ export class DropView {
       const { x, y, z } = this.mine.position;
       this.fleet.put({ x, y, z, yaw: -Math.PI / 2, pitch: -hit.nose, bank: hit.tilt }, time * 21, MINE, hit.hit ? 0 : -1);
       WINGS.forEach((_, i) => !losses.down(i) && this.fleet.put(this.transport(i, losses, time), (time * 21 + i) * (losses.hit(i) ? 0.35 : 1)));
+      NEAR.forEach((s) => this.fleet.put({ ...armadaAt(s, this.planeX, time), yaw: -Math.PI / 2 }, time * 21 + s.phase));
     }
     this.fleet.end();
     this.discs.end();
+    this.armada.begin();
+    if (!down) for (const s of DISTANT) this.armada.put({ ...armadaAt(s, this.planeX, time), yaw: -Math.PI / 2 });
+    this.armada.end();
+    this.multitude(dt, time, down);
 
     // 내 낙하산: 펴지면 머리 위를 덮고, 내린 뒤에는 뒤로 주저앉는다
     const open = down ? 1 : drop.canopy;
@@ -241,6 +262,30 @@ export class DropView {
     this.lights.visible = rise < 9;
   }
 
+  /** 맵을 두른 언덕의 높이를 재어 두어 낙하산이 비탈에도 내려앉는다 */
+  settle(ground: THREE.Object3D): void {
+    const ray = new THREE.Raycaster();
+    DRIFTS.forEach((d, i) => {
+      const { x, z } = landingOf(d);
+      ray.set(new THREE.Vector3(x, 500, z), new THREE.Vector3(0, -1, 0));
+      this.floor[i] = Math.max(0, ray.intersectObject(ground, false)[0]?.point.y ?? 0);
+    });
+  }
+  /** 내 발밑에서 지평선까지 이어지는 낙하산 무리. 내가 내린 뒤에는 새로 뛰어내리지 않는다. */
+  private multitude(dt: number, time: number, down: boolean): void {
+    this.clock += dt;
+    this.since = down ? this.since + dt : 0;
+    this.lain = 0;
+    this.field.begin();
+    DRIFTS.forEach((d, i) => {
+      const p = driftAt(d, this.clock, this.floor[i]);
+      if (down && p.age < this.since) return;
+      if (p.y <= this.floor[i]!) this.lain++;
+      const sway = Math.sin(time * 0.9 + d.yaw) * 0.1 * (1 - p.flat);
+      this.field.put({ x: p.x, y: p.y, z: p.z, yaw: d.yaw, pitch: sway, bank: sway * 0.7 }, 0.2 + 0.8 * p.open + p.flat * 0.25, (0.6 + 0.4 * p.open) * (1 - p.flat * 0.88), this.tint.setHex(clothOf(i, false)));
+    });
+    this.field.end();
+  }
   /** 앞서거니 뒤서거니 내려오는 분대의 낙하산 */
   private squad(drop: Drop, time: number, rise: number): void {
     this.chutes.begin();
