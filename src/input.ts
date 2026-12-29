@@ -49,6 +49,8 @@ export interface InputHooks {
   throwCycle(dir: number): void;
   /** 터치의 무기 고르기 판. 비우면 뒤집는다. */
   arms(open?: boolean): void;
+  /** 상륙 90초 동안의 펌프와 숙이기. 가져간 키면 true. */
+  landingKey(code: string, repeat: boolean): boolean;
 }
 
 /** 키보드·마우스·터치를 하나의 PlayerInput으로 합친다. */
@@ -142,6 +144,8 @@ export class Input {
     const s = this.state;
     addEventListener('keydown', (e) => {
       if (e.code === 'KeyM' && !e.repeat) this.hooks.mute();
+      // 상륙 대본 중에는 playing()이 거짓이라, 그 앞에서 따로 받는다
+      if (this.hooks.landingKey(e.code, e.repeat)) return e.preventDefault();
       if (!this.hooks.playing()) return;
       if (e.code === 'Escape') {
         if (this.hooks.ordering()) return this.hooks.panel(false);
@@ -315,7 +319,7 @@ export class Input {
     };
     button('t-fire', () => this.trigger(), () => (s.fire = false));
     for (const id of ['t-ads', 't-atk-zoom']) button(id, () => this.setAds(!s.ads));
-    button('t-use', () => (this.pressed.use = true));
+    for (const id of ['t-use', 't-aa-mount']) button(id, () => (this.pressed.use = true));
     button('t-atk-drone', () => (this.pressed.drone = true));
     button('t-atk-mine', () => (this.pressed.mine = true));
     // 문 앞의 두 갈래 안내는 마우스로도 손가락으로도 누른다

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { Crater, Naval, Wreck } from '../core/naval';
 import { levelAt, MAX_CRATERS, shellAt } from '../core/naval';
+import { BARRAGE, FLEET } from '../core/barrage';
 import { CLIFF } from '../core/landmap';
 import type { PillboxDef } from '../core/pillbox';
 import { GeoBuilder } from './build';
+import { Shots } from './planes';
 import { scorch } from './textures';
 
 const HULL = 0x66757f;
@@ -186,6 +188,8 @@ export class NavalView {
   private readonly spill: THREE.InstancedMesh;
   private readonly pits: THREE.InstancedMesh;
   private readonly soot: THREE.InstancedMesh;
+  /** 하늘을 가르는 포탄의 빛줄기. 함포 시점이 끝난 뒤에도 남은 탄은 그린다. */
+  private readonly streaks = new Shots(BARRAGE.per * 3, 26, 0xffc27a);
   /** 포신이 뒤로 밀린 양 0..1 */
   private kick = 0;
 
@@ -200,7 +204,11 @@ export class NavalView {
     const wake = new THREE.Mesh(wakeGeo(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, opacity: 0.75, side: THREE.DoubleSide }));
     this.radar = new THREE.Mesh(radarGeo(), mat);
     this.radar.position.set(-201.6, 27.4, 0);
-    this.ship.add(new THREE.Mesh(shipGeo(), mat), wake, this.radar);
+    const hull = shipGeo();
+    this.ship.add(new THREE.Mesh(hull, mat), wake, this.radar);
+    // 멀리 늘어선 함대
+    const fleet = inst(hull, mat, FLEET.length - 1, this.ship);
+    FLEET.slice(1).forEach((f, i) => fleet.setMatrixAt(i, put(f.x, f.y, f.z)));
     this.turrets = inst(turretGeo(), mat, 2, this.ship);
     this.barrels = inst(barrelGeo(), mat, 4, this.ship);
     this.shells = inst(new THREE.IcosahedronGeometry(0.55, 0), new THREE.MeshBasicMaterial({ color: 0xffd9a0, fog: false }), 3, this.ship);
@@ -212,7 +220,7 @@ export class NavalView {
     this.pits.receiveShadow = true;
     this.soot = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: scorch(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), MAX_CRATERS + boxes.length, this.group);
     this.soot.renderOrder = 1;
-    this.group.add(this.ship);
+    this.group.add(this.ship, this.streaks.mesh);
   }
 
   fired(): void {
@@ -247,6 +255,11 @@ export class NavalView {
       m.instanceMatrix.needsUpdate = true;
     }
     if (this.pits.instanceColor) this.pits.instanceColor.needsUpdate = true;
+  }
+
+  /** 날아가는 포탄의 빛줄기. from: 이 가까이에서는 짧게 그린다. */
+  air(list: readonly { x: number; y: number; z: number; vx: number; vy: number; vz: number }[], from: THREE.Vector3): void {
+    this.streaks.update(list, from);
   }
 
   update(dt: number, naval: Naval, ship: boolean, time: number): void {

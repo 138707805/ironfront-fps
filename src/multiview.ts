@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import { AA, type AAEvent, type Plane, type PlaneKind, PLANES } from './core/aa';
 import { ENVIRONMENTS } from './core/environment';
 import { clamp, damp, lerp, mulberry32, smooth, type Vec3 } from './core/math';
-import { craftAway, cutSec, cutView, FIRST_LOOK, Multiview, MUTED, readTally, wreck, type MultiviewPhase, type Tally } from './core/multiview';
-import { aimAt, flatDist, Naval, NAVAL, spotting, type NavalEvent, type Target } from './core/naval';
+import { Barrage, cookoffs, EMBERS, FLEET, salvoAt, type BarrageEvent, type Cookoff } from './core/barrage';
+import { LANDING_ACT } from './core/landingact';
+import { craftAway, cutSec, cutView, FIRST_LOOK, Multiview, MUTED, readTally, START_LINE, wreck, type MultiviewPhase, type Tally } from './core/multiview';
+import { aimAt, flatDist, Naval, NAVAL, shellAt, spotting, type NavalEvent, type Target } from './core/naval';
 import { Dialogue } from './core/dialogue';
 import type { Game } from './game';
 import { TIDE, type Line, type Scene } from './story';
 import { MultiviewUi, project } from './ui/multiview';
 import { AaView } from './view/aa';
-import { setAir } from './view/atmosphere';
 import { NavalView } from './view/naval';
 
 const v1 = new THREE.Vector3();
@@ -61,7 +62,13 @@ export class Tide {
   private potT = 1;
   private cheer = 0;
   /** 포화를 맞은 자리에서 한동안 오르는 검은 연기 */
-  private fires: (Vec3 & { left: number })[] = [];
+  private fires: (Vec3 & { left: number; k?: number })[] = [];
+  /** 함대의 일제 사격과, 무너진 토치카에서 이어지는 유폭 */
+  private readonly barrage = new Barrage();
+  private booms: Cookoff[] = [];
+  /** 제가 차례를 기다리는 먼 포구의 섬광 */
+  private flashes: { ship: number; wait: number }[] = [];
+  private trailT = 0;
 
   constructor(private readonly game: Game, saved: string | null, private readonly save: (s: string) => void) {
     this.tally = readTally(saved);
@@ -97,7 +104,14 @@ export class Tide {
   }
   /** 상륙정이 해변에서 떨어진 거리. 비우면 상륙 연출을 따른다. */
   get away(): number | undefined {
-    return this.mv.phase === 'naval' || this.mv.phase === 'transition' ? craftAway(this.mv.phase, this.mv.elapsed) : undefined;
+    return this.mv.phase === 'naval' || this.mv.phase === 'transition' ? craftAway(this.mv.phase, this.mv.elapsed) + this.lead : undefined;
+  }
+  /** 전환의 둘째 컷은 상륙 90초 대본의 출발선까지 물러나 찍는다. 그 컷의 끝이 대본의 첫 구도다. */
+  private get lead(): number {
+    return this.sailing ? LANDING_ACT.far - START_LINE : 0;
+  }
+  private get sailing(): boolean {
+    return this.mv.phase === 'transition' && cutView('transition', this.mv.elapsed).cut === 1;
   }
 
   /* ---------- 진행 ---------- */
@@ -136,7 +150,7 @@ export class Tide {
     n.calm = game.still.matches;
     n.aim(FIRST_LOOK.yaw, FIRST_LOOK.pitch);
     this.hold = this.kick = this.cheer = 0;
-    this.fires = [];
+    this.clear();
     this.fov = GUN_FOV;
     this.navalView!.scars([], []);
     this.look(n.yaw, n.pitch);
@@ -177,7 +191,7 @@ export class Tide {
     Object.assign(this.game.input.state, { yaw, pitch });
   }
   private clearAir(): void {
-    setAir(ENVIRONMENTS[this.game.envId], !!this.game.world.coast);
+    this.game.dim(1, ENVIRONMENTS[this.game.envId]);
   }
   private reach(n: number): void {
     if (this.link || this.tally.reached >= n) return;
@@ -247,8 +261,21 @@ export class Tide {
     wreck(game.sim, mv.naval!.wrecks);
     this.changed();
     this.reach(2);
+    this.fires = this.fires.filter((f) => !f.k);
+    this.blaze(LANDING_ACT.sec + 14);
     game.openLanding();
     return true;
+  }
+  private clear(): void {
+    this.fires = [];
+    this.booms = [];
+    this.flashes = [];
+    this.barrage.stop();
+  }
+  /** 해안 전체에 피어오르는 연기 기둥과 잔불 */
+  private blaze(sec: number): void {
+    const broken = this.mv.naval!.targets.filter((t) => t.destroyed).map((t) => ({ x: t.x - 1, y: t.solid.y1, z: t.z }));
+    this.fires.push(...[...EMBERS, ...broken].map((p) => ({ ...p, left: sec, k: 4 })));
   }
   /** 돌파구를 점령했다: 공습 경보와 대공포 탑승 표시 */
   private alarm(): boolean {
@@ -276,7 +303,7 @@ export class Tide {
     return true;
   }
   private man(): void {
-    this.fires = [];
+    this.clear();
     this.mv.man(this.game.sim.tickets.ally, mulberry32(Date.now()));
     this.game.sim.tickets.ally = this.mv.aa!.tickets;
   }
@@ -341,7 +368,7 @@ export class Tide {
     this.link = this.ui.names = null;
     if (!mv.active) return;
     mv.reset();
-    this.fires = [];
+    this.clear();
     this.navalView!.group.visible = this.aaView!.group.visible = false;
     this.clearAir();
     this.ui.phase(mv);
@@ -389,6 +416,7 @@ export class Tide {
     if (mv.phase === 'naval') this.stepNaval(dt);
     else if (mv.phase === 'assault' || mv.phase === 'aa-prompt') this.stepAssault();
     else if (mv.aa) this.stepAa(dt);
+    this.stepBarrage(dt);
     this.smoke(dt);
   }
 
@@ -470,6 +498,8 @@ export class Tide {
     if (e.t === 'ready') return sound.breech();
     if (e.t === 'open') {
       this.hold = OPEN_HOLD;
+      this.barrage.start();
+      this.blaze(12);
       sound.captured();
       return hud.banner('통로 개방! 상륙정 진입', 'ally');
     }
@@ -479,6 +509,10 @@ export class Tide {
       game.trauma = 0.85;
       sound.naval();
       const at = this.navalView!.muzzle(n.fired - 1, new THREE.Vector3());
+      this.ring(at);
+      // 함대가 잇따라 쏜다. 탄착이 헷갈리지 않게 절벽 너머로 넘긴다.
+      this.barrage.support();
+      this.flashes.push(...[0.16, 0.3, 0.42, 0.6].map((wait, i) => ({ ship: 1 + (i % 2), wait })));
       fx.muzzle(at, 9, 120);
       for (let i = 0; i < 26; i++) {
         const hot = i > 17;
@@ -504,6 +538,7 @@ export class Tide {
       return this.speak(`tide-hit-${t.id}`, direct ? TIDE.hit(t.id) : TIDE.near(t.id));
     }
     wreck(game.sim, n.wrecks);
+    this.booms.push(...cookoffs({ x: t.x, y: Math.max(t.solid.y0, t.solid.y1 - 1), z: t.z }));
     hud.banner(direct ? `직격! ${t.id} 파괴` : `${t.id} 파괴`, 'ally');
     this.ui.say('naval', `${t.id} 침묵 — 남은 표적 ${n.left}`, this.mv.time);
     this.speak(`tide-down-${t.id}`, TIDE.down(t.id));
@@ -617,6 +652,105 @@ export class Tide {
     }
   }
 
+  /* ---------- 해안 포격 ---------- */
+  /** 일제 사격을 지금 시작한다. 함포 시점부터 상륙정이 해변에 닿기 전까지만 된다. */
+  navalBarrage(): boolean {
+    const { mv, game } = this;
+    if (mv.phase !== 'naval' && mv.phase !== 'transition' && !(mv.phase === 'assault' && game.landing.active)) return false;
+    this.barrage.start();
+    return true;
+  }
+  private stepBarrage(dt: number): void {
+    const { mv, game, barrage } = this;
+    const ashore = mv.phase !== 'naval' && mv.phase !== 'transition' && !game.landing.active;
+    if (ashore) {
+      // 해변에 내린 뒤에는 앞을 가리지 않게 연기를 거둔다
+      barrage.stop();
+      this.booms = [];
+      for (const f of this.fires) if (f.k) f.left = Math.min(f.left, 12);
+      return;
+    }
+    for (const e of barrage.step(dt)) this.onBarrage(e);
+    for (const f of this.flashes) if ((f.wait -= dt) <= 0) this.flash(f.ship);
+    this.flashes = this.flashes.filter((f) => f.wait > 0);
+    for (const b of this.booms) if ((b.wait -= dt) <= 0) this.cookoff(b);
+    this.booms = this.booms.filter((b) => b.wait > 0);
+    // 포탄이 끄는 연기 자국
+    if ((this.trailT -= dt) > 0) return;
+    this.trailT = 0.045;
+    for (const p of [...mv.naval!.shells.map(shellAt), ...barrage.shells.map(salvoAt)]) {
+      game.fx.emit({ x: p.x + rnd(0.3), y: p.y + rnd(0.3), z: p.z + rnd(0.3), vx: rnd(0.4), vy: 0.3, vz: rnd(0.4), life: 1.5, size: 0.7, grow: 1.1, color: 0xb9b0a8, alpha: 0.34, drag: 1 });
+    }
+  }
+  /** 먼 배의 포구 자리 */
+  private flash(ship: number): void {
+    const { game: { fx, sound }, game } = this;
+    const { x, y, z } = FLEET[ship]!;
+    const at = v1.set(NAVAL.muzzle.x + x, NAVAL.muzzle.y + y, NAVAL.muzzle.z + z);
+    fx.muzzle(at, 13, 60);
+    for (let i = 0; i < 7; i++) fx.emit({ x: at.x + rnd(1), y: at.y + rnd(0.6), z: at.z + rnd(1), vx: 8 + Math.random() * 12, vy: 1.5 + rnd(2), vz: rnd(4), life: 1.6 + Math.random(), size: 2, grow: 3.4, color: i % 2 ? 0xb4aca4 : 0x8a827c, alpha: 0.4, drag: 2.6 });
+    const [d, pan] = game.distPan(at.x, at.y, at.z);
+    sound.cannon(Math.min(d, 90), pan);
+    game.trauma = Math.max(game.trauma, 0.4);
+  }
+  /** 포구에서 벌어지는 연기 고리 */
+  private ring({ x, y, z }: Vec3): void {
+    const { fx } = this.game;
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2;
+      fx.emit({ x: x + 1, y, z, vx: 7, vy: Math.sin(a) * 7, vz: Math.cos(a) * 7, life: 1.1, size: 0.7, grow: 2, color: 0xd6cec4, alpha: 0.42, drag: 2.4 });
+    }
+  }
+  private onBarrage(e: BarrageEvent): void {
+    const { game } = this;
+    const { fx, sound } = game;
+    if (e.t === 'salvo') {
+      if (this.mv.phase === 'naval') {
+        this.navalView!.fired();
+        this.kick = 1;
+        this.ring(this.navalView!.muzzle(0, new THREE.Vector3()));
+      }
+      sound.naval();
+      game.trauma = Math.max(game.trauma, 0.8);
+      return;
+    }
+    // 대본의 배에서 보면 함대는 등 뒤에 있다. 섬광은 구축함이 보일 때만 그린다.
+    if (e.t === 'fire') return e.shell.ship && !this.sailing && this.mv.phase !== 'assault' ? this.flash(e.shell.ship) : undefined;
+    const { x, y, z } = e.at;
+    const [d, pan] = game.distPan(x, y, z);
+    sound.explosion(Math.min(d * 0.35, 60), pan, true);
+    game.trauma = Math.max(game.trauma, clamp(0.75 - d / 420, 0.15, 0.6));
+    fx.muzzle(v1.set(x, y + 2, z), 15, 90);
+    this.pillar(e.at, 2.1);
+    game.world.coast!.shell(x, y, z, e.ground !== 'water');
+  }
+  /** 모래와 불과 검은 연기가 차례로 솟는 기둥 */
+  private pillar({ x, y, z }: Vec3, k: number): void {
+    const { fx } = this.game;
+    for (let i = 0; i < 9; i++) fx.emit({ x: x + rnd(1.6 * k), y: y + 1, z: z + rnd(1.6 * k), vx: 0.8 + rnd(0.6), vy: (4 + i * 0.9) * k, vz: rnd(0.7), life: 3.4 + Math.random() * 2, size: 2.4 * k, grow: 1.7, color: i % 3 ? 0x2a2524 : 0x4b423c, alpha: 0.62, drag: 0.45 });
+    for (let i = 0; i < 17; i++) {
+      const up = Math.random();
+      fx.emit({ x: x + rnd(1.2), y: y + 0.4, z: z + rnd(1.2), vx: rnd(6) * (1.2 - up), vy: (7 + up * 17) * Math.sqrt(k), vz: rnd(6) * (1.2 - up), life: 1.5 + up, size: (1 - up * 0.3) * k, grow: 1.1, color: i % 3 ? 0xa08058 : 0x6c5640, alpha: 0.82, gravity: 12, drag: 0.3 });
+    }
+    for (let i = 0; i < 12; i++) fx.emit({ x: x + rnd(1), y: y + 0.6, z: z + rnd(1), vx: rnd(2.4), vy: (4 + i * 1.1) * k, vz: rnd(2.4), life: 0.55 + Math.random() * 0.5, size: 2.1 * k, grow: 1.2, color: i % 3 ? 0xff6a1a : 0xffb54a, alpha: 0.72, add: 0.45, drag: 1.4 });
+    fx.debris(x, y + 0.6, z, 0, 1, 0, 0x7d6a50, 5, 0.22 * k, 9, 2.4, y);
+  }
+  /** 탄약이 터지는 유폭: 콘크리트 조각과 불꽃이 함께 솟는다 */
+  private cookoff({ x, y, z, size }: Cookoff): void {
+    const { game } = this;
+    const { fx, sound } = game;
+    const at = { x, y, z };
+    if (size === 1) fx.explosion(x, y, z, true, true, 1.5);
+    else fx.muzzle(v1.set(x, y + 1.5, z), 12 * size, 60);
+    this.pillar(at, 0.7 + size * 0.7);
+    fx.debris(x, y + 1, z, -0.3, 1, 0, 0x6b645d, Math.round(12 * size), 0.34, 11, 3, 0);
+    fx.debris(x, y + 1, z, 0, 1, 0, 0x37322f, Math.round(8 * size), 0.2, 14, 3, 0, [0.4, 0.4, 2.6]);
+    for (let i = 0; i < 18 * size; i++) fx.emit({ x, y: y + 1, z, vx: rnd(11), vy: 9 + Math.random() * 15, vz: rnd(11), life: 1.1 + Math.random() * 0.8, size: 0.32, color: 0xffb648, add: 1, gravity: 13 });
+    const [d, pan] = game.distPan(x, y, z);
+    sound.explosion(Math.min(d * 0.3, 50), pan, true);
+    game.trauma = Math.max(game.trauma, 0.3 + size * 0.25);
+  }
+
   /** 불타는 자리와 맞은 기체가 끄는 연기 */
   private smoke(dt: number): void {
     const { fx } = this.game;
@@ -624,8 +758,9 @@ export class Tide {
     if ((this.smokeT -= dt) > 0) return;
     this.smokeT = 0.07;
     for (const f of this.fires) {
-      if (Math.random() < 0.55) fx.emit({ x: f.x + rnd(0.8), y: f.y + 0.4, z: f.z + rnd(0.8), vx: 1.1, vy: 3.4 + Math.random() * 1.6, vz: rnd(0.5), life: 4.2, size: 1.2, grow: 1.7, color: Math.random() < 0.6 ? 0x2c2728 : 0x4a4041, alpha: 0.5 });
-      if (Math.random() < 0.4) fx.emit({ x: f.x + rnd(0.6), y: f.y, z: f.z + rnd(0.6), vy: 2.6, life: 0.5, size: 1.3, grow: -0.5, color: 0xff7a22, alpha: 0.7, add: 1 });
+      const k = f.k ?? 1;
+      if (Math.random() < 0.55) fx.emit({ x: f.x + rnd(0.8 * k), y: f.y + 0.4, z: f.z + rnd(0.8 * k), vx: 1.1, vy: 3.4 + Math.random() * 1.6 * k, vz: rnd(0.5), life: 4.2 + k * 0.6, size: 1.2 * k, grow: 1.7, color: Math.random() < 0.6 ? 0x2c2728 : 0x4a4041, alpha: 0.5 });
+      if (Math.random() < 0.4) fx.emit({ x: f.x + rnd(0.6), y: f.y, z: f.z + rnd(0.6), vy: 2.6 * k, life: 0.5, size: 1.3 * k, grow: -0.5, color: 0xff7a22, alpha: 0.7, add: 1 });
     }
     for (const p of this.mv.aa?.planes ?? []) if (p.state === 'falling' || (p.alive && p.hp < PLANES[p.kind].hp * 0.65)) this.trail(p);
   }
@@ -646,8 +781,12 @@ export class Tide {
     c.up.set(0, 1, 0);
     if (mv.cut) {
       const s = cutView(mv.cut, mv.elapsed);
-      c.position.set(s.x, s.y, s.z);
-      c.lookAt(s.lx, s.ly, s.lz);
+      const { lead } = this;
+      game.trauma = Math.max(0, game.trauma - dt * 1.5);
+      const sh = game.still.matches ? 0 : game.trauma ** 2 * 0.5;
+      const t = mv.time * 38;
+      c.position.set(s.x - lead + Math.sin(t * 0.9) * sh * 0.3, s.y + Math.sin(t * 1.2 + 1) * sh * 0.4, s.z);
+      c.lookAt(s.lx - lead, s.ly, s.lz);
       return game.setFov(mv.cut === 'transition' ? lerp(50, 62, smooth(2.2, 5, mv.elapsed)) : 75);
     }
     game.trauma = Math.max(0, game.trauma - dt * 1.5);
@@ -680,13 +819,25 @@ export class Tide {
       // 수평선까지 보이게 안개를 걷었다가, 상륙정이 해변에 다가가는 동안 되돌린다
       const e = ENVIRONMENTS[game.envId];
       const k = mv.phase === 'naval' ? 0 : smooth(1.6, cutSec('transition'), mv.elapsed);
-      setAir({ ...e, fog: lerp(Math.min(e.fog, 0.0021), e.fog, k), lowFog: lerp(Math.min(e.lowFog, 0.0006), e.lowFog, k) }, true);
+      // 포연이 하늘을 덮으며 상륙 대본의 어둠으로 이어진다
+      const { dark, haze } = LANDING_ACT;
+      game.dim(lerp(1, dark, k), { ...e, fog: lerp(Math.min(e.fog, 0.0021), e.fog * haze, k), lowFog: lerp(Math.min(e.lowFog, 0.0006), e.lowFog * haze, k) });
     }
-    this.navalView!.update(dt, mv.naval!, sea, mv.time);
+    this.navalView!.update(dt, mv.naval!, sea && !this.sailing, mv.time);
+    this.navalView!.air(this.tracers(), game.camera.position);
     // 진지에는 벽이 없어 보병이 지나다니는 동안에는 세우지 않는다
     this.aaView!.update(dt, mv.aa, mv.view === 3 || mv.phase === 'aa-prompt', game.world.time.value);
     if (mv.phase === 'naval') this.ui.naval(mv.naval!, game.camera, mv.time);
     else if (mv.phase === 'aa') this.ui.aa(mv.aa!, game.camera, mv.time);
+  }
+
+  /** 날아가는 포탄 모두의 자리와 속도 */
+  private tracers(): (Vec3 & { vx: number; vy: number; vz: number })[] {
+    const of = <T extends { left: number }>(s: T, at: (s: T) => Vec3): Vec3 & { vx: number; vy: number; vz: number } => {
+      const [p, q] = [at(s), at({ ...s, left: s.left - 0.02 })];
+      return { ...p, vx: q.x - p.x, vy: q.y - p.y, vz: q.z - p.z };
+    };
+    return [...this.mv.naval!.shells.map((s) => of(s, shellAt)), ...this.barrage.shells.map((s) => of(s, salvoAt))];
   }
 
   /* ---------- 자동 검증용 ---------- */
@@ -735,7 +886,7 @@ export class Tide {
         aim: { yaw: n.yaw, pitch: n.pitch, ...n.impact }, zoom: n.zoomed ? NAVAL.zoom : 1, reload: n.reload, ready: n.ready,
         shells: n.shells.map(({ x, z, left }) => ({ x, z, left })),
         targets: n.targets.map((t) => ({ id: t.id, hp: t.hp, destroyed: t.destroyed, hits: t.hits, x: t.x, z: t.z, ...project(t, c) })),
-        corridorOpen: n.corridorOpen, fired: n.fired, hits: n.hits, craters: n.craters.length,
+        corridorOpen: n.corridorOpen, fired: n.fired, hits: n.hits, craters: n.craters.length, barrage: this.barrage.state(),
       },
       wrecks: n?.wrecks ?? [],
       craters: n?.craters.map((q) => ({ ...q })) ?? [],

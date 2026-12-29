@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Environment } from '../core/environment';
 import type { Dialogue } from '../core/dialogue';
-import type { Losses } from '../core/losses';
+import type { Fates } from '../core/drophit';
 import type { Vec3 } from '../core/math';
 import type { Game } from '../game';
 import type { Line, Scene } from '../story';
@@ -189,7 +189,7 @@ export abstract class SkyMission<V extends MissionView = MissionView> implements
     return d;
   }
   /** 맞은 기체들의 불길과 연기, 떨어진 자리의 불 */
-  protected burn(dt: number, losses: Losses, at: (id: number) => Vec3, drift = 0): void {
+  protected burn(dt: number, losses: Fates, at: (id: number) => Vec3, drift = 0): void {
     const { fx } = this.game;
     if ((this.soot -= dt) > 0) return;
     this.soot = 0.045;

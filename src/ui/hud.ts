@@ -40,9 +40,10 @@ const ICON: Record<Cause, string> = {
   grenade: 'M15 2h6v2h3l1 4h-2l-1-2h-2v1a4.500 4.500 0 1 1-4 0V6h-1Z',
   pillbox: 'M4 14V8l4-5h22l4 5v6ZM10 8v2h18V8Z',
   fire: 'M19 0c1 4 6 5 6 10a6 5 0 0 1-12 0c0-2 1-4 2-5l1 2c2-2 3-4 3-7Z',
+  aa: 'M10 14l3-6L30 0l1 2-15 8 3 4ZM8 9 24 1l1 2L10 10Z',
 };
 const CAUSE_NAME: Record<Cause, string> = {
-  rifle: WEAPONS.rifle.name, dmr: WEAPONS.dmr.name, shotgun: WEAPONS.shotgun.name, smg: WEAPONS.smg.name, grenade: '수류탄', barrel: '드럼통', pillbox: '기관총', fire: '소이탄',
+  rifle: WEAPONS.rifle.name, dmr: WEAPONS.dmr.name, shotgun: WEAPONS.shotgun.name, smg: WEAPONS.smg.name, grenade: '수류탄', barrel: '드럼통', pillbox: '기관총', fire: '소이탄', aa: '대공포',
 };
 export const svg = (id: Cause): string => `<svg viewBox="0 0 38 15" aria-hidden="true"><path fill-rule="evenodd" d="${ICON[id]}"/></svg>`;
 /** 투척무기 그림: 선택 휠, 무기 판, 터치 단추가 함께 쓴다 */
@@ -413,7 +414,7 @@ export class Hud {
   }
 
   killedBy(by: Soldier, cause: Cause): void {
-    const how = cause === 'barrel' ? '드럼통 폭발' : cause === 'grenade' ? '수류탄' : cause === 'pillbox' ? '기관총' : cause === 'fire' ? '소이탄' : WEAPONS[cause].label;
+    const how = cause === 'barrel' ? '드럼통 폭발' : cause === 'grenade' ? '수류탄' : cause === 'pillbox' ? '기관총' : cause === 'fire' ? '소이탄' : cause === 'aa' ? '대공포' : WEAPONS[cause].label;
     $('deathmsg').innerHTML = by.brain ? `<span class="${by.team}">${by.name}</span>의 ${how}에 쓰러졌습니다` : `자신이 일으킨 ${how}에 쓰러졌습니다`;
   }
 

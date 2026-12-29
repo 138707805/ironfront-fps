@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CRAFT, CRAFTS, type Landing } from '../core/landing';
+import type { LandingAct } from '../core/landingact';
 import { SHORE } from '../core/landmap';
 import type { Coast } from '../core/layout';
 import type { FirstWave } from '../core/firstwave';
@@ -8,6 +9,7 @@ import { clamp, damp, lerp, yawTo } from '../core/math';
 import type { Sim } from '../core/sim';
 import { AIR, HAZE_GLSL } from './atmosphere';
 import { GeoBuilder, NOISE_GLSL } from './build';
+import { Searchlights } from './searchlights';
 
 const SPLASHES = 6;
 const SPLASH_SEC = 1.9;
@@ -219,6 +221,7 @@ export class CoastView {
   private readonly life = new Float32Array(SPLASHES).fill(9);
   private head = 0;
   private readonly wire: THREE.InstancedMesh;
+  readonly lights = new Searchlights();
 
   constructor(coast: Coast, time: { value: number }) {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -247,7 +250,7 @@ export class CoastView {
     const sea = new THREE.Mesh(seaGeo(), seaMaterial(time, this.swell));
     sea.frustumCulled = false;
     sea.renderOrder = -1;
-    this.group.add(sea, this.splash);
+    this.group.add(sea, this.splash, this.lights.group);
   }
 
   /** 다른 전장을 펼친 동안에는 바다와 상륙정만 남긴다 */
@@ -265,18 +268,21 @@ export class CoastView {
     (this.splash.geometry.getAttribute('aLife') as THREE.InstancedBufferAttribute).setY(i, sand ? 1 : 0);
   }
 
-  /** away: 상륙정이 램프를 올린 채 바다에서 기다리는 거리. 비우면 상륙 연출을 따른다. wave: 맞아 가라앉는 배. posts: 방벽 위 기관총이 겨누는 곳. */
-  update(dt: number, sim: Sim, landing: Landing, swell: number, time: number, away?: number, wave?: FirstWave | null, posts?: readonly Post[]): void {
+  /** away: 상륙정이 램프를 올린 채 바다에서 기다리는 거리. 비우면 상륙 연출을 따른다. wave: 맞아 가라앉는 배. posts: 방벽 위 기관총이 겨누는 곳. act: 진행 중인 상륙 90초 대본. */
+  update(dt: number, sim: Sim, landing: Landing, swell: number, time: number, away?: number, wave?: FirstWave | null, posts?: readonly Post[], act?: LandingAct | null): void {
     this.swell.value = swell;
     // 타이틀에서는 이미 닿아 램프를 내린 모습이다
     const waiting = landing.phase === 'idle';
     const off = away ?? (waiting ? 0 : landing.offshore);
     const ramp = away !== undefined ? 0 : waiting ? 1 : landing.ramp;
     CRAFTS.forEach((c, i) => {
-      const bob = Math.sin(time * 1.3 + i * 2) * 0.05 * clamp(off, 0, 1);
-      const w = wave?.wreck(i);
+      const far = act ? act.off(i) : off;
+      const bob = Math.sin(time * 1.3 + i * 2) * 0.05 * clamp(far, 0, 1) * (act ? 2 : 1);
+      const w = (i === 1 && act?.sinking) || wave?.wreck(i);
+      const sway = act && !w ? act.weave : null;
+      const k = i ? 0.7 : 1;
       const down = lerp(Math.PI * 0.5, -Math.atan2(CRAFT.deck, CRAFT.ramp), Math.min(ramp, w?.ramp ?? 1));
-      hull.copy(at(c.x - off, bob - (w?.drop ?? 0), c.z, w?.roll ?? 0, 0, bob * 0.4 + (w?.pitch ?? 0)));
+      hull.copy(at(c.x - far, bob + (act && i !== 1 ? act.lift : 0) - (w?.drop ?? 0), c.z + (i ? 0 : (sway?.z ?? 0)), w?.roll ?? (sway?.roll ?? 0) * k, (sway?.yaw ?? 0) * k, bob * 0.4 + (w?.pitch ?? 0)));
       this.hulls.setMatrixAt(i, hull);
       this.ramps.setMatrixAt(i, at(CRAFT.len / 2, CRAFT.deck, 0, 0, 0, down).premultiply(hull));
     });

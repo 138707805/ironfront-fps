@@ -76,7 +76,7 @@ export interface Mission {
   step(sim: Sim, dt: number): void;
   judge(sim: Sim): Team | null;
 }
-export type Cause = WeaponId | 'grenade' | 'barrel' | 'pillbox' | 'fire';
+export type Cause = WeaponId | 'grenade' | 'barrel' | 'pillbox' | 'fire' | 'aa';
 
 export interface Soldier extends Body {
   id: number;

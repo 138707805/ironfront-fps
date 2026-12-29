@@ -291,6 +291,31 @@ export const ENDINGS = {
 /** 말한 사람과 한 마디 */
 export type Line = readonly [by: string, text: string];
 
+/** 상륙 90초의 무전. 숫자는 그 작전이 가진 오프닝 세 마디(DAWN·TIDE)의 차례다. */
+/** 제7막: 맞은 수송기의 초록 불에 점프마스터가 외친다 */
+export const BAIL_OUT: Scene = { id: 'c14-drop-bail', title: '기울어진 기체', major: true, lines: [['승무원', '맞았다! 엔진 하나 나갔다! 뛰어! 뛰어!']] };
+export const LANDING_RADIO: readonly { readonly at: number; readonly line: Line | 0 | 1 | 2 }[] = [
+  { at: 0, line: ['노바', '전 배 저속. 무전은 짧게.'] },
+  { at: 4, line: 0 },
+  { at: 8.4, line: ['수달', '왼쪽 배 맞았다! 불붙었어!'] },
+  { at: 15.3, line: ['곰', '한 명 쓰러졌다. 눕혀, 자리 지켜.'] },
+  { at: 20, line: ['노바', '멈추지 마. 그대로 간다.'] },
+  { at: 25, line: ['까치', '탐조등! 절벽 위 셋!'] },
+  { at: 28, line: ['수달', '기관실 침수! 박자 맞춰 펌프!'] },
+  { at: 32, line: ['곰', '기관총! 숙여!'] },
+  { at: 37, line: ['매', '절반 왔다. 출력 유지해.'] },
+  { at: 44, line: ['곰', '또 온다! 뱃전 아래로!'] },
+  { at: 49, line: 1 },
+  { at: 55, line: ['노바', '해변이 보인다. 장비 확인.'] },
+  { at: 60, line: ['노바', '램프 5초! 숙여!'] },
+  { at: 66, line: ['곰', '머리 내려! 뱃머리를 친다!'] },
+  { at: 72, line: ['수달', '물 거의 뺐다. 끝까지 밟아.'] },
+  { at: 78, line: ['곰', '마지막 줄기다! 숙여!'] },
+  { at: 82, line: ['노바', '착안 직전. 램프 앞으로.'] },
+  { at: 85.4, line: 2 },
+  { at: 88.2, line: ['노바', '돌격!'] },
+];
+
 /** 들판 맵의 세 거점. 통합 캠페인의 새 막에서만 쓴다. */
 export const FIELD_PLACES: readonly Place[] = [
   { id: 'A', name: '들판 방어선', short: '방어선', role: '제5막', about: '시내로 들어가는 길목의 참호와 모래주머니입니다.' },

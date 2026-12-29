@@ -339,9 +339,11 @@ export class Discs {
   begin(): void {
     this.mesh.count = 0;
   }
-  add(hull: THREE.Matrix4, kind: Hull, spin: number): void {
-    for (const [x, y, z, r] of PROPS[kind]) {
+  /** dead: 멎은 프로펠러의 차례 */
+  add(hull: THREE.Matrix4, kind: Hull, spin: number, dead = -1): void {
+    for (const [i, [x, y, z, r]] of PROPS[kind].entries()) {
       if (this.mesh.count >= this.mesh.instanceMatrix.count) return;
+      if (i === dead) continue;
       local.makeRotationZ(spin + x).scale(size.setScalar(r)).setPosition(x, y, z);
       this.mesh.setMatrixAt(this.mesh.count++, m4.multiplyMatrices(hull, local));
     }
@@ -377,11 +379,11 @@ export class Fleet {
     this.mesh.count = 0;
   }
   /** spin: 프로펠러의 각도. 멈춘 기체면 null. */
-  put({ x, y, z, yaw, pitch = 0, bank = 0 }: Pose, spin: number | null, scale = 1): void {
+  put({ x, y, z, yaw, pitch = 0, bank = 0 }: Pose, spin: number | null, scale = 1, dead = -1): void {
     if (this.mesh.count >= this.mesh.instanceMatrix.count) return;
     this.at.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(pitch, yaw, bank)), size.setScalar(scale));
     this.mesh.setMatrixAt(this.mesh.count++, this.at);
-    if (spin !== null) this.discs.add(this.at, this.kind, spin);
+    if (spin !== null) this.discs.add(this.at, this.kind, spin, dead);
   }
   end(): void {
     this.mesh.visible = this.mesh.count > 0;
