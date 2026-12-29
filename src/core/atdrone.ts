@@ -1,3 +1,4 @@
+import { drainOf, lockOf, turnOf } from './atescale';
 import { armorZone, forwardOf, rayVehicle, VEHICLES, type ArmorZone, type Vehicle } from './antitank';
 import { clamp, damp, dirFromAngles, wrapAngle, yawTo, type Vec3 } from './math';
 import { rayWorld, type Solid } from './solids';
@@ -72,6 +73,8 @@ export class AttackDrone {
   spot: DroneSpot = 'top';
   dives = 0;
   kills = 0;
+  /** 적 재밍의 세기 0..1. 배터리가 빨리 닳고 락이 짧고 무뎌진다. */
+  jam = 0;
   private age = 0;
 
   get active(): boolean {
@@ -111,7 +114,7 @@ export class AttackDrone {
     if (!this.active) return null;
     const ram = this.phase === 'dive';
     this.age += dt;
-    this.battery = Math.max(0, this.battery - dt);
+    this.battery = Math.max(0, this.battery - dt * drainOf(this.jam));
     // 쫓을 차 없이 돌진하면 몇 초 만에 떨어진다
     if (ram && !this.target?.alive) this.battery = Math.min(this.battery, DRONE.reach);
     if (!this.battery) return this.end({ t: 'expire', at: this.at });
@@ -168,7 +171,7 @@ export class AttackDrone {
       const [x, y, z] = [v.x - this.x, 1 - this.y, v.z - this.z];
       const far = Math.hypot(x, y, z);
       const k = (x * d.x + y * d.y + z * d.z) / (far || 1);
-      if (far < DRONE.lock.range && k > near) [best, near] = [v, k];
+      if (far < DRONE.lock.range * lockOf(this.jam) && k > near) [best, near] = [v, k];
     }
     return best;
   }
@@ -179,7 +182,7 @@ export class AttackDrone {
     const f = forwardOf(v.heading);
     const t = Math.hypot(v.x - this.x, v.z - this.z) / DRONE.ram;
     const [x, y, z] = [v.x + f.x * v.speed * t - this.x, VEHICLES[v.kind].h - this.y, v.z + f.z * v.speed * t - this.z];
-    const max = DRONE.lock.turn * dt;
+    const max = DRONE.lock.turn * turnOf(this.jam) * dt;
     this.yaw = wrapAngle(this.yaw + clamp(wrapAngle(yawTo(x, z) - this.yaw), -max, max));
     this.pitch += clamp(Math.atan2(y, Math.hypot(x, z)) - this.pitch, -max, max);
   }

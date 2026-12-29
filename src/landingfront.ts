@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { extra } from './beach';
 import { CRAFTS, type Shot } from './core/landing';
 import { LANDING_ACT, LandingAct, type ActEvent } from './core/landingact';
+import { boomsIn } from './core/landingwave';
 import { SHORE } from './core/landmap';
 import { clamp, damp, lerp, type Vec3 } from './core/math';
 import { PHYS } from './core/physics';
@@ -109,9 +110,16 @@ export class LandingFront {
   /* ---------- 진행 ---------- */
   step(dt: number): void {
     const { act, game } = this;
+    const from = act.t;
     for (const e of act.step(dt)) this.on(e);
     if (!this.offshore) return;
     const { sound } = game;
+    // 둘레의 물결에서 배가 맞고 해안이 잇따라 터지는 소리
+    for (const b of boomsIn(from, act.t)) {
+      const [d, pan] = game.distPan(b.x, b.y, b.z);
+      sound.explosion(d * 0.6, pan, true);
+      sound.shell(d * 0.6, pan);
+    }
     sound.engine(0.12 + 0.3 * ((act.qte.speed - 0.6) / 0.8), 0.95);
     this.wake(dt);
     if (act.act > 1) this.guns(dt);

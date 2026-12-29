@@ -391,6 +391,63 @@ export class Fleet {
   }
 }
 
+/** 멀리서 본 수송기: 모양만 남긴 저폴리. 크기와 색은 가까운 기체와 같다. */
+export function farTransportGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder();
+  const { base: P, dark: D, metal: S } = LIVERY.transport!;
+  const add = (axis: Axis, s: readonly Station[], c: number, seg = 6): void => void b.geo(loft(axis, s, seg), I, c, 1, true);
+  add('z', [[-8.6, 0.3, 0.3, 0, -0.2], [-6.4, 1.3, 1.36], [3, 1.34, 1.42], [10.4, 0.16, 0.3, 0, 0.7]], P);
+  for (const s of [-1, 1]) {
+    add('x', [[s * 0.8, 2.1, 0.36, -1.2, -0.5], [s * 14, 0.5, 0.07, -0.2, 0.56]], D, 4);
+    add('x', [[s * 0.1, 1.1, 0.1, 9, 0.8], [s * 4.4, 0.6, 0.06, 9.2, 0.9]], P, 4);
+    b.b(s * 4.4, -0.1, -2.8, 1.4, 1.4, 4, S);
+  }
+  add('y', [[0.7, 1.5, 0.1, 8.7], [3.6, 0.5, 0.04, 9.6]], P, 4);
+  // 항법등은 멀어도 점으로 남게 크게 단다
+  return b.b(-14, 0.6, -0.3, 0.8, 0.5, 0.8, NAV_L).b(14, 0.6, -0.3, 0.8, 0.5, 0.8, NAV_R).b(0, 1.1, 10.6, 0.6, 0.6, 0.6, NAV_T).build();
+}
+/** 멀리서 본 낙하산: 여덟 폭 천과 줄 넷, 매달린 병사를 한 덩이로. 원점은 발밑이다. */
+export function farChuteGeo(cloth: number): THREE.BufferGeometry {
+  const b = new GeoBuilder();
+  const { r, rim, top } = CHUTE;
+  b.geo(new THREE.SphereGeometry(r, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, (top - rim) / r, 1), new THREE.Matrix4().makeTranslation(0, rim, 0), 0xffffff, 1, true);
+  for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) b.limb(x * 0.2, 1.6, 0, x * r, rim, z * r, 0.03, 0.03, 0x6d6a62, 3, 0);
+  return b.b(0, 1.1, 0, 0.5, 0.9, 0.4, cloth).b(0, 0.42, 0, 0.36, 0.84, 0.3, cloth).b(0, 1.68, 0, 0.3, 0.3, 0.3, 0x2f2a26).build();
+}
+/**
+ * 멀리 있는 것 여럿: 간략한 모양 하나를 되풀이해 드로우콜 한 번에 그린다.
+ * haze: 거리 안개의 배율(먼 대형이 안개에 다 묻히지 않게 줄인다), lamps: 가장 밝은 면이 스스로 빛나는 정도
+ */
+export class Swarm {
+  readonly mesh: THREE.InstancedMesh;
+  constructor(geo: THREE.BufferGeometry, max: number, { emissive = 0x0c0e11, haze = 1, lamps = 0, side = THREE.FrontSide as THREE.Side } = {}) {
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive, side });
+    mat.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * step(0.98, max(vColor.r, vColor.g)) * ${lamps.toFixed(2)};`)
+        .replace('#include <fog_fragment>', `#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor(normalize(vFogRay)), hazeAmount(vFogRay * ${haze.toFixed(2)}));\n#endif`);
+    };
+    mat.customProgramCacheKey = () => `swarm:${haze}:${lamps}`;
+    this.mesh = new THREE.InstancedMesh(geo, mat, max);
+    this.mesh.frustumCulled = false;
+  }
+  begin(): void {
+    this.mesh.count = 0;
+  }
+  /** w, h: 옆과 위로 늘이는 배율. 접힌 천과 주저앉은 천에 쓴다. */
+  put({ x, y, z, yaw, pitch = 0, bank = 0 }: Pose, w = 1, h = 1, color?: THREE.Color): void {
+    if (this.mesh.count >= this.mesh.instanceMatrix.count) return;
+    this.mesh.setMatrixAt(this.mesh.count, m4.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(pitch, yaw, bank)), size.set(w, h, w)));
+    if (color) this.mesh.setColorAt(this.mesh.count, color);
+    this.mesh.count++;
+  }
+  end(): void {
+    this.mesh.visible = this.mesh.count > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+}
+
 /** 날아가는 탄: 꼬리를 끄는 빛줄기 */
 export class Shots {
   readonly mesh: THREE.InstancedMesh;

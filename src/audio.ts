@@ -1005,6 +1005,24 @@ export class Sound {
     this.hiss(o, t, 0.5, 'highpass', [[0, 900], [0.5, 2600]], 0.9);
     this.tone(o, t, 0.12, 'square', [[0, 1200], [0.12, 220]], 0.3);
   }
+  /** 재밍: 지지직 끊기는 잡음과 미끄러지는 휘파람. k: 세기 0..1 */
+  jam(k = 1): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.1 + 0.24 * k, 0, 0.1);
+    for (let i = 0, at = 0; i < 3 + Math.round(k * 9); i++, at += 0.04 + Math.random() * 0.12) this.hiss(o, t + at, 0.03 + Math.random() * 0.07, 'bandpass', [[0, 1400 + Math.random() * 3200]], 0.9, 1.6);
+    this.tone(o, t, 0.5 + k * 0.7, 'sawtooth', [[0, 2600], [0.3, 700], [0.5 + k * 0.7, 1900]], 0.12);
+  }
+  /** 중장갑 경보: 두꺼운 쇠판이 울리는 낮은 두 박자 */
+  plate(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.42, 0.1, 0.5);
+    for (const at of [0, 0.55]) {
+      for (const f of [92, 231, 377]) this.tone(o, t + at, 0.5, 'triangle', [[0, f], [0.5, f * 0.9]], f < 100 ? 0.8 : 0.22);
+      this.hiss(o, t + at, 0.08, 'bandpass', [[0, 900]], 0.5);
+    }
+  }
   /** 소이탄이 깨진다: 유리 조각 소리와 확 번지는 불길 */
   ignite(dist: number, pan: number): void {
     const t = this.now();

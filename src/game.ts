@@ -1697,7 +1697,7 @@ export class Game {
       phase: this.phase,
       mode: this.mode,
       // 대본이 흐르는 동안 craft는 실제 뱃전의 자리다
-      landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state() },
+      landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 } },
       landingAct: this.boat.act.state(),
       // campaign12 아래의 것과 같다. 하늘 막의 상태를 바로 읽는 검증 도구를 위한 지름길이다.
       airdrop: this.six.airdrop.state(),
@@ -2232,6 +2232,8 @@ export class Game {
     atkMinePlace: (x?: number, z?: number): number | null => this.six.antitank.placeMine(x, z),
     /** 장전된 지뢰를 바로 터뜨린다. id를 비우면 가장 가까운 것. */
     atkMineBlast: (id?: number): number | null => this.six.antitank.blastMine(id),
+    /** 전술 단계(1~3)를 읽는다. n을 주면 파도는 그대로 두고 단계만 옮긴다. */
+    atkStage: (n?: number) => this.six.antitank.stage(n),
     atkKill: (n?: number): number => this.six.antitank.kill(n),
     atkDamage: (n: number): boolean => this.six.antitank.on && this.wound(n),
     completeAntitank: (): boolean => this.six.antitank.complete(),

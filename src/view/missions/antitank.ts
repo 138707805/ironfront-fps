@@ -19,6 +19,7 @@ const one = new THREE.Vector3(1, 1, 1);
 const size = new THREE.Vector3();
 const none = new THREE.Matrix4().makeScale(0, 0, 0);
 const color = new THREE.Color();
+const HEAVY_TINT = new THREE.Color(0.62, 0.72, 0.8);
 const at = (m: THREE.Matrix4, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.Matrix4 =>
   m.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(rx, ry, rz)), one);
 
@@ -53,6 +54,20 @@ function droneGeo(): THREE.BufferGeometry {
   }
   return b.build();
 }
+/** 반응장갑: 전차 겉에 벽돌처럼 붙인 폭약 상자. 차체와 포탑에 따로 붙는다. */
+function brickGeo(part: 'hull' | 'turret'): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.3);
+  const brick = (x: number, y: number, z: number, w: number, h: number, d: number, rx = 0, ry = 0): void => void b.b(x, y, z, w, h, d, 0x5f6650, rx, ry).b(x, y, z, w * 0.5, h * 1.04, d * 1.04, 0x3e4436, rx, ry);
+  for (const s of [-1, 1]) {
+    if (part === 'hull') for (let i = 0; i < 6; i++) brick(s * 1.56, 1.02, -2 + i * 0.82, 0.18, 0.5, 0.74);
+    else for (const z of [-0.6, 0.12, 0.84]) brick(s, 0.4, z, 0.2, 0.46, 0.62, 0, s * 0.14);
+  }
+  if (part === 'hull') for (const x of [-0.7, 0, 0.7]) {
+    for (const k of [0, 1]) brick(x, 1.42 - k * 0.3, -1.95 - k * 0.48, 0.62, 0.16, 0.5, -0.56);
+    brick(x, 1.2, 2.72, 0.62, 0.46, 0.16);
+  }
+  return b.build();
+}
 const ARMS = [[-0.32, -0.32], [0.32, -0.32], [-0.32, 0.32], [0.32, 0.32]] as const;
 const MINES = MINE.count + WAVES.length - 1;
 
@@ -79,6 +94,8 @@ export class ArmorView {
   private readonly hulls: Record<VehicleKind, THREE.InstancedMesh>;
   private readonly tops: Record<VehicleKind, THREE.InstancedMesh>;
   private readonly tracks: THREE.InstancedMesh;
+  /** 반응장갑이 붙은 전차만큼만 그린다: 차체와 포탑 */
+  private readonly bricks: readonly [THREE.InstancedMesh, THREE.InstancedMesh];
   private readonly rolls = new THREE.InstancedBufferAttribute(new Float32Array(TANKS * 2), 1);
   private readonly rockets: THREE.InstancedMesh;
   private readonly shells: THREE.InstancedMesh;
@@ -97,6 +114,7 @@ export class ArmorView {
     const track = trackGeo();
     track.setAttribute('aRoll', this.rolls);
     this.tracks = pool(group, track, trackMaterial(), TANKS * 2, false);
+    this.bricks = [pool(group, brickGeo('hull'), mat, TANKS, false), pool(group, brickGeo('turret'), mat, TANKS, false)];
     this.rockets = pool(group, rocketGeo(), mat, ROCKETS, false);
     this.shells = pool(group, new THREE.CylinderGeometry(0.06, 0.12, 2.2, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.7, 0.6), fog: false }), SHELLS, false);
     this.mines = pool(group, mineGeo(), mat, MINES, false);
@@ -110,6 +128,7 @@ export class ArmorView {
 
   update(m: AntitankMission, dt: number, time: number): void {
     const used = { car: 0, tank: 0 };
+    for (const mesh of this.bricks) mesh.count = 0;
     for (const v of m.vehicles) {
       const i = used[v.kind]++;
       this.place(m, v, i, dt, time);
@@ -170,9 +189,19 @@ export class ArmorView {
       at(top, v.x + t * 1.9, Math.max(0.4, RING.tank + 8.6 * t - 8.2 * t * t), v.z + t * 1.7, t * 1.9, v.turretYaw + t * 1.6, t * 1.5);
     }
     this.tops[v.kind].setMatrixAt(i, top);
+    if (v.era > 0) {
+      // 불에 탈수록 검붉어진다
+      color.setRGB(1, 0.35 + v.era * 0.65, 0.25 + v.era * 0.75);
+      this.bricks.forEach((mesh, k) => {
+        mesh.setMatrixAt(mesh.count, k ? top : body);
+        mesh.setColorAt(mesh.count++, color);
+      });
+    }
     // 맞은 순간 번쩍이고, 타 버리면 검게 그을린다
     const hot = Math.max(0, 1 - (m.time - v.hurtAt) * 6);
     color.setScalar(v.alive ? 1 + hot * 1.5 : 0.2 + Math.max(0, 0.6 - age * 0.3));
+    // 중장갑은 한 톤 어둡고 차갑다
+    if (v.heavy) color.multiply(HEAVY_TINT);
     this.hulls[v.kind].setColorAt(i, color);
     this.tops[v.kind].setColorAt(i, color);
     if (v.kind === 'car') return;
@@ -189,6 +218,7 @@ export class ArmorView {
   reset(): void {
     this.rolled.clear();
     this.mines.count = this.lamps.count = this.drone.count = this.rotors.count = 0;
+    for (const mesh of this.bricks) mesh.count = 0;
     for (const mesh of [...Object.values(this.hulls), ...Object.values(this.tops), this.tracks]) {
       for (let i = 0; i < mesh.instanceMatrix.count; i++) mesh.setMatrixAt(i, none);
       mesh.count = 0;

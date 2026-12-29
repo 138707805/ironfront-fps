@@ -7479,3 +7479,64 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     visibility: hidden;
   }
 }
+/* 제10막의 전술 단계: 파도와 남은 장갑 사이에 단계와 재밍, 임무 줄 아래에 무엇으로 막을지 */
+#atk-hud .tactic {
+  margin-top: 1px;
+  font-size: 14px;
+  color: var(--amber);
+}
+#atk-hud[data-stage="1"] .tactic {
+  color: var(--dim);
+}
+#atk-hud [data-testid="atk-stage"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#atk-hud[data-stage="2"] [data-testid="atk-stage"] {
+  color: var(--amber);
+}
+#atk-hud[data-stage="3"] [data-testid="atk-stage"],
+#atk-hud [data-testid="atk-jam"] {
+  color: #ff7a60;
+}
+@media (min-width: 1100px) {
+  #atk-hud .aim {
+    width: 580px;
+  }
+}
+/* 좁은 화면에서는 단계가 바뀐 직후에만 임무 줄 자리에 전술을 띄운다 */
+@media (max-width: 760px), (max-height: 480px) {
+  #atk-hud .pair {
+    gap: 8px;
+    font-size: 13px;
+    letter-spacing: -0.02em;
+  }
+  #atk-hud .tactic {
+    font-size: 13.5px;
+  }
+  #atk-hud:not(.brief) .tactic,
+  #atk-hud.brief .goal {
+    display: none;
+  }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  #atk-hud .pair {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+  /* 단계와 재밍은 둘째 줄을 함께 쓴다 */
+  #atk-hud [data-testid="atk-stage"] {
+    order: 1;
+    flex: 1 1 62%;
+    text-align: left;
+  }
+  #atk-hud [data-testid="atk-jam"] {
+    order: 2;
+  }
+  .touch #atk-gear {
+    top: calc(152px + var(--st));
+  }
+  [data-sky="antitank"] #killfeed {
+    top: calc(204px + var(--st));
+  }
+}

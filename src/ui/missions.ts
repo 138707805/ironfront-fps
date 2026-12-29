@@ -2,8 +2,9 @@ import type * as THREE from 'three';
 import { AA_KINDS, AA_SPECS, rangeOf, type AaNo, type AaPlayer, type AaTarget } from '../core/aaplayer';
 import type { Airdrop } from '../core/airdrop';
 import { DRONE, SPOT_TEXT } from '../core/atdrone';
+import { stageOf } from '../core/atescale';
 import { MINE, mineProgress } from '../core/atmine';
-import { ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
+import { labelOf, ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
 import { BOMBER, type Bomber } from '../core/bomber';
 import { DOORS, sectorAt, SECTORS, type CqbMission } from '../core/cqb';
 import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
@@ -328,13 +329,18 @@ const SIGHT_TEXT: Record<ArmorZone, string> = { front: '정면 · 도탄', side:
 /** 제10막: 발사기와 조준경, 부위 판정, 다가오는 장갑 */
 export class AtkUi extends SkyUi {
   private hitEnd = 0;
+  private briefEnd = 0;
   private readonly pits = [...this.hud.querySelectorAll<HTMLElement>('.lock-on.pit')];
   constructor() {
     super('atk');
   }
   override reset(): void {
     super.reset();
-    this.hitEnd = 0;
+    this.hitEnd = this.briefEnd = 0;
+  }
+  /** 단계가 바뀐 뒤 얼마간은 좁은 화면에서도 임무 줄 대신 전술 안내를 띄운다 */
+  brief(time: number): void {
+    this.briefEnd = time + 7;
   }
   strike(zone: ArmorZone, killed: boolean, time: number): void {
     this.note(ZONE_TEXT[zone], zone, killed, time);
@@ -361,7 +367,14 @@ export class AtkUi extends SkyUi {
     bar(load, l.loaded ? 1 : busy ? 1 - l.reloadT / ROCKET.reload : 0);
     text(this.q('wave'), `파도 ${Math.max(1, m.wave)}/${WAVES.length}`);
     text(this.q('targets'), `남은 장갑 ${m.left}`);
-    text(this.q('objective'), m.done ? '교차로를 지켰습니다' : m.failed ? '쓰러졌습니다' : feed ? '드론으로 전차를 들이받으세요' : lob && sight && sight.range < 28 ? '소이탄이 닿습니다. 차체에 던지세요' : m.alive.length && m.drone.count ? '자폭 드론을 띄우거나 옆과 뒤를 쏘세요' : !l.left ? '보급이 올 때까지 엄폐하세요' : m.alive.length ? '옆과 뒤의 약점을 노리세요' : '동쪽 도로를 살피세요');
+    const { no, label, tactic, jam } = stageOf(m.stage);
+    text(this.q('stage'), label);
+    text(this.q('tactic'), tactic);
+    this.q('jam').hidden = !jam;
+    text(this.q('jam'), `재밍 ${Math.round(jam * 100)}%`);
+    this.hud.dataset.stage = String(no);
+    this.hud.classList.toggle('brief', m.time < this.briefEnd && !m.over);
+    text(this.q('objective'), m.done ? '교차로를 지켰습니다' : m.failed ? '쓰러졌습니다' : feed ? (jam ? '재밍 — 배터리가 빨리 닳고 피해가 줄어듭니다' : '드론으로 전차를 들이받으세요') : lob && sight && sight.range < 28 ? '소이탄이 닿습니다. 차체에 던지세요' : m.alive.some((v) => v.heavy) ? (m.mines.left ? '중장갑 전차의 길목에 지뢰를 묻으세요' : '중장갑 전차를 불길로 막고 옆과 뒤를 쏘세요') : no === 1 && m.alive.length && m.drone.count ? '자폭 드론을 띄우거나 옆과 뒤를 쏘세요' : !l.left ? '보급이 올 때까지 엄폐하세요' : m.alive.length ? '옆과 뒤의 약점을 노리세요' : '동쪽 도로를 살피세요');
 
     const on = sight?.hit ? sight.zone : '';
     this.hud.dataset.zone = on;
@@ -384,7 +397,7 @@ export class AtkUi extends SkyUi {
     const mark = this.q('focus');
     this.pin(mark, v && { x: v.x, y: 1.1, z: v.z }, cam, !!feed);
     if (v) {
-      text(mark.lastElementChild!, VEHICLES[v.kind].label + (feed ? ` ${Math.round(far!)}m` : ''));
+      text(mark.lastElementChild!, labelOf(v) + (feed ? ` ${Math.round(far!)}m` : ''));
       mark.style.setProperty('--s', `${Math.round(clamp((innerHeight * 3.4) / far! / Math.tan((cam.fov * Math.PI) / 360), 26, 260))}px`);
     }
     this.fpv(q, feed);
