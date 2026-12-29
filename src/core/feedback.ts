@@ -3,7 +3,7 @@ import { clamp, wrapAngle, yawTo } from './math';
 /** 시선 기준 방위각(도). 0 = 정면, +90 = 오른쪽, ±180 = 뒤. */
 export const bearing = (yaw: number, dx: number, dz: number): number => (-wrapAngle(yawTo(dx, dz) - yaw) * 180) / Math.PI;
 
-export const ARC_TIME = 1;
+export const ARC_TIME = 1.2;
 export const MAX_ARCS = 3;
 const MERGE_DEG = 28;
 export const HEAVY_DAMAGE = 25;

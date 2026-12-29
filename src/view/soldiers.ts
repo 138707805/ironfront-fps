@@ -281,9 +281,11 @@ export class SoldierView {
         trs(b, 0, -THIGH, 0, knee, 0, 0).premultiply(a);
         mesh.shin.setMatrixAt(i * 2 + side, b);
       }
-      // 피격 섬광
-      const hurt = 1 + Math.max(0, 1 - (now - s.hurtAt) * 9) * 2.4;
-      flash.setScalar(hurt);
+      // 피격 섬광. 적은 붉게 번쩍여 맞았는지 멀리서도 보인다.
+      const foe = s.team === 'enemy';
+      const hurt = Math.max(0, 1 - (now - s.hurtAt) * (foe ? 5 : 9));
+      if (foe) flash.setRGB(1 + hurt * 4.5, 1 - hurt * 0.6, 1 - hurt * 0.7);
+      else flash.setScalar(1 + hurt * 2.4);
       mesh.torso.setColorAt(i, flash);
       mesh.head.setColorAt(i, flash);
       mesh.arms.setColorAt(i, flash);

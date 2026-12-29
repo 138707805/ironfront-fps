@@ -17,7 +17,7 @@ import { HALF_X, HALF_Z, type Layout, type Rect } from './layout';
 import { hurtJammer, jamming, JAMMER, JAMMERS, makeJammer, type Jammer } from './jammer';
 import { clamp, dirFromAngles, lerp, mulberry32, other, yawTo, type Rng, type Team, type Vec3 } from './math';
 import { Nav } from './nav';
-import { makeBody, PHYS, stepBody, type Body } from './physics';
+import { leap, makeBody, PHYS, stepBody, type Body } from './physics';
 import { chestOf, covers, hurtPillbox, makePillbox, PILLBOX, stepPillbox, type Pillbox } from './pillbox';
 import { SMOKE, SmokeField } from './smoke';
 import { blocked, rayWorld, type Material, type RayHit, type Solid } from './solids';
@@ -93,6 +93,8 @@ export interface Soldier extends Body {
   diedAt: number;
   shotAt: number;
   hurtAt: number;
+  /** 플레이어가 마지막으로 맞힌 시각 */
+  taggedAt: number;
   spawnAt: number;
   kills: number;
   deaths: number;
@@ -165,9 +167,10 @@ export type GameEvent =
   | { t: 'fire'; ev: 'ignite' | 'pop' | 'done'; at: Vec3 }
   | { t: 'throw'; id: ThrowableId }
   | { t: 'spawn'; who: Soldier }
-  | { t: 'land'; speed: number }
+  /** leapt: 슬점으로 날았다 */
+  | { t: 'land'; speed: number; leapt: boolean }
   | { t: 'end'; winner: Team }
-  | { t: 'dry' | 'reload' | 'reloaded' | 'switch' | 'jump' | 'slide' | 'bounce' };
+  | { t: 'dry' | 'reload' | 'reloaded' | 'switch' | 'jump' | 'slide' | 'slidejump' | 'bounce' };
 
 export interface LiveGrenade extends Grenade {
   by: Soldier;
@@ -307,7 +310,7 @@ export class Sim {
     return {
       ...makeBody(0, 0, 0), id: this.soldiers.length, name, team, brain, loadout,
       yaw: 0, pitch: 0, hp: MAX_HP, alive: true, ads: 0, respawnT: 0,
-      diedAt: -99, shotAt: -99, hurtAt: -99, spawnAt: 0, kills: 0, deaths: 0, garrison: false, chute: false,
+      diedAt: -99, shotAt: -99, hurtAt: -99, taggedAt: -99, spawnAt: 0, kills: 0, deaths: 0, garrison: false, chute: false,
     };
   }
 
@@ -645,6 +648,15 @@ export class Sim {
     this.events.push({ t: 'wire' });
   }
 
+  /** 지금 미끄러지는 중이면 그 자리에서 슬점한다 */
+  slideJump(): boolean {
+    const p = this.player;
+    if (!p.alive || !p.grounded || p.slideT <= 0) return false;
+    leap(p);
+    this.events.push({ t: 'slidejump' });
+    return true;
+  }
+
   private stepPlayer(dt: number, i: PlayerInput): void {
     const p = this.player;
     if (!p.alive) {
@@ -668,6 +680,7 @@ export class Sim {
       mx /= l;
       mz /= l;
     }
+    const flying = p.slideJumpAir;
     const r = stepBody(
       p,
       { dirX: cos * mx - sin * mz, dirZ: -sin * mx - cos * mz, sprint, ads: i.ads, jump: i.jump, slide: i.slide, pace: this.paceOf(p) },
@@ -675,9 +688,9 @@ export class Sim {
       this.solids,
     );
     this.scratch(p, dt);
-    if (r.jumped) this.events.push({ t: 'jump' });
+    if (r.jumped) this.events.push({ t: r.leapt ? 'slidejump' : 'jump' });
     if (r.slid) this.events.push({ t: 'slide' });
-    if (r.landed > 2) this.events.push({ t: 'land', speed: r.landed });
+    if (r.landed > 2) this.events.push({ t: 'land', speed: r.landed, leapt: flying });
 
     this.smokeT -= dt;
     this.flashT -= dt;
@@ -800,6 +813,7 @@ export class Sim {
     const dmg = raw * guard * (by.brain ? (v.brain ? BOT_VS_BOT : BOT_VS_PLAYER) * (v.chute ? BOT_VS_CHUTE : 1) : 1);
     v.hp = green ? Math.max(1, v.hp - dmg) : v.hp - dmg;
     v.hurtAt = this.time;
+    if (by === this.player) v.taggedAt = this.time;
     const lethal = v.hp <= 0;
     this.events.push({ t: 'hit', by, victim: v, damage: dmg, head, lethal, from: { x: from.x, y: from.y, z: from.z }, cause });
     if (v.brain && this.time > v.brain.staggerAt + STAGGER_GAP) v.brain.staggerAt = this.time;

@@ -1103,16 +1103,33 @@ export class Sound {
     const t = this.now();
     if (t >= 0) this.hiss(this.out(0.15, 0, 0), t, 0.13, 'bandpass', [[0, 420], [0.12, 950]], 1, 0.7, 0.02);
   }
-  land(): void {
+  /** 슬점: 바람을 가르는 소리와 발 구르는 소리 */
+  slidejump(): void {
     const t = this.now();
     if (t < 0) return;
-    const o = this.out(0.34, 0, 0);
-    this.tone(o, t, 0.12, 'sine', [[0, 125], [0.12, 42]], 1);
-    this.hiss(o, t, 0.1, 'lowpass', [[0, 850], [0.1, 200]], 0.8);
+    const o = this.out(0.42, 0, 0.12);
+    this.hiss(o, t, 0.46, 'bandpass', [[0, 380], [0.12, 1900], [0.46, 520]], 1, 0.9, 0.05);
+    this.hiss(o, t + 0.04, 0.3, 'highpass', [[0, 2600], [0.3, 4200]], 0.22, 0.6, 0.06);
+    this.tone(o, t, 0.13, 'sine', [[0, 150], [0.13, 58]], 0.7);
   }
+  /** speed: 떨어진 속도(m/s). 빠를수록 크고 낮게 울린다. */
+  land(speed = 5.8): void {
+    const t = this.now();
+    if (t < 0) return;
+    const k = Math.min(1.8, speed / 5.8);
+    const d = 0.12 * k;
+    const o = this.out(0.34 * k, 0, 0);
+    this.tone(o, t, d, 'sine', [[0, 125], [d, 42 / k]], 1);
+    this.hiss(o, t, d, 'lowpass', [[0, 850], [d, 200]], 0.8);
+  }
+  /** 바닥을 긁는 마찰음: 쓸리는 소리에 거친 알갱이가 섞인다 */
   slide(): void {
     const t = this.now();
-    if (t >= 0) this.hiss(this.out(0.3, 0, 0.08), t, 0.62, 'bandpass', [[0, 1500], [0.6, 420]], 1, 0.6, 0.04);
+    if (t < 0) return;
+    const o = this.out(0.36, 0, 0.08);
+    this.hiss(o, t, 0.62, 'bandpass', [[0, 1500], [0.6, 420]], 1, 0.6, 0.04);
+    this.hiss(o, t, 0.6, 'lowpass', [[0, 520], [0.6, 150]], 0.8, 0.8, 0.03);
+    for (let i = 0; i < 5; i++) this.hiss(o, t + 0.04 + i * 0.1 + Math.random() * 0.05, 0.05, 'bandpass', [[0, 2600 + Math.random() * 1400], [0.05, 1300]], 0.45 - i * 0.07, 2.5);
   }
 
   private chord(notes: readonly number[], gap: number, dur: number, type: OscillatorType, vol: number): void {
