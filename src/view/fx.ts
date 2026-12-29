@@ -18,7 +18,7 @@ const BLASTS = 8;
 /** 적 수류탄 하나에 고리 두 개 (위험 범위 + 줄어드는 신관) */
 const MARKS = 8;
 
-interface Emit {
+export interface Emit {
   x: number;
   y: number;
   z: number;
@@ -321,10 +321,10 @@ export class Fx {
   }
 
   /** light: 총구 화염이 주변을 비추는 세기 (0이면 끔) */
-  muzzle(p: THREE.Vector3, size: number, light: number): void {
+  muzzle(p: THREE.Vector3, size: number, light: number, life = 0.05): void {
     if (size > 0) {
       const s = size * (0.8 + Math.random() * 0.5);
-      this.flare(p, s, s, Math.random() * 6.28, 0.05, 0xffffff);
+      this.flare(p, s, s, Math.random() * 6.28, life, 0xffffff);
     }
     this.emit({ x: p.x, y: p.y, z: p.z, vy: 0.5, life: 0.4, size: 0.14, grow: 1.3, color: 0xcabfb4, alpha: 0.28, drag: 2 });
     if (light > this.muzzleLight.intensity) {

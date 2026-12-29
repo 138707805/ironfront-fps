@@ -10,6 +10,7 @@ import { STAGES, type Frontline, type StageStatus } from '../core/frontline';
 import { clamp, type Vec3 } from '../core/math';
 import type { Pillbox } from '../core/pillbox';
 import { MAX_GRENADES, PLAYER_RESPAWN, SPAWN_IDS, type Cause, type Sim, type Soldier, type SpawnId } from '../core/sim';
+import { markerAlpha, markerSize, pulseAt, THREAT, type Dot, type Marker } from '../core/threat';
 import { THROWABLE_ORDER, THROWABLES, type ThrowableId } from '../core/throwables';
 import { scoped, spreadOf, WEAPONS } from '../core/weapons';
 
@@ -90,6 +91,8 @@ export class Hud {
   private readonly cross = $('crosshair');
   readonly arcs = new HitArcs();
   private readonly fans: SVGGElement[];
+  /** 보이는 적의 머리 위에 세우는 표시 */
+  private readonly foes: HTMLElement[];
   private lensFov = 0;
   private readonly deploy = $('respawn').querySelector('canvas')!.getContext('2d')!;
   private readonly spots: Record<SpawnId, HTMLButtonElement>;
@@ -114,7 +117,7 @@ export class Hud {
   constructor(layout: Layout, onSpawn: (id: SpawnId) => void, onConfirm: () => void) {
     // 방향 호: 50° 부채꼴 + 바깥 테두리
     const at = (r: number, deg: number): string => `${(Math.sin((deg * Math.PI) / 180) * r).toFixed(1)} ${(-Math.cos((deg * Math.PI) / 180) * r).toFixed(1)}`;
-    $('hitdir').insertAdjacentHTML('beforeend', `<g><path fill="url(#hd)" d="M0 0L${at(176, -27)}A176 176 0 0 1 ${at(176, 27)}Z"/><path class="edge" d="M${at(150, -21)}A150 150 0 0 1 ${at(150, 21)}"/><path class="tip" d="M0 -172l9 13h-18Z"/></g>`.repeat(MAX_ARCS));
+    $('hitdir').insertAdjacentHTML('beforeend', `<g><path fill="url(#hd)" d="M0 0L${at(176, -27)}A176 176 0 0 1 ${at(176, 27)}Z"/><path class="rim" d="M${at(150, -21)}A150 150 0 0 1 ${at(150, 21)}"/><path class="edge" d="M${at(150, -21)}A150 150 0 0 1 ${at(150, 21)}"/><path class="tick" d="M0 -136V-166"/><path class="tip" d="M0 -186l11 17h-22Z"/></g>`.repeat(MAX_ARCS));
     this.fans = [...$('hitdir').querySelectorAll<SVGGElement>(':scope > g')];
     this.spots = Object.fromEntries(SPAWN_IDS.map((id, i) => {
       const el = document.createElement('button');
@@ -135,6 +138,14 @@ export class Hud {
       m.className = 'marker';
       m.innerHTML = `<b><span>${p.id}</span></b><small></small>`;
       $('markers').append(m);
+      return m;
+    });
+    this.foes = Array.from({ length: THREAT.markers }, () => {
+      const m = document.createElement('i');
+      m.dataset.testid = 'foe-marker';
+      m.hidden = true;
+      m.innerHTML = '<svg viewBox="0 0 16 16"><path d="M1 2 8 5.500 15 2 8 15Z"/></svg>';
+      $('foe-markers').append(m);
       return m;
     });
     $('frontline').querySelector('ol')!.innerHTML = STAGES.map((s) => `<li><i></i><b>${s.point}</b><small></small></li>`).join('');
@@ -288,7 +299,7 @@ export class Hud {
     el.classList.add('deny');
   }
 
-  update(sim: Sim, dt: number, cam: THREE.PerspectiveCamera, look: { foe: number; assist: boolean; range: number }): void {
+  update(sim: Sim, dt: number, cam: THREE.PerspectiveCamera, look: { foe: number; assist: boolean; range: number }, threat: { dots: readonly Dot[]; markers: readonly Marker[] }): void {
     const p = sim.player;
     const g = p.loadout;
     const W = window.innerWidth;
@@ -379,7 +390,7 @@ export class Hud {
     this.fans.forEach((g, i) => {
       const a = this.arcs.list[i];
       g.classList.toggle('heavy', !!a?.heavy);
-      g.style.opacity = a ? Math.min(1, (1 - (sim.time - a.at) / ARC_TIME) * 1.6).toFixed(2) : '0';
+      g.style.opacity = a ? Math.min(1, (1 - (sim.time - a.at) / ARC_TIME) * 2.5).toFixed(2) : '0';
       if (a) g.style.transform = `rotate(${bearing(p.yaw, a.x - p.x, a.z - p.z).toFixed(1)}deg)`;
     });
     this.white = Math.max(0, this.white - dt * 0.85);
@@ -410,7 +421,8 @@ export class Hud {
     if (!p.alive) this.deployment(sim);
 
     this.placeMarkers(sim, cam, W, H);
-    this.minimap(sim);
+    this.placeFoes(threat.markers, lens ? H * 0.39 : Infinity, W, H);
+    this.minimap(sim, threat.dots);
   }
 
   killedBy(by: Soldier, cause: Cause): void {
@@ -591,7 +603,20 @@ export class Hud {
     }
   }
 
-  private minimap(sim: Sim): void {
+  /** within: 조준경을 볼 때 렌즈의 반경. 그 밖은 검은 테두리라 세우지 않는다. */
+  private placeFoes(markers: readonly Marker[], within: number, W: number, H: number): void {
+    this.foes.forEach((el, i) => {
+      const m = markers[i];
+      el.hidden = !m?.visible || Math.hypot(m.screenX - W / 2, m.screenY - H / 2) > within;
+      if (!m || el.hidden) return;
+      el.dataset.state = m.state;
+      el.style.setProperty('--s', `${markerSize(m.dist).toFixed(1)}px`);
+      el.style.opacity = markerAlpha(m.dist).toFixed(2);
+      el.style.transform = `translate(${m.screenX.toFixed(1)}px, ${m.screenY.toFixed(1)}px) translate(-50%, -100%)`;
+    });
+  }
+
+  private minimap(sim: Sim, dots: readonly Dot[]): void {
     const c = this.mini;
     const S = c.canvas.width;
     const p = sim.player;
@@ -620,12 +645,9 @@ export class Hud {
     };
     c.setTransform(1, 0, 0, 1, 0, 0);
     for (const s of sim.soldiers) {
-      if (!s.alive || !s.brain) continue;
+      if (!s.alive || !s.brain || s.team === 'enemy') continue;
       const [x, y] = toMap(s.x, s.z);
-      const foe = s.team === 'enemy';
-      // 적은 사격 중일 때 선명하게 드러난다
-      c.globalAlpha = foe ? (sim.time - s.shotAt < 2.5 ? 1 : 0.42) : 1;
-      c.fillStyle = foe ? '#ff4a35' : '#58b6ff';
+      c.fillStyle = '#58b6ff';
       c.strokeStyle = 'rgba(10,12,20,.85)';
       c.lineWidth = 2;
       c.save();
@@ -639,6 +661,28 @@ export class Hud {
       c.stroke();
       c.fill();
       c.restore();
+    }
+    // 드러난 적만 붉은 점으로 찍는다. 쏘는 적에게는 퍼지는 고리를 두른다.
+    const px = S / 184;
+    for (const d of dots) {
+      const [x, y] = toMap(d.x, d.z);
+      if (d.state === 'firing') {
+        const t = still.matches ? 0.5 : pulseAt(sim.time);
+        c.globalAlpha = 1 - t;
+        c.strokeStyle = '#ff5a48';
+        c.lineWidth = 2 * px;
+        c.beginPath();
+        c.arc(x, y, (d.r + 1.5 + t * 5) * px, 0, 7);
+        c.stroke();
+      }
+      c.globalAlpha = d.alpha;
+      c.fillStyle = '#ff2a1c';
+      c.strokeStyle = '#1a0504';
+      c.lineWidth = 2.5 * px;
+      c.beginPath();
+      c.arc(x, y, d.r * px, 0, 7);
+      c.stroke();
+      c.fill();
     }
     c.globalAlpha = 1;
     this.static(c, sim, toMap, S);

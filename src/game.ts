@@ -28,7 +28,7 @@ import { HDRI, iblOf } from './core/hdri';
 import { ARC_TIME, bearing, closeShake, HEAVY_DAMAGE, Hitstop, streakLabel, winLabel } from './core/feedback';
 import type { Nav } from './core/nav';
 import { raySoldier } from './core/hit';
-import { makeBody, PHYS } from './core/physics';
+import { makeBody, PHYS, type Body } from './core/physics';
 import { Radio } from './core/radio';
 import { BOT_VS_PLAYER, idleInput, makeNav, Sim, type GameEvent, type Mission, type Soldier, type SpawnId } from './core/sim';
 import { blocked, rayWorld } from './core/solids';
@@ -54,9 +54,10 @@ import { Tide } from './multiview';
 import { installFog, makeSky, setAir, SUN } from './view/atmosphere';
 import { HdriSky } from './view/hdri';
 import { Post } from './view/post';
-import { Fx } from './view/fx';
+import { Fx, type Emit } from './view/fx';
 import { SmokeView } from './view/smoke';
 import { cloudDensity, cloudRadius, SMOKE } from './core/smoke';
+import { inView, markersOf, scan, toScreen, type Dot, type Marker } from './core/threat';
 import { cycleThrowable, isThrowable, THROWABLES, WHEEL_SEC, type ThrowableId } from './core/throwables';
 import { r2 } from './missions/base';
 import { JammerView, LAMP_Y } from './view/jammers';
@@ -67,6 +68,8 @@ import { World } from './view/world';
 
 export type Phase = 'title' | 'briefing' | 'playing' | 'paused' | 'ended';
 const BASE_FOV = 75;
+/** 바닥이 단단해 미끄러지면 불티가 튀는 맵 */
+const HARD: readonly Mode[] = ['city', 'bunker', 'crossroads'];
 const MAX_DPR = 1.5;
 /** 해상도를 되돌려 올리는 횟수 제한: 올림↔내림이 반복되며 출렁이는 것을 막는다 */
 const MAX_RAISES = 3;
@@ -194,6 +197,8 @@ export class Game {
   private recover = 0;
   private sinceShot = 9;
   private stride = 0;
+  /** 앞 프레임에 미끄러지고 있었다 */
+  private sliding = false;
   private emitT = 0;
   private capTick = 0;
   private dpr = 1;
@@ -1025,7 +1030,7 @@ export class Game {
         r.clearDepth();
         r.render(this.vm.scene, this.vm.camera);
       }
-      this.hud.update(sim, dt, this.camera, { ...this.sight(), assist: !!this.aim });
+      this.hud.update(sim, dt, this.camera, { ...this.sight(), assist: !!this.aim }, this.threats());
       this.panels.update(sim);
       this.campaign.update(sim, tide.active ? tide.chapter(2) : (six.chapter ?? undefined));
       this.boardT += dt;
@@ -1192,8 +1197,10 @@ export class Game {
     const g = p.loadout.def;
     const k = smooth(0, 1, p.ads);
     const running = i.sprint && speed > 6 && p.ads < 0.1;
+    // 미끄러지면 시야가 넓어지고, 그대로 뛰면 한 번 더 벌어졌다가 착지하며 돌아온다
+    const rush = p.slideJumpAir ? (this.still.matches ? 13 : 17) : p.slideT > 0 ? 13 : running ? 6 : 0;
     const deep = optic ? (Math.atan(Math.tan((BASE_FOV * Math.PI) / 360) / optic.zoom) * 360) / Math.PI : g.adsFov;
-    const base = lerp(BASE_FOV + (running ? 6 : 0) + (p.slideT > 0 ? 4 : 0), deep, k);
+    const base = lerp(BASE_FOV + rush, deep, k);
     const target = fitFov(base, c.aspect);
     const fov = lerp(c.fov, target, p.ads > 0 ? 1 : damp(12, dt));
     if (Math.abs(fov - c.fov) > 0.01) {
@@ -1213,9 +1220,22 @@ export class Game {
         if (run) this.fx.emit({ x: p.x, y: p.y + 0.08, z: p.z, vy: 0.4, life: 0.6, size: 0.3, grow: 1.5, color: 0xc7a87c, alpha: 0.22, drag: 2 });
       }
     }
+    // 프레임이 낮아도 같은 양이 인다
+    const grit = Math.max(1, Math.round(dt * 60));
     if (p.slideT > 0) {
-      this.fx.emit({ x: p.x + p.vx * 0.05, y: p.y + 0.1, z: p.z + p.vz * 0.05, vx: p.vx * 0.3, vy: 0.7, vz: p.vz * 0.3, life: 0.6, size: 0.35, grow: 1.8, color: 0xcbad80, alpha: 0.3, drag: 3 });
+      for (let i = 0; i < grit; i++) {
+        this.kick(p, 1.2 + Math.random() * 0.7, 0.7, 0.8, { y: 0.08, vy: 0.6, life: 0.5, size: 0.3, grow: 1.6, color: 0xcbad80, alpha: 0.34, drag: 1.5 });
+        // 단단한 바닥에서는 불티가 튄다
+        if (HARD.includes(this.mode)) this.kick(p, 1.3, 0.5, 1, { y: 0.05, vy: 1 + Math.random() * 1.8, life: 0.35, size: 0.05, color: 0xffb860, add: 1, gravity: 9 });
+      }
+    } else if (p.slideJumpAir) {
+      for (let i = 0; i < grit; i++) this.kick(p, 1.8, 1.1, 0.35, { y: 0.1 + Math.random() * 0.5, vy: 0.1, life: 0.4, size: 0.2, grow: 1.4, color: 0xcbad80, alpha: 0.26, drag: 2 });
+    } else if (this.sliding && p.grounded && !this.still.matches) {
+      // 미끄러짐이 끝나 일어서는 순간
+      this.trauma = Math.max(this.trauma, 0.24);
+      this.punch += 0.012;
     }
+    this.sliding = p.slideT > 0;
     // 점령 진행음
     const zone = this.sim.points.find((q) => q.capturing && Math.hypot(q.x - p.x, q.z - p.z) <= q.r);
     this.capTick = zone ? this.capTick + dt : 0;
@@ -1263,6 +1283,20 @@ export class Game {
       if (h) range = foe = h.t;
     }
     return { foe, range };
+  }
+
+  /** 지도의 붉은 점과 머리 위 표시. 앉아서 쏘는 자리에서는 보병 전장이 멈춰 있어 없다. */
+  private threats(): { dots: Dot[]; markers: Marker[] } {
+    const { sim, camera: c } = this;
+    if (sim.demo || this.landing.active || this.manned) return { dots: [], markers: [] };
+    const { dots, seen } = scan(sim);
+    const project = (at: Vec3) => {
+      const depth = -v1.set(at.x, at.y, at.z).applyMatrix4(c.matrixWorldInverse).z;
+      v1.applyMatrix4(c.projectionMatrix);
+      return toScreen(v1.x, v1.y, depth, innerWidth, innerHeight);
+    };
+    // 드론의 눈으로 보는 동안에는 몸의 눈과 화면이 달라 머리 위 표시를 세우지 않는다
+    return { dots, markers: this.piloting ? [] : markersOf(seen, project) };
   }
 
   /** 떠다니는 먼지, 불씨, 연기 기둥 */
@@ -1480,7 +1514,15 @@ export class Game {
       case 'land':
         this.vm.landed(e.speed);
         this.punch -= Math.min(0.03, e.speed * 0.003);
-        sound.land();
+        // 떨어진 속도만큼 시점이 내려앉았다 올라오고 먼지가 인다
+        if (!this.still.matches) this.eyeY -= Math.min(0.24, e.speed * 0.024);
+        this.puff(me, Math.min(22, Math.round(e.speed * (e.leapt ? 3 : 1.6))), e.leapt ? 2.6 : 1.5);
+        sound.land(e.speed * (e.leapt ? 1.25 : 1));
+        break;
+      case 'slidejump':
+        if (!this.still.matches) this.trauma = Math.max(this.trauma, 0.34);
+        this.puff(me, 14, 2);
+        sound.slidejump();
         break;
       case 'end':
         if (this.tide.active) this.tide.ended(e.winner === 'ally');
@@ -1528,6 +1570,23 @@ export class Game {
       case 'reloaded':
       case 'lob':
         break;
+    }
+  }
+
+  /** 가는 쪽 발 앞에서 일어 함께 밀려가는 먼지. 발밑에서 일면 1인칭 시야에 들지 않는다. */
+  private kick(p: Body, ahead: number, side: number, keep: number, e: Omit<Emit, 'x' | 'z'>): void {
+    const v = Math.hypot(p.vx, p.vz) || 1;
+    const [dx, dz] = [p.vx / v, p.vz / v];
+    const off = (Math.random() * 2 - 1) * side;
+    this.fx.emit({ ...e, x: p.x + dx * ahead - dz * off, y: p.y + e.y, z: p.z + dz * ahead + dx * off, vx: p.vx * keep - dz * off, vz: p.vz * keep + dx * off });
+  }
+
+  /** 디딘 자리에서 둥글게 퍼지는 먼지. 선 눈높이에서 보이는 바닥은 1.8m 앞부터다. */
+  private puff(p: Body, n: number, speed: number): void {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28;
+      const [x, z] = [Math.cos(a), Math.sin(a)];
+      this.fx.emit({ x: p.x + x * 1.8, y: p.y + 0.08, z: p.z + z * 1.8, vx: p.vx * 0.95 + x * speed, vy: 0.5 + Math.random() * 0.6, vz: p.vz * 0.95 + z * speed, life: 0.55 + Math.random() * 0.25, size: 0.32, grow: 1.7, color: 0xc7a87c, alpha: 0.38, drag: 1 });
     }
   }
 
@@ -1583,12 +1642,15 @@ export class Game {
       if (live) sound.gun(e.weapon, Math.max(1, v1.distanceTo(this.camera.position)), this.distPan(v1.x, v1.y, v1.z)[1]);
     }
     const from = v1.clone();
-    const near = from.distanceTo(this.camera.position) < 26;
+    // 내 눈에 보이는 적이 쏘면 화염과 예광탄을 키워 어디서 쏘는지 알린다
+    const { sim } = this;
+    const seen = live && who.team === 'enemy' && sim.player.alive && inView(sim, sim.eye(sim.player), sim.eye(who));
+    const near = from.distanceTo(this.camera.position) < (seen ? 40 : 26);
     if (mine) fx.muzzle(from, 0, who.loadout.slot.fitted === 'suppressor' ? 5 : e.weapon === 'smg' ? 22 : 34);
-    else fx.muzzle(from, e.weapon === 'shotgun' ? 1.5 : e.weapon === 'smg' ? 0.8 : 1.05, near ? 20 : 0);
-    const col = who.team === 'ally' ? 0xffd884 : 0xff8a58;
+    else fx.muzzle(from, (e.weapon === 'shotgun' ? 1.5 : e.weapon === 'smg' ? 0.8 : 1.05) * (seen ? 1.7 : 1), near ? 20 : 0, seen ? 0.09 : undefined);
+    const col = who.team === 'ally' ? 0xffd884 : seen ? 0xffa070 : 0xff8a58;
     e.impacts.forEach((q, i) => {
-      if (i % 2 === 0) fx.tracerLine(from, q, col);
+      if (i % 2 === 0) fx.tracerLine(from, q, col, seen ? 1.9 : 1);
       fx.impact(q.x, q.y, q.z, q.nx, q.ny, q.nz, q.kind);
     });
   }
@@ -1687,6 +1749,11 @@ export class Game {
         ? { kind: 'hit' as const, angleDeg: hit.angleDeg, ttl: hit.ttl }
         : nade ? { kind: 'grenade' as const, angleDeg: Math.round(nade.angleDeg), ttl: nade.ttl } : null,
       hits,
+      move: {
+        grounded: p.grounded, y: p.y, vy: p.vy, speed: Math.hypot(p.vx, p.vz), fov: this.camera.fov, crouch: p.crouch,
+        slideT: p.slideT, slideCd: p.slideCd, slideJumpCd: p.slideJumpCd, slideJumpAir: p.slideJumpAir, slideJumpBonus: p.slideJumpBonus,
+      },
+      threat: { ...this.threats(), hitArcs: hits },
       botGrenades: {
         active: sim.grenades.filter((g) => g.by.brain).length, warning: !!nade,
         threat: nade && { angleDeg: Math.round(nade.angleDeg), ttl: nade.ttl, dist: nade.dist },
@@ -1984,6 +2051,8 @@ export class Game {
         exposure: this.renderer.toneMappingExposure, acesFilmic: this.renderer.toneMapping === THREE.ACESFilmicToneMapping, iblIntensity: scene.environment ? scene.environmentIntensity : 0,
       };
     },
+    /** 미끄러지는 중이면 바로 슬점한다. 미끄러지는 중이 아니면 false. */
+    slideJump: (): boolean => this.onFoot && this.sim.slideJump(),
     /** yaw(라디안, 0 = 북쪽 -z)를 주면 시선도 함께 돌린다 */
     teleport: (x: number, y: number, z: number, yaw?: number): boolean => {
       const p = this.sim.player;

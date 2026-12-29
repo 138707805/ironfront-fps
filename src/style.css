@@ -1059,18 +1059,70 @@ body:not(.touch) .js-assist {
 #hitdir g {
   opacity: 0;
 }
-#hitdir .edge {
+#hitdir :is(.rim, .edge, .tick) {
   fill: none;
+}
+/* 밝은 하늘에서도 읽히게 어두운 테두리를 두른다 */
+#hitdir .rim {
+  stroke: rgba(26, 4, 2, 0.82);
+  stroke-width: 19;
+}
+#hitdir .edge {
   stroke: #ff4a35;
-  stroke-width: 8;
-  filter: drop-shadow(0 0 3px rgba(60, 0, 0, 0.9));
+  stroke-width: 12;
+}
+/* 정확한 방위를 가리키는 눈금 */
+#hitdir .tick {
+  stroke: #fff1ec;
+  stroke-width: 4;
 }
 #hitdir .tip {
   fill: #ffd9cf;
+  stroke: rgba(26, 4, 2, 0.82);
+  stroke-width: 4;
+  paint-order: stroke;
+}
+#hitdir .heavy .rim {
+  stroke-width: 31;
 }
 #hitdir .heavy .edge {
   stroke: #ff2412;
-  stroke-width: 19;
+  stroke-width: 24;
+}
+
+/* 보이는 적의 머리 위 표시. 다른 전투 표시보다 아래에 깔린다. */
+#foe-markers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+#foe-markers i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--s);
+  height: var(--s);
+  will-change: transform;
+}
+#foe-markers i[hidden] {
+  display: none;
+}
+#foe-markers svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+#foe-markers path {
+  fill: #ff6a3a;
+  stroke: rgba(26, 4, 2, 0.9);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+#foe-markers [data-state="firing"] path {
+  fill: #ff3420;
 }
 
 /* 수류탄 접근 경고 */
@@ -1616,7 +1668,7 @@ body:not(.touch) .js-assist {
   width: 300px;
 }
 /* 쓰러진 동안에는 전투 표시를 걷어 배치 화면에 집중시킨다 */
-.dead :is(#tactics, #drone-hud, #crosshair, #hitmarker, #capture, #banner, .hp, .ammo, #streak, #hitdir, #score) {
+.dead :is(#tactics, #foe-markers, #drone-hud, #crosshair, #hitmarker, #capture, #banner, .hp, .ammo, #streak, #hitdir, #score) {
   visibility: hidden;
 }
 
