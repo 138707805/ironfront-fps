@@ -5,7 +5,7 @@ import type { WeaponId } from './core/weapons';
 
 type Curve = [time: number, value: number][];
 /** 끊기지 않고 이어지는 소리들. 모두 LoopBank가 만들고 없앤다. */
-type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | `props-${PropKind}`;
+type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | 'chopper' | `props-${PropKind}`;
 /** 프로펠러가 달린 것들. 넷이 어긋나 도는 폭격기, 둘인 수송기, 하나인 전투기. */
 export type PropKind = 'bomber' | 'transport' | 'fighter';
 const PROPS: Record<PropKind, { notes: readonly number[]; beat: number; cut: number; vol: number }> = {
@@ -486,6 +486,31 @@ export class Sound {
     const at = this.ctx!.currentTime;
     b.out.gain.setTargetAtTime(0.02 + 0.07 * near, at, 0.12);
     for (const [o, k] of b.knobs) o.frequency.setTargetAtTime((150 + 170 * rev) * k, at, 0.18);
+  }
+  /** 헬기: 넓은 날이 공기를 때리는 박자와 엔진의 낮은 울림. near 0..1, 0이면 끈다. */
+  chopper(near: number): void {
+    this.setVoice('chopper', 0.5 * near, 0.25, (c, out) => {
+      const slap = c.createGain();
+      slap.gain.value = 0.5;
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 340;
+      this.bed(c, 0.6).connect(f).connect(slap).connect(out);
+      const beat = c.createOscillator();
+      beat.type = 'sawtooth';
+      beat.frequency.value = 11.5;
+      const deep = c.createGain();
+      deep.gain.value = -0.5;
+      beat.connect(deep).connect(slap.gain);
+      beat.start();
+      const engine = c.createOscillator();
+      engine.type = 'triangle';
+      engine.frequency.value = 58;
+      const low = c.createGain();
+      low.gain.value = 0.22;
+      engine.connect(low).connect(slap);
+      engine.start();
+    });
   }
   /** 실내에서는 총성과 폭발이 벽을 맞고 짧게 되돌아온다 */
   room(on: boolean): void {

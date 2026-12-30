@@ -218,6 +218,8 @@ export class BomberUi extends SkyUi {
     text(this.q('kills'), `격추 ${b.kills}/${b.total}`);
     const heat = this.q('heat');
     heat.dataset.level = b.overheated ? 'lock' : b.heat > 65 ? 'hot' : '';
+    // 끝난 뒤에는 낮은 화면에서 결과 배너와 겹치지 않게 걷는다
+    heat.style.visibility = b.over ? 'hidden' : '';
     heat.setAttribute('aria-valuenow', String(Math.round(b.heat)));
     text(this.q('status'), b.status);
     bar(heat, b.heat / 100);

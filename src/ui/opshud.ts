@@ -1,5 +1,7 @@
 import { SHIELD, type Shield } from '../core/shield';
 import type { Blackout } from '../core/blackout';
+import { wrapAngle, yawTo } from '../core/math';
+import type { HeloState, MountainOp, MountPhase } from '../core/mountain';
 import { bar, text } from './missions';
 
 /** 새 작전들의 HUD 조각. 틀(index.html)에 적어 둔 칸을 채우기만 한다. */
@@ -101,5 +103,38 @@ export class StrikeUi {
     text(this.counter, counterText(c));
     this.guide.forEach((li, i) => (li.className = i + 1 === now ? 'on' : i + 1 < now ? 'done' : ''));
     for (const el of this.keys) el.classList.toggle('ready', ready);
+  }
+}
+
+export const PHASE_NAME: Record<MountPhase, string> = { drop: '고공침투', infil: '산악 침투', exfil: '퇴출', done: '작전 성공', failed: '작전 실패' };
+/** 헬기가 지금 하는 일. 부르기 전에는 남은 시간을 대신 보인다. */
+const HELO_NAME: Record<Exclude<HeloState, 'none'>, string> = { inbound: '헬기 접근 중', hover: '헬기 호버링', landing: '헬기 착륙 중', ready: '탑승하세요', lift: '이륙', away: '안개 속으로 이탈' };
+const ARROWS = '↑↗→↘↓↙←↖';
+/** 보는 쪽을 기준으로 그 자리가 어디인지. yaw 0은 -z를 본다. */
+export const arrowTo = (dx: number, dz: number, yaw: number): string => ARROWS[(Math.round(-wrapAngle(yawTo(dx, dz) - yaw) / (Math.PI / 4)) + 8) % 8]!;
+export const altText = (m: MountainOp, y: number): string => (m.phase === 'drop' ? `고도 ${Math.round(m.alt)}m ↓${Math.round(m.descent)}` : m.aboard ? `고도 ${Math.round(m.alt)}m` : `표고 ${Math.round(y)}m`);
+/** 내려앉을 자리나 퇴출 지점의 방향과 거리. 임무 중에는 비운다. */
+export const lzText = (m: MountainOp, me: { x: number; z: number }, yaw: number): string =>
+  (m.phase === 'drop' || (m.phase === 'exfil' && !m.aboard) ? `${m.phase === 'drop' ? '착지 지점' : '퇴출 지점'} ${arrowTo(m.lz.x - me.x, m.lz.z - me.z, yaw)} ${Math.round(m.lzDist(me))}m` : '');
+export const exfilText = (m: MountainOp): string => (m.phase !== 'exfil' ? '' : m.helo === 'none' ? `남은 시간 ${Math.floor(Math.max(0, m.left) / 60)}:${String(Math.floor(Math.max(0, m.left) % 60)).padStart(2, '0')}` : HELO_NAME[m.helo]);
+/** 산악 작전의 칸: 단계, 고도, 할 일, 지점의 방향과 거리, 헬기, 무전 */
+export class MountainUi {
+  private readonly box = q('mountain-hud');
+  private readonly cells = (['phase', 'alt', 'objective', 'lz', 'exfil', 'radio'] as const).map((k) => q(`mountain-${k}`));
+  private readonly brake = q('touch-mountain-brake');
+  private readonly board = q('touch-mountain-board');
+
+  /** count: 임무에서 헤아리는 것(보초·발사까지), radio: 지금 들리는 무전. 잦아들면 비운다. */
+  update(m: MountainOp, me: { x: number; y: number; z: number }, yaw: number, count: string, objective: string, radio: string): void {
+    this.box.hidden = false;
+    [m.phase === 'infil' && count ? `${PHASE_NAME.infil} · ${count}` : PHASE_NAME[m.phase], altText(m, me.y), objective, lzText(m, me, yaw), exfilText(m), radio].forEach((v, i) => {
+      text(this.cells[i]!, v);
+      this.cells[i]!.hidden = !v;
+    });
+    this.brake.classList.toggle('ready', m.phase === 'drop' && m.alt < 70);
+    this.board.classList.add('ready');
+  }
+  hide(): void {
+    this.box.hidden = true;
   }
 }

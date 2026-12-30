@@ -1,6 +1,6 @@
 import { clamp, type Rng, type Vec3 } from './math';
 import { PHYS } from './physics';
-import { topAt, type Solid } from './solids';
+import { topAt, type Land, type Solid } from './solids';
 
 const CLEAR_R = 0.42;
 const CLEAR_H = 1.75;
@@ -27,6 +27,7 @@ export class Nav {
     private readonly hx: number,
     private readonly hz: number,
     seed: Vec3,
+    private readonly land?: Land,
   ) {
     this.nx = hx * 2;
     this.nz = hz * 2;
@@ -43,13 +44,13 @@ export class Nav {
       const x = (c % this.nx) + 0.5 - hx;
       const z = Math.floor(c / this.nx) + 0.5 - hz;
       const near = bucket[c]!;
-      const levels = [0];
+      const levels = [land?.height(x, z) ?? 0];
       for (const s of near) {
         if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) levels.push(topAt(s, x, z));
       }
       for (const y of levels) {
         if (this.cells[c]!.some((n) => Math.abs(this.nodes[n]!.y - y) < 0.1)) continue;
-        const bad = near.some((s) => {
+        const bad = !!land?.steep(x, z) || near.some((s) => {
           if (s.y0 >= y + CLEAR_H) return false;
           const cx = clamp(x, s.x0, s.x1);
           const cz = clamp(z, s.z0, s.z1);
@@ -85,7 +86,8 @@ export class Nav {
   private at(i: number, j: number, y: number): number {
     if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) return -1;
     for (const n of this.cells[j * this.nx + i]!) {
-      if (Math.abs(this.nodes[n]!.y - y) <= PHYS.step) return n;
+      // 비탈에서는 한 칸에 오르내리는 높이가 계단 한 단보다 크다
+      if (Math.abs(this.nodes[n]!.y - y) <= (this.land ? 1 : PHYS.step)) return n;
     }
     return -1;
   }

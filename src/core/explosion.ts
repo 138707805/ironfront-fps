@@ -1,5 +1,5 @@
 import { clamp, type Vec3 } from './math';
-import { blocked, topAt, type Solid } from './solids';
+import { blocked, topAt, type Solid, type Solids } from './solids';
 
 export const GRENADE = {
   fuse: 2.1,
@@ -45,7 +45,7 @@ export interface Grenade extends Vec3 {
 }
 
 /** 튕기면 true. 터지면 fuse <= 0. */
-export function stepGrenade(g: Grenade, dt: number, solids: readonly Solid[]): boolean {
+export function stepGrenade(g: Grenade, dt: number, solids: Solids): boolean {
   g.fuse -= dt;
   g.vy -= GRENADE.gravity * dt;
   let bounced = false;
@@ -59,8 +59,9 @@ export function stepGrenade(g: Grenade, dt: number, solids: readonly Solid[]): b
   for (const [p, v] of [['x', 'vx'], ['z', 'vz'], ['y', 'vy']] as const) {
     const prev = g[p];
     g[p] += g[v] * dt;
-    if ((p === 'y' && g.y < r) || inside(g.x, g.y, g.z)) {
-      g[p] = p === 'y' ? Math.max(r, prev) : prev;
+    const floor = solids.land?.height(g.x, g.z) ?? 0;
+    if (g.y < floor + (p === 'y' ? r : -0.3) || inside(g.x, g.y, g.z)) {
+      g[p] = p === 'y' ? Math.max(floor + r, prev) : prev;
       if (Math.abs(g[v]) > 1.5) bounced = true;
       g[v] *= -GRENADE.bounce;
       if (p === 'y') {
@@ -82,7 +83,7 @@ export function lob(from: Vec3, to: Vec3, t: number): { vx: number; vy: number; 
 }
 
 /** 튕김까지 미리 굴려 본 폭발 지점 */
-export function predictBlast(g: Grenade, solids: readonly Solid[]): Vec3 {
+export function predictBlast(g: Grenade, solids: Solids): Vec3 {
   const p = { ...g };
   while (p.fuse > 0) stepGrenade(p, 1 / 60, solids);
   return { x: p.x, y: p.y, z: p.z };

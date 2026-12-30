@@ -12,7 +12,7 @@ export const opList = (): string => `<section class="ops" data-testid="special-o
 const time = (v: number): string => `${Math.floor(v / 60)}분 ${String(Math.floor(v % 60)).padStart(2, '0')}초`;
 const LABEL: Record<string, readonly [name: string, say?: (v: number) => string]> = {
   sec: ['시간', time], destroyed: ['표적 격파'], chains: ['연쇄 폭발'], impacts: ['탄착'], fired: ['발사'], hits: ['명중'], intercepted: ['요격당함'], byShield: ['철우산 요격'], evaded: ['요격 회피'], waves: ['막은 파도', (v) => `${v}/3`], downed: ['격추'], bySam: ['요격탄 명중'], leaked: ['놓친 표적'], hp: ['남은 체력'], base: ['진지 내구'],
-  seen: ['확인한 반응', (v) => `${v}/4`], byPlayer: ['직접 격추'], struck: ['피격'], sectors: ['확보 구역'], kills: ['제압'], accuracy: ['명중률', (v) => `${Math.round(v * 100)}%`], smokes: ['연막'], retries: ['재시도'], peak: ['최고 경계', (v) => `${v}%`], alarm: ['발각', (v) => (v ? '있음' : '없음')], takedowns: ['조용한 제압'], left: ['발사까지 남은 시간', time], sorties: ['쓴 출격'],
+  seen: ['확인한 반응', (v) => `${v}/4`], byPlayer: ['직접 격추'], struck: ['피격'], sectors: ['확보 구역'], kills: ['제압'], accuracy: ['명중률', (v) => `${Math.round(v * 100)}%`], smokes: ['연막'], retries: ['재시도'], peak: ['최고 경계', (v) => `${v}%`], alarm: ['발각', (v) => (v ? '있음' : '없음')], takedowns: ['조용한 제압'], left: ['발사까지 남은 시간', time], sorties: ['쓴 출격'], landing: ['착지 오차', (v) => `${v}m`],
 };
 /** 결과 카드의 표. 적어 둘 이름이 없는 값은 건너뛴다. */
 export function statRows(r: Record<string, number | boolean>): string {
@@ -49,6 +49,10 @@ export class SpecialSheet {
     this.el.querySelector('.kicker')!.textContent = `특수작전 · ${op.no}`;
     $('special-result-title').textContent = won ? '작전 성공' : '작전 실패';
     this.el.dataset.won = String(won);
+    // 산악 작전은 퇴출까지 마쳐야 성공이다
+    const exit = this.el.querySelector<HTMLElement>('[data-testid="mountain-result"]')!;
+    exit.hidden = op.id !== 'special-op-stealth' && op.id !== 'special-op-tel';
+    exit.textContent = exit.hidden ? '' : won ? '작전 성공 · 헬기 퇴출 완료' : '작전 실패 · 퇴출하지 못했습니다';
     const go = won && !!next;
     $('special-next').hidden = !go;
     $('special-retry').classList.toggle('main', !go);

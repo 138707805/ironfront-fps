@@ -1,6 +1,6 @@
 import { clamp } from './math';
 import { cool, glide, launch, noSlideJump, settle, touchdown, type SlideJump } from './slidejump';
-import { topAt, type Solid } from './solids';
+import { topAt, type Land, type Solid, type Solids } from './solids';
 
 export const PHYS = {
   gravity: 16,
@@ -71,8 +71,8 @@ export function targetSpeed(i: Pick<MoveInput, 'sprint' | 'ads'>): number {
   return i.ads ? PHYS.adsWalk : i.sprint ? PHYS.sprint : PHYS.walk;
 }
 
-export function groundUnder(x: number, z: number, maxY: number, solids: readonly Solid[]): number {
-  let g = 0;
+export function groundUnder(x: number, z: number, maxY: number, solids: Solids): number {
+  let g = solids.land?.height(x, z) ?? 0;
   for (const s of solids) {
     if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
     const top = topAt(s, x, z);
@@ -93,6 +93,14 @@ function headBlocked(b: Body, height: number, solids: readonly Solid[], margin =
   );
 }
 
+/** 암벽에는 발을 들이지 못하고 벽을 따라 미끄러진다. 오르막도 내리막도 같아, 되돌아올 수 없는 골에 갇히지 않는다. */
+function cling(b: Body, x: number, z: number, land: Land): void {
+  if (!land.steep(b.x, b.z) || land.steep(x, z)) return;
+  if (!land.steep(b.x, z)) [b.z, b.vz] = [z, 0];
+  else if (!land.steep(x, b.z)) [b.x, b.vx] = [x, 0];
+  else [b.x, b.z, b.vx, b.vz] = [x, z, 0, 0];
+}
+
 /** 땅을 박차고 뛴다. 미끄러지던 중이면 슬라이드를 끊고 기세를 싣는다(슬점). */
 export function leap(b: Body): boolean {
   b.vy = PHYS.jumpSpeed;
@@ -104,7 +112,7 @@ export function leap(b: Body): boolean {
   return true;
 }
 
-export function stepBody(b: Body, i: MoveInput, dt: number, solids: readonly Solid[]): MoveResult {
+export function stepBody(b: Body, i: MoveInput, dt: number, solids: Solids): MoveResult {
   const res: MoveResult = { jumped: false, leapt: false, slid: false, landed: 0 };
   const speed = Math.hypot(b.vx, b.vz);
 
@@ -164,8 +172,10 @@ export function stepBody(b: Body, i: MoveInput, dt: number, solids: readonly Sol
   const hops = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vz) * dt) / HOP));
   for (let pass = 0; pass < hops * 2; pass++) {
     if (pass % 2 === 0) {
+      const { x, z } = b;
       b.x += (b.vx * dt) / hops;
       b.z += (b.vz * dt) / hops;
+      if (solids.land) cling(b, x, z, solids.land);
     }
     for (const s of solids) {
       if (s.y0 >= b.y + b.height || s.y1 <= b.y + PHYS.step) continue;

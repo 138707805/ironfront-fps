@@ -1,0 +1,623 @@
+import type { Point } from './conquest';
+import { windAt } from './drop';
+import { angleOf, sub } from './flight';
+import { HALF_X, HALF_Z } from './layout';
+import { clamp, dirFromAngles, lerp, smooth, wrapAngle, yawTo, type Rng, type Team, type Vec3 } from './math';
+import { PATROLS, SITE, TOWER, TRAIL_LEN, TRAIL_STOPS, trailAt } from './mountmap';
+import { makeBody } from './physics';
+import type { Mission, Sim } from './sim';
+import { blocked, type Land, type Solid, type Solids } from './solids';
+import { BOMB } from './stealth';
+import { TEL } from './tel';
+import { Watch, type Post } from './watch';
+
+/** 고공침투 → 산악 임무 → 퇴출로 이어지는 두 작전의 규칙. 화면은 모른다. */
+export const MOUNT = {
+  /** 뛰어내리는 높이(땅에서 m)와 착지 지점까지의 수평 거리 */
+  alt: [660, 840],
+  away: [230, 320],
+  /** 낙하산이 펴지기까지(초), 그 전과 뒤의 하강 속도, 줄을 당겼을 때의 하강 속도(m/s) */
+  open: 3.2,
+  free: 46,
+  sink: 14.5,
+  brake: 7.5,
+  /** 조종 가속도와 공기 저항: 바람 없이 초당 14m쯤 흐른다 */
+  pull: 8,
+  drag: 0.56,
+  gust: 1.7,
+  /** 착지 지점의 원(m), 이보다 빠르게 닿으면 다친다(m/s) */
+  ring: 10,
+  hard: 11,
+  /** 산줄기 위로 벗어나면 이 높이에서 상승 기류가 떠받쳐 방향을 다시 잡을 수 있다(m) */
+  ridge: 95,
+  /** 퇴출: 지점의 반경(m), 제한 시간(초), 헬기 문까지 손이 닿는 거리 */
+  lz: 6,
+  limit: 180,
+  board: 4.6,
+  /** 헬기: 다가오고, 떠 있고, 내려앉고, 떠오르고, 안개 속으로 빠지는 데 걸리는 시간(초) */
+  inbound: 9,
+  hover: 2.4,
+  settle: 3,
+  lift: 4,
+  clearing: 5.5,
+  /** 빠지는 길을 다 나는 시간. 결과 카드가 뜰 때까지 화면이 멎지 않는다. */
+  way: 9.5,
+} as const;
+export type MountPhase = 'drop' | 'infil' | 'exfil' | 'done' | 'failed';
+export type HeloState = 'none' | 'inbound' | 'hover' | 'landing' | 'ready' | 'lift' | 'away';
+export type MountFail = 'down' | 'lockdown' | 'launch' | 'spent' | 'late';
+export const FAIL_TEXT: Record<MountFail, string> = { down: '쓰러졌습니다', lockdown: '탄약고가 봉쇄됐습니다', launch: '발사대가 미사일을 쐈습니다', spent: '남은 출격이 없습니다', late: '퇴출 시간이 지나 헬기가 떠났습니다' };
+export type MountEvent =
+  | { t: 'canopy' }
+  | { t: 'lost' }
+  | { t: 'land'; error: number; inside: boolean; speed: number }
+  | { t: 'exfil' }
+  | { t: 'helo'; state: HeloState }
+  | { t: 'radio'; speaker: string; line: string }
+  | { t: 'done' }
+  | { t: 'fail'; why: MountFail }
+  // 탄약고
+  | { t: 'planting' }
+  | { t: 'planted' }
+  | { t: 'blown'; at: Vec3 }
+  // 발사대
+  | { t: 'found' }
+  | { t: 'moving'; on: boolean }
+  | { t: 'lock' }
+  | { t: 'inbound'; left: number }
+  | { t: 'abort'; left: number }
+  | { t: 'drop' }
+  | { t: 'hit'; at: Vec3 }
+  | { t: 'launch'; at: Vec3 };
+
+/** 무전. 매-1은 나, 하늘눈은 위에서 보는 눈, 기장은 데리러 오는 헬기다. */
+export const RADIO = {
+  jump: ['하늘눈', '매-1, 강하 확인. 계곡에 안개가 깔렸다.'],
+  canopy: ['매-1', '낙하산 폈다. 착지 지점으로 간다.'],
+  lost: ['하늘눈', '착지 지점에서 벗어났다. 방향을 다시 잡아라.'],
+  low: ['하늘눈', '곧 땅이다. 줄을 당겨 속도를 줄여라.'],
+  land: ['매-1', '착지. 낙하산을 묻고 이동한다.'],
+  wide: ['매-1', '빗나가 내렸다. 걸어서 따라붙겠다.'],
+  approach: ['하늘눈', '능선은 훤하고 계곡은 어둡다. 길을 골라라.'],
+  alarm: ['하늘눈', '들켰다! 서둘러라.'],
+  planted: ['매-1', '폭탄 설치 끝. 물러난다.'],
+  blown: ['하늘눈', '탄약고 폭파 확인. 퇴출 지점으로 이동하라.'],
+  scout: ['하늘눈', '발사대가 계곡 길을 돈다. 높은 데서 찾아라.'],
+  found: ['매-1', '발사대 발견. 레이저로 비춘다.'],
+  inbound: ['하늘눈', '항공기 진입. 계속 비춰라.'],
+  abort: ['하늘눈', '조준을 놓쳤다. 항공기가 돌아간다.'],
+  bombs: ['하늘눈', '투하. 엎드려라.'],
+  hit: ['하늘눈', '명중. 퇴출 지점으로 이동하라.'],
+  lz: ['기장', '퇴출 지점 도착, 헬기 접근 중.'],
+  hover: ['기장', '불빛이 보인다. 내려간다.'],
+  ready: ['기장', '내려앉았다. 어서 타라!'],
+  board: ['매-1', '탑승했다. 띄워라.'],
+  away: ['기장', '안개 속으로 빠진다. 꽉 잡아라.'],
+  done: ['하늘눈', '매-1 퇴출 확인. 작전 성공.'],
+  down: ['하늘눈', '매-1, 응답하라. 매-1!'],
+  lockdown: ['하늘눈', '탄약고가 봉쇄됐다. 작전을 멈춘다.'],
+  launch: ['하늘눈', '발사를 막지 못했다. 작전을 멈춘다.'],
+  spent: ['하늘눈', '남은 출격이 없다. 작전을 멈춘다.'],
+  late: ['기장', '더는 못 기다린다. 이탈한다.'],
+} as const satisfies Record<string, readonly [speaker: string, line: string]>;
+export type RadioKey = keyof typeof RADIO;
+
+/** 탐조등이 계곡을 훑는 길: 망루에서 서쪽으로 부채꼴을 그린다 */
+export function sweepAt(t: number): Vec3 {
+  const a = Math.PI + 0.95 * Math.sin(t * 0.21);
+  const r = 26 + 9 * Math.sin(t * 0.13 + 1);
+  return { x: TOWER.x + Math.cos(a) * r, y: 0, z: TOWER.z + 8 - Math.sin(a) * r * 0.7 };
+}
+
+/** 계곡의 안개 0..1. 낮을수록, 시간이 갈수록 짙다. */
+export const mistAt = (y: number, sec: number): number => (1 - smooth(6, 34, y)) * lerp(0.55, 1, smooth(0, 240, sec));
+
+const PAD = SITE.pad;
+const hold = (dy: number): Vec3 => ({ x: PAD.x, y: PAD.y + dy, z: PAD.z });
+const bend = (a: Vec3, b: Vec3, c: Vec3, k: number): Vec3 => {
+  const q = 1 - k;
+  const mix = (p: number, m: number, n: number): number => q * q * p + 2 * q * k * m + k * k * n;
+  return { x: mix(a.x, b.x, c.x), y: mix(a.y, b.y, c.y), z: mix(a.z, b.z, c.z) };
+};
+/** 들어오는 길과 빠지는 길: 서쪽 계곡 위로 들고 난다 */
+const COME = [{ x: -300, y: 150, z: 6 }, { x: -20, y: 118, z: -10 }, hold(15)] as const;
+const GO = [hold(20), { x: 52, y: 82, z: -74 }, { x: -230, y: 150, z: 14 }] as const;
+export interface HeloPose extends Vec3 {
+  yaw: number;
+  pitch: number;
+  bank: number;
+}
+/** 헬기의 자리. 기수가 -z고, 왼쪽 문이 퇴출 지점을 본다. */
+export function heloAt(state: HeloState, t: number): HeloPose {
+  if (state === 'inbound' || state === 'away') {
+    const come = state === 'inbound';
+    const k = come ? 1 - (1 - clamp(t / MOUNT.inbound, 0, 1)) ** 1.7 : clamp(t / MOUNT.way, 0, 1) ** 1.5;
+    const [a, b, c] = come ? COME : GO;
+    const [p, n] = [bend(a, b, c, k), bend(a, b, c, Math.min(1, k + 0.02))];
+    const turn = come ? smooth(0.8, 1, k) : 1 - smooth(0, 0.3, k);
+    const dir = k < 0.98 ? yawTo(n.x - p.x, n.z - p.z) : come ? -Math.PI / 2 : Math.PI / 2;
+    return { ...p, yaw: wrapAngle(dir * (1 - turn)), pitch: come ? 0.16 * smooth(0.5, 0.9, k) * (1 - turn) : -0.2 * (1 - turn), bank: come ? 0 : 0.3 * smooth(0.05, 0.3, k) * smooth(0.8, 0.4, k) };
+  }
+  const y = state === 'hover' ? 15 : state === 'landing' ? 15 * (1 - smooth(0, MOUNT.settle, t)) : state === 'lift' ? 20 * smooth(0, MOUNT.lift, t) : 0;
+  return { ...hold(y), yaw: 0, pitch: 0, bank: state === 'hover' ? Math.sin(t * 2) * 0.02 : 0 };
+}
+/** 헬기에 오르는 문 앞 */
+export const DOOR = { x: PAD.x - 1.9, z: PAD.z } as const;
+
+/** 하늘에서 내려와, 걸어서 임무를 마치고, 헬기로 빠져나간다. 가운데 임무만 아래 두 작전이 채운다. */
+export abstract class MountainOp implements Mission {
+  phase: MountPhase = 'drop';
+  time = 0;
+  /** 이 단계에 들어온 뒤의 시간 */
+  t = 0;
+  why: MountFail | null = null;
+  events: MountEvent[] = [];
+  readonly radio: { speaker: string; line: string }[] = [];
+  /** 하늘에서의 자리와 속도 */
+  x = 0;
+  y = 0;
+  z = 0;
+  vx = 0;
+  vy = 0;
+  vz = 0;
+  canopy = 0;
+  braking = false;
+  /** 산줄기 위로 벗어나 상승 기류를 타는 중인지 */
+  lost = false;
+  /** 착지 오차(m)와 원 안인지. 내리기 전에는 -1. */
+  error = -1;
+  inside = false;
+  /** 퇴출까지 남은 시간(초) */
+  left: number = MOUNT.limit;
+  helo: HeloState = 'none';
+  heloT = 0;
+  aboard = false;
+  /** E를 누르고 있는지 */
+  holding = false;
+  readonly watch: Watch;
+  /** 망루의 탐조등이 비추는 자리. 등불처럼 나를 드러낸다. */
+  readonly spot: Vec3 = { ...sweepAt(0) };
+  protected readonly solid: Solid = { x0: PAD.x - 1.3, x1: PAD.x + 1.3, y0: PAD.y, y1: PAD.y + 2.6, z0: PAD.z - 3.2, z1: PAD.z + 3, mat: 'metal' };
+  private pull = { x: 0, z: 0 };
+  private readonly wind0: number;
+  private warned = false;
+  private ready = false;
+
+  constructor(readonly land: Land, routes: readonly Post[], lamps: readonly Vec3[], rng: Rng) {
+    this.watch = new Watch(routes, [...lamps, this.spot]);
+    this.wind0 = rng() * Math.PI * 2;
+    const [a, d] = [rng() * Math.PI * 2, lerp(...MOUNT.away, rng())];
+    this.x = SITE.drop.x + Math.cos(a) * d;
+    this.z = SITE.drop.z + Math.sin(a) * d;
+    this.y = land.height(this.x, this.z) + lerp(...MOUNT.alt, rng());
+    this.vx = -Math.sin(a) * 22;
+    this.vz = Math.cos(a) * 22;
+    this.vy = -4;
+    this.say('jump');
+  }
+  /** 걸어서 하는 임무 */
+  protected abstract work(sim: Sim, dt: number): void;
+  /** 임무 중에 갈 곳 */
+  protected abstract readonly target: Vec3;
+  abstract readonly opening: RadioKey;
+
+  get over(): boolean {
+    return this.phase === 'done' || this.phase === 'failed';
+  }
+  /** 보병의 규칙을 세워 두는 동안: 하늘에 있거나 헬기에 탔을 때 */
+  get aloft(): boolean {
+    return this.phase === 'drop' || this.aboard;
+  }
+  /** 땅에서 잰 높이. 걸을 때는 0이다. */
+  get alt(): number {
+    if (this.phase === 'drop') return Math.max(0, this.y - this.land.height(this.x, this.z));
+    if (!this.aboard) return 0;
+    const p = this.bird;
+    return Math.max(0, p.y - this.land.height(p.x, p.z));
+  }
+  get descent(): number {
+    return this.phase === 'drop' ? Math.max(0, -this.vy) : 0;
+  }
+  get wind(): { x: number; z: number } {
+    const w = windAt(Math.min(200, this.alt * 0.4), this.wind0 + this.alt * 0.002);
+    return { x: w.x * MOUNT.gust, z: w.z * MOUNT.gust };
+  }
+  /** 지금 향할 지점: 하늘에서는 착지 지점, 땅에서는 퇴출 지점 */
+  get lz(): Vec3 {
+    return this.phase === 'drop' ? SITE.drop : SITE.lz;
+  }
+  /** 이대로 내려가면 닿을 자리 */
+  get mark(): { x: number; z: number } {
+    const T = this.vy < -1 ? this.alt / -this.vy : 0;
+    return { x: this.x + this.vx * T, z: this.z + this.vz * T };
+  }
+  get goal(): Vec3 {
+    return this.phase === 'infil' ? this.target : this.phase === 'exfil' && this.helo === 'ready' ? { ...DOOR, y: PAD.y } : this.lz;
+  }
+  get bird(): HeloPose {
+    return heloAt(this.helo, this.heloT);
+  }
+  lzDist(p: { x: number; z: number }): number {
+    return Math.hypot(this.lz.x - p.x, this.lz.z - p.z);
+  }
+  say(key: RadioKey): void {
+    const [speaker, line] = RADIO[key];
+    this.radio.push({ speaker, line });
+    this.events.push({ t: 'radio', speaker, line });
+  }
+
+  live(points: readonly Point[]): readonly Point[] {
+    return points.slice(0, 1);
+  }
+  judge(sim: Sim): Team | null {
+    if (this.phase === 'failed' || !sim.player.alive) return 'enemy';
+    // 이기는 것은 헬기가 빠져나간 뒤라 보병의 심판이 볼 일이 없다
+    return null;
+  }
+  /** 보초를 세우고 나를 착지 지점에 둔다. 하늘에 있는 동안 보병 전장은 멈춰 있다. */
+  setup(sim: Sim): void {
+    if (this.ready) return;
+    this.ready = true;
+    this.watch.setup(sim);
+    Object.assign(sim.player, makeBody(SITE.drop.x, this.land.height(SITE.drop.x, SITE.drop.z), SITE.drop.z), { yaw: -Math.PI / 2, pitch: 0 });
+    this.tread();
+  }
+  /** 보초의 발을 비탈에 붙인다 */
+  private tread(): void {
+    for (const { who } of this.watch.guards) who.y = this.land.height(who.x, who.z);
+  }
+
+  /* ---------- 하늘 ---------- */
+  /** 조종 줄을 당긴다. 월드 좌표의 방향이고 크기는 0..1. */
+  steer(x: number, z: number, brake = false): void {
+    const l = Math.max(1, Math.hypot(x, z));
+    this.pull = { x: x / l, z: z / l };
+    this.braking = brake;
+  }
+  /** 하늘에 있는 동안의 한 걸음: 강하이거나, 헬기의 이륙이거나 */
+  fly(sim: Sim, dt: number): void {
+    const n = Math.max(1, Math.ceil(dt * 30));
+    for (let i = 0; i < n && this.aloft; i++) {
+      if (!this.over) this.time += dt / n;
+      this.t += dt / n;
+      if (this.aboard) this.ride(dt / n);
+      else this.fall(sim, dt / n);
+    }
+  }
+  private fall(sim: Sim, dt: number): void {
+    const was = this.canopy;
+    this.canopy = smooth(MOUNT.open, MOUNT.open + 1.1, this.t);
+    if (!was && this.canopy) {
+      this.events.push({ t: 'canopy' });
+      this.say('canopy');
+    }
+    const [k, wind, alt] = [this.canopy, this.wind, this.alt];
+    let { x, z } = this.pull;
+    const out = Math.abs(this.x) > HALF_X - 6 || Math.abs(this.z) > HALF_Z - 5;
+    const up = out ? 1 - smooth(MOUNT.ridge * 0.45, MOUNT.ridge, alt) : 0;
+    if (up > 0 && !this.lost) {
+      this.events.push({ t: 'lost' });
+      this.say('lost');
+    }
+    this.lost = up > 0;
+    if (this.lost) {
+      // 기류가 떠받치는 동안 착지 지점 쪽으로 조금씩 밀린다
+      const d = this.lzDist(this) || 1;
+      x += ((SITE.drop.x - this.x) / d) * 0.6 * up;
+      z += ((SITE.drop.z - this.z) / d) * 0.6 * up;
+    }
+    const thick = MOUNT.drag * (0.2 + 0.8 * k);
+    this.vx += (x * MOUNT.pull * k - thick * (this.vx - wind.x * k)) * dt;
+    this.vz += (z * MOUNT.pull * k - thick * (this.vz - wind.z * k)) * dt;
+    const want = -lerp(MOUNT.free, this.braking ? MOUNT.brake : MOUNT.sink, k) * (1 - up) + 5 * up;
+    this.vy += (want - this.vy) * Math.min(1, dt * (k ? 2.2 : 0.8));
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.z += this.vz * dt;
+    if (!this.warned && this.alt < 90 && !out) {
+      this.warned = true;
+      this.say('low');
+    }
+    if (this.y <= this.land.height(this.x, this.z)) this.touch(sim);
+  }
+  /** 땅에 닿는다. 벼랑에 걸리면 가장 가까운 길로 미끄러져 선다. */
+  touch(sim: Sim): void {
+    if (this.phase !== 'drop') return;
+    const speed = Math.max(0, -this.vy);
+    const [x, z] = [clamp(this.x, 4 - HALF_X, HALF_X - 4), clamp(this.z, 4 - HALF_Z, HALF_Z - 4)];
+    this.error = Math.hypot(SITE.drop.x - this.x, SITE.drop.z - this.z);
+    this.inside = this.error <= MOUNT.ring;
+    const at = sim.nav.nodes[sim.nav.nearest({ x, y: this.land.height(x, z), z })]!;
+    [this.x, this.y, this.z, this.canopy] = [at.x, at.y, at.z, 0];
+    this.pass('infil');
+    const { hp } = sim.player;
+    Object.assign(sim.player, makeBody(at.x, at.y, at.z), { yaw: yawTo(this.target.x - at.x, this.target.z - at.z), pitch: 0, hp: Math.max(40, hp - Math.max(0, speed - MOUNT.hard) * 4) });
+    this.events.push({ t: 'land', error: this.error, inside: this.inside, speed });
+    this.say(this.inside ? 'land' : 'wide');
+    this.say(this.opening);
+  }
+  protected pass(to: MountPhase): void {
+    this.phase = to;
+    this.t = 0;
+  }
+
+  /* ---------- 땅 ---------- */
+  step(sim: Sim, dt: number): void {
+    this.setup(sim);
+    if (this.aloft || this.over) return;
+    this.time += dt;
+    this.t += dt;
+    Object.assign(this.spot, sweepAt(this.time));
+    const { alarm } = this.watch;
+    this.watch.step(sim, dt);
+    if (!this.watch.alarm) this.tread();
+    else if (!alarm && this.phase === 'infil') this.say('alarm');
+    if (!sim.player.alive) return this.fail('down');
+    if (this.phase === 'infil') this.work(sim, dt);
+    else this.leave(sim, dt);
+  }
+  /** 목표를 이루었다. 퇴출 지점이 열린다. */
+  protected clear(): void {
+    this.pass('exfil');
+    this.left = MOUNT.limit;
+    this.events.push({ t: 'exfil' });
+  }
+  private leave(sim: Sim, dt: number): void {
+    if ((this.left -= dt) <= 0) return this.fail('late');
+    if (this.helo === 'none') {
+      if (this.lzDist(sim.player) <= MOUNT.lz) this.call();
+      return;
+    }
+    this.heloT += dt;
+    if (this.helo === 'inbound' && this.heloT >= MOUNT.inbound) this.turn('hover', 'hover');
+    else if (this.helo === 'hover' && this.heloT >= MOUNT.hover) this.turn('landing');
+    else if (this.helo === 'landing' && this.heloT >= MOUNT.settle) {
+      sim.solids.push(this.solid);
+      this.turn('ready', 'ready');
+    }
+  }
+  private turn(to: HeloState, key?: RadioKey): void {
+    this.helo = to;
+    this.heloT = 0;
+    this.events.push({ t: 'helo', state: to });
+    if (key) this.say(key);
+  }
+  /** 헬기를 부른다. 퇴출 지점에 들어서면 저절로 온다. */
+  call(): boolean {
+    if (this.phase !== 'exfil' || this.helo !== 'none') return false;
+    this.turn('inbound', 'lz');
+    return true;
+  }
+  canBoard(sim: Sim): boolean {
+    const p = sim.player;
+    return this.phase === 'exfil' && this.helo === 'ready' && p.alive && Math.hypot(DOOR.x - p.x, DOOR.z - p.z) < MOUNT.board;
+  }
+  board(sim: Sim): boolean {
+    if (!this.canBoard(sim)) return false;
+    this.aboard = true;
+    this.turn('lift', 'board');
+    return true;
+  }
+  private ride(dt: number): void {
+    this.heloT += dt;
+    if (this.over) return;
+    if (this.helo === 'lift' && this.heloT >= MOUNT.lift) this.turn('away', 'away');
+    else if (this.helo === 'away' && this.heloT >= MOUNT.clearing) this.finish();
+  }
+  finish(): void {
+    if (this.over) return;
+    this.pass('done');
+    this.say('done');
+    this.events.push({ t: 'done' });
+  }
+  fail(why: MountFail): void {
+    if (this.over) return;
+    this.pass('failed');
+    this.why = why;
+    this.say(why);
+    this.events.push({ t: 'fail', why });
+  }
+  /** E를 한 번 누름 */
+  use(sim: Sim): boolean {
+    return !this.over && !this.aloft && (this.board(sim) || this.watch.takedown(sim));
+  }
+}
+
+/** 산속 탄약고에 폭탄을 심고, 터뜨리고, 헬기로 빠져나온다 */
+export class MountainStealth extends MountainOp {
+  readonly opening = 'approach';
+  stage: 'infil' | 'armed' = 'infil';
+  /** 설치 0..1. 손을 떼면 조금씩 풀린다. */
+  plant = 0;
+  fuse: number = BOMB.fuse;
+  lockdown: number = BOMB.lockdown;
+  readonly at: Vec3 = { x: SITE.depot.x + 3.6, y: SITE.depot.y, z: SITE.depot.z };
+
+  constructor(land: Land, lamps: readonly Vec3[], rng: Rng) {
+    super(land, PATROLS.depot, lamps, rng);
+  }
+  protected get target(): Vec3 {
+    return this.at;
+  }
+  away(p: { x: number; z: number }): number {
+    return Math.hypot(this.at.x - p.x, this.at.z - p.z);
+  }
+  canPlant(sim: Sim): boolean {
+    return this.phase === 'infil' && this.stage === 'infil' && sim.player.alive && this.away(sim.player) < BOMB.reach;
+  }
+  canBlow(sim: Sim): boolean {
+    return this.phase === 'infil' && this.stage === 'armed' && this.away(sim.player) >= BOMB.safe;
+  }
+  override use(sim: Sim): boolean {
+    if (super.use(sim)) return true;
+    if (!this.canBlow(sim)) return false;
+    this.blow(sim);
+    return true;
+  }
+  protected work(sim: Sim, dt: number): void {
+    if (this.stage === 'armed') {
+      if ((this.fuse -= dt) <= 0) this.blow(sim);
+      return;
+    }
+    const on = this.holding && this.canPlant(sim);
+    if (on && !this.plant) this.events.push({ t: 'planting' });
+    this.plant = clamp(this.plant + (on ? dt / BOMB.plant : -dt / 3), 0, 1);
+    if (this.plant >= 1) this.arm();
+    else if (this.watch.alarm && (this.lockdown -= dt) <= 0) this.fail('lockdown');
+  }
+  arm(): void {
+    this.plant = 1;
+    this.stage = 'armed';
+    this.events.push({ t: 'planted' });
+    this.say('planted');
+  }
+  /** 터진다. 가까이 있으면 휘말린다. */
+  blow(sim: Sim): void {
+    this.events.push({ t: 'blown', at: { ...this.at, y: this.at.y + 1 } });
+    this.clear();
+    this.say('blown');
+    this.watch.sound(sim);
+    const d = this.away(sim.player);
+    if (d < BOMB.blast) sim.damage(sim.player, 140 * (1 - d / BOMB.blast) + 20, sim.player, false, 'grenade', this.at);
+  }
+}
+
+export type TelStage = 'search' | 'mark' | 'inbound' | 'bomb' | 'clear';
+/** 계곡 길을 도는 이동식 발사대를 찾아 레이저로 비추고, 항공기를 불러 부순 뒤 헬기로 빠져나온다 */
+export class MountainTel extends MountainOp {
+  readonly opening = 'scout';
+  stage: TelStage = 'search';
+  /** 발사대가 길을 따라 온 거리(착지한 곳에서 먼 숨는 자리부터), 달리는 중인지, 남은 대기 시간 */
+  run: number = TRAIL_STOPS[1]!;
+  moving = false;
+  hideT: number = TEL.hide;
+  private stop = 1;
+  /** 레이저 0..1, 지금 비추고 있는지 */
+  lock = 0;
+  lasing = false;
+  sorties: number = TEL.sorties;
+  /** 항공기가 오기까지 남은 시간 */
+  eta = 0;
+  countdown: number = TEL.launch;
+  destroyed = false;
+  private spotT = 0;
+  private readonly hull: Solid = { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, mat: 'metal' };
+
+  constructor(land: Land, lamps: readonly Vec3[], rng: Rng) {
+    super(land, PATROLS.trail, lamps, rng);
+    this.place();
+  }
+  protected get target(): Vec3 {
+    return this.at;
+  }
+  get at(): Vec3 {
+    const { x, z } = trailAt(this.run);
+    return { x, y: this.land.height(x, z) + 1.7, z };
+  }
+  get yaw(): number {
+    const { dx, dz } = trailAt(this.run);
+    return Math.atan2(-dx, -dz);
+  }
+  /** 발사관이 선 정도 0..1 */
+  get erect(): number {
+    return clamp(1 - this.countdown / TEL.erect, 0, 1);
+  }
+  override setup(sim: Sim): void {
+    if (!sim.solids.includes(this.hull)) sim.solids.push(this.hull);
+    super.setup(sim);
+  }
+  private place(): void {
+    const { x, z, dx } = trailAt(this.run);
+    // 축에 맞춘 상자라 비스듬할 때는 조금 넉넉하다
+    const [w, l] = Math.abs(dx) > 0.7 ? [4.6, 1.8] : [1.8, 4.6];
+    const y = this.land.height(x, z);
+    Object.assign(this.hull, { x0: x - w, x1: x + w, z0: z - l, z1: z + l, y0: y - 1, y1: y + 3.2 });
+  }
+  /** 눈에서 발사대까지 트였는지. 발사대 자신은 빼고 본다. */
+  open(sim: Sim): boolean {
+    const others: Solids = Object.assign(sim.solids.filter((s) => s !== this.hull), { land: this.land });
+    return !blocked(sim.eye(sim.player), this.at, others);
+  }
+  /** 조준선이 발사대를 비껴간 거리(m). 뒤쪽이면 Infinity. */
+  off(sim: Sim): number {
+    const p = sim.player;
+    const to = sub(this.at, sim.eye(p));
+    const a = angleOf(to, dirFromAngles(p.yaw, p.pitch));
+    return a > 1.2 ? Infinity : Math.hypot(to.x, to.y, to.z) * Math.sin(a);
+  }
+  dist(sim: Sim): number {
+    return Math.hypot(this.at.x - sim.player.x, this.at.z - sim.player.z);
+  }
+
+  protected work(sim: Sim, dt: number): void {
+    this.drive(dt);
+    if (this.stage !== 'bomb' && (this.countdown -= dt) <= 0) {
+      this.events.push({ t: 'launch', at: this.at });
+      return this.fail('launch');
+    }
+    if (this.stage === 'search') this.search(sim, dt);
+    if (this.stage === 'mark' || this.stage === 'inbound') this.lase(sim, dt);
+    else this.lasing = false;
+    if (this.stage === 'inbound' && (this.eta -= dt) <= 0) {
+      this.stage = 'bomb';
+      this.eta = TEL.drop;
+      this.events.push({ t: 'drop' });
+      this.say('bombs');
+    } else if (this.stage === 'bomb' && (this.eta -= dt) <= 0) this.strike();
+  }
+  private drive(dt: number): void {
+    // 발사관을 세우면 더 움직이지 않는다. 폭탄이 떨어지는 동안에도 선다.
+    if (this.erect > 0 || this.stage === 'bomb') return void (this.moving = false);
+    if (!this.moving) {
+      if ((this.hideT -= dt) > 0) return;
+      this.moving = true;
+      this.stop = (this.stop + 1) % TRAIL_STOPS.length;
+      this.events.push({ t: 'moving', on: true });
+    }
+    const left = (((TRAIL_STOPS[this.stop]! - this.run) % TRAIL_LEN) + TRAIL_LEN) % TRAIL_LEN;
+    const step = TEL.speed * Math.min(1, 0.35 + left / 10) * dt;
+    this.run += Math.min(step, left);
+    this.place();
+    if (left > step) return;
+    this.moving = false;
+    this.hideT = TEL.hide;
+    this.events.push({ t: 'moving', on: false });
+  }
+  private search(sim: Sim, dt: number): void {
+    const p = sim.player;
+    const seen = this.dist(sim) < TEL.see && angleOf(sub(this.at, sim.eye(p)), dirFromAngles(p.yaw, p.pitch)) < TEL.glance && this.open(sim);
+    this.spotT = seen ? this.spotT + dt : 0;
+    if (this.spotT >= TEL.spot) this.find();
+  }
+  find(): void {
+    this.stage = 'mark';
+    this.events.push({ t: 'found' });
+    this.say('found');
+  }
+  private lase(sim: Sim, dt: number): void {
+    this.lasing = this.holding && this.dist(sim) < TEL.range && this.off(sim) < TEL.aim && this.open(sim);
+    this.lock = clamp(this.lock + (this.lasing ? dt / TEL.lock : -dt * TEL.slip), 0, 1);
+    if (this.stage === 'mark') {
+      if (this.lock < 1) return;
+      this.stage = 'inbound';
+      this.sorties--;
+      this.eta = TEL.inbound;
+      this.events.push({ t: 'lock' }, { t: 'inbound', left: this.sorties });
+      this.say('inbound');
+    } else if (this.lock <= 0) {
+      this.events.push({ t: 'abort', left: this.sorties });
+      if (!this.sorties) return this.fail('spent');
+      this.stage = 'mark';
+      this.say('abort');
+    }
+  }
+  /** 명중. 발사대가 부서지고 퇴출 지점이 열린다. */
+  strike(): void {
+    this.destroyed = true;
+    this.moving = this.lasing = false;
+    this.stage = 'clear';
+    this.events.push({ t: 'hit', at: this.at });
+    this.clear();
+    this.say('hit');
+  }
+}

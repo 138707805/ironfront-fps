@@ -7729,6 +7729,7 @@ body:not([data-view="special"]) :is(#t-special-fire, #t-special-zoom),
 body:not([data-sky="special"]) :is(#t-special-a, #t-special-b),
 body:not([data-sub="defense"]) .special.defense,
 body:not([data-sub^="strike"]) .special.strike,
+body:not([data-mountain][data-view="special"]) .special.mountain,
 [data-view="special"] #pause :is(.keys, .touch-help):not(.special),
 body:not([data-sub="stealth"], [data-sub="tel"]) .keys .quiet,
 [data-sky="special"] .keys .squad {
@@ -8625,5 +8626,83 @@ body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
   #bomber-friendly-warn,
   .shield .sweep {
     animation: none;
+  }
+}
+/* ---------- 산악 작전: 강하 → 침투 → 퇴출 ---------- */
+/* 단계와 할 일은 산악 칸이 대신 보인다 */
+[data-mountain] #special-hud .aim > :is(.pair, .goal),
+[data-mountain] :is(#t-special-fire, #t-special-zoom),
+/* 헬기 문 앞에서는 발사 단추 자리에 탑승 단추가 선다 */
+[data-mountain="board"] #t-fire {
+  display: none;
+}
+#mountain-hud [hidden] {
+  display: none;
+}
+#special-hud #mountain-hud .pair {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+#mountain-hud [data-testid="mountain-phase"] {
+  color: var(--amber);
+}
+#mountain-hud [data-testid="mountain-lz"] {
+  color: #8dffbb;
+}
+#mountain-hud [data-testid="mountain-exfil"] {
+  margin-left: auto;
+}
+#special-hud #mountain-hud [data-testid="mountain-radio"] {
+  margin: 4px 0 2px;
+  padding-left: 9px;
+  font-size: 14.5px;
+  font-weight: 700;
+  text-align: left;
+  word-break: keep-all;
+  border-left: 3px solid var(--ally);
+}
+#t-mountain-left {
+  --x: 84px;
+  --y: 14px;
+}
+#t-mountain-right {
+  --x: 14px;
+  --y: 14px;
+}
+[data-testid="mountain-result"] {
+  margin-top: 4px;
+  font-weight: 800;
+  color: #8dffbb;
+}
+#special-result[data-won="false"] [data-testid="mountain-result"] {
+  color: #ff8a6a;
+}
+/* 무전까지 뜬 산악 칸 아래에 경고와 안내가 선다 */
+@media (min-width: 761px) and (min-height: 481px) {
+  body[data-mountain][data-sky] #special-hud .warn {
+    top: calc(200px + var(--st));
+  }
+  body[data-mountain][data-sky]:has(#hud) #banner {
+    top: calc(236px + var(--st));
+  }
+  body[data-mountain][data-sky] #special-hud .msg {
+    top: calc(308px + var(--st));
+  }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  body[data-mountain][data-sky] #special-hud .warn {
+    top: calc(262px + var(--st));
+  }
+  body[data-mountain][data-sky] #special-hud .msg {
+    top: calc(304px + var(--st));
+  }
+}
+@media (max-height: 480px) {
+  /* 낮은 화면에서는 퇴출 길의 네 칸을 접어 조준점을 비운다. 경계 막대는 남는다. */
+  :is([data-mountain="exfil"], [data-mountain="board"]) #special-hud .aim dl {
+    display: none;
+  }
+  body[data-mountain][data-sky] #special-hud .warn {
+    top: calc(126px + var(--st));
   }
 }

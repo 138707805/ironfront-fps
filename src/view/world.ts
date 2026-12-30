@@ -352,7 +352,7 @@ export class World {
     scene.add(new THREE.Mesh(lit.build(), this.windows));
 
     // --- 바닥 ---
-    const gmat = new THREE.MeshStandardMaterial({ map: layout.coast ? coastTexture() : layout.mode === 'city' ? groundTexture() : fieldTexture(LANDS[layout.mode]!), roughness: 0.94, metalness: 0 });
+    const gmat = new THREE.MeshStandardMaterial({ map: layout.land ? null : layout.coast ? coastTexture() : layout.mode === 'city' ? groundTexture() : fieldTexture(LANDS[layout.mode]!), roughness: 0.94, metalness: 0 });
     addSurface(gmat, true, !mobile);
     const ground = new THREE.Mesh(mergeGeometries([
       floor({ x0: layout.coast ? SEABED : -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }, 0),
@@ -360,10 +360,11 @@ export class World {
       ...(layout.coast ? flankFloors() : []),
     ]), gmat);
     ground.receiveShadow = true;
-    scene.add(ground);
+    // 산악의 땅은 그 작전의 화면이 따로 그린다
+    if (!layout.land) scene.add(ground);
     const hillMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     if (layout.mode !== 'city' && !layout.coast) farmland(hillMat);
-    this.hills = new THREE.Mesh(hills(!!layout.coast, layout.mode), hillMat);
+    this.hills = new THREE.Mesh(layout.land ? undefined : hills(!!layout.coast, layout.mode), hillMat);
     // 참호 맵의 땅은 바닥보다 한 길 높다
     if (layout.terraces) this.hills.position.y = DEPTH;
     scene.add(this.hills);
@@ -389,7 +390,7 @@ export class World {
     const near = layout.trees.filter(inside);
     const outer = layout.trees.filter((t) => !inside(t));
     const stand = (p: Prop, o: THREE.Object3D): void => {
-      o.position.y = inside(p) ? (p.y > 1 ? p.y : 0) : this.outerHeight(p.x, p.z) * rise(layout.mode, p.x, p.z) - 0.4;
+      o.position.y = layout.land || inside(p) ? (p.y > 1 ? p.y : 0) : this.outerHeight(p.x, p.z) * rise(layout.mode, p.x, p.z) - 0.4;
       o.scale.set(p.s, p.s * (0.9 + ((p.r * 7) % 1) * 0.3), p.s);
     };
     const tint = (p: Prop, c: THREE.Color): void => {

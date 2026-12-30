@@ -57,6 +57,7 @@ import type { Reaction } from './core/trench';
 import { buildCrossroads, type ArmorZone } from './core/antitank';
 import { buildDepot } from './core/depotmap';
 import { buildCamp, buildLaunch } from './core/opsmap';
+import { buildMountain } from './core/mountmap';
 import { buildTrench } from './core/trenchmap';
 import { STAGES12 } from './core/campaign12';
 import { Tide } from './multiview';
@@ -95,11 +96,11 @@ const HOLD_RESPAWN = 0.6;
 const URGENT_LEVEL = 2;
 
 const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign', multiview: 'ironfront.multiview', campaign6: 'ironfront.campaign6', campaign10: 'ironfront.campaign10', campaign12: 'ironfront.campaign12', autoFire: 'ironfront.autofire', tip: 'ironfront.rotatetip' } as const;
-const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES, bunker: FIELD_PLACES, crossroads: FIELD_PLACES, depot: FIELD_PLACES, trench: FIELD_PLACES, camp: FIELD_PLACES, launch: FIELD_PLACES };
+const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES, bunker: FIELD_PLACES, crossroads: FIELD_PLACES, depot: FIELD_PLACES, trench: FIELD_PLACES, camp: FIELD_PLACES, launch: FIELD_PLACES, mountain: FIELD_PLACES };
 /** 열 막, 여섯 막이던 때의 번호를 지금의 번호로 */
 const from10 = (n: number): number => STAGES12.find((s) => s.old === n)?.id ?? -1;
 const from6 = (n: number): number => from10(STAGES10.find((s) => s.old === n)?.id ?? -1);
-const MAPS: Record<Mode, () => Layout> = { city: buildLayout, landing: buildLanding, field: buildField, bunker: buildBunker, crossroads: buildCrossroads, depot: buildDepot, trench: buildTrench, camp: buildCamp, launch: buildLaunch };
+const MAPS: Record<Mode, () => Layout> = { city: buildLayout, landing: buildLanding, field: buildField, bunker: buildBunker, crossroads: buildCrossroads, depot: buildDepot, trench: buildTrench, camp: buildCamp, launch: buildLaunch, mountain: buildMountain };
 const buildMap = (mode: Mode): Layout => MAPS[mode]();
 // 저장소가 막힌 환경(사생활 보호 모드 등)에서도 선택은 이번 접속 동안 유지된다
 const load = (key: string): string | null => {
@@ -1529,7 +1530,7 @@ export class Game {
       case 'explosion': {
         // 드럼통은 중심이 허리 높이라 그만큼 내려서 바닥 여부를 본다
         const floor = e.big ? e.y - 0.45 : e.y;
-        fx.explosion(e.x, floor, e.z, floor < 0.4 || Math.abs(floor - (this.mode === 'landing' ? CLIFF.y : 4)) < 0.3, e.big);
+        fx.explosion(e.x, floor, e.z, floor - (sim.solids.land?.height(e.x, e.z) ?? 0) < 0.4 || Math.abs(floor - (this.mode === 'landing' ? CLIFF.y : 4)) < 0.3, e.big);
         const [d, pan] = this.distPan(e.x, e.y, e.z);
         this.trauma = Math.min(1, this.trauma + clamp(1 - d / (e.big ? 48 : 38), 0, 1) * (e.big ? 1.15 : 1));
         if (live) {
@@ -1810,6 +1811,7 @@ export class Game {
       antitank: this.six.antitank.state(),
       cqb: this.bunker.state(),
       ct: this.six.ops.ct.ctState(),
+      mountain: this.six.ops.mountain(),
       special: this.six.ops.state(),
       strike: this.six.ops.strike.state(),
       defense: this.six.ops.defense.state(),
@@ -2343,11 +2345,25 @@ export class Game {
     strikeSetTarget: (id?: string): boolean => this.six.ops.strike.aimAt(id),
     /** 방어의 「철우산」을 가장 급한 포탄으로 쏜다. 못 쏘면 false. */
     defenseShield: (): boolean => this.six.ops.defense.umbrella(),
-    /** 「철우산」 자동 요격을 켜고(true) 끈다(false). 비우면 뒤집는다. */
     /** 대테러 작전의 전기를 바로 끊는다. 이미 나갔으면 false. */
     ctBlackout: (): boolean => this.six.ops.ct.blackout(),
+    /** 산악 작전을 바로 연다: 'stealth'(폭탄 설치) 또는 'tel'(발사대 유도) */
+    mountainStart: (op: string = 'stealth'): boolean => {
+      if (op !== 'stealth' && op !== 'tel') return false;
+      this.six.special(`special-op-${op}`);
+      return this.six.ops.peak !== null;
+    },
+    /** 'drop' | 'infil' | 'exfil' | 'helo' */
+    mountainPhase: (phase: string): boolean => this.six.ops.peak?.jump(phase) ?? false,
+    mountainLand: (): boolean => this.six.ops.peak?.land() ?? false,
+    /** alt: 강하 중이면 그 높이에서 낙하산을 편 채로 이어 간다 */
+    mountainSetPos: (x: number, z: number, alt?: number): boolean => Number.isFinite(x + z + (alt ?? 0)) && (this.six.ops.peak?.put(x, z, undefined, alt) ?? false),
+    mountainComplete: (): boolean => !!this.six.ops.peak && this.six.ops.complete(),
+    mountainExfil: (): boolean => this.six.ops.peak?.exfil() ?? false,
+    mountainRetry: (): boolean => this.six.ops.again(),
     /** 야간투시경을 쓰고 벗는다. 비우면 뒤집는다. 정전 전이면 잠겨 있어 false. */
     ctNvg: (on?: boolean): boolean => this.six.ops.ct.nvg(on),
+    /** 「철우산」 자동 요격을 켜고(true) 끈다(false). 비우면 뒤집는다. */
     defenseShieldAuto: (on?: boolean): boolean => this.six.ops.defense.autoShield(on),
     /** 제10막. 가장 가까운 차의 그 부위를 겨눈다. 보이지 않는 부위면 차를 돌려 세운다. */
     atkAimZone: (zone: ArmorZone): boolean => this.six.antitank.aim(zone),

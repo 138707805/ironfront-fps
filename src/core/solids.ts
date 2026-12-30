@@ -16,6 +16,15 @@ export interface Solid {
   ramp?: RampDir;
 }
 
+/** 평평하지 않은 땅. 산악 맵에만 있고, 입체 목록에 붙어 다닌다. */
+export interface Land {
+  height(x: number, z: number): number;
+  /** 걸어 오를 수 없는 암벽인지 */
+  steep(x: number, z: number): boolean;
+}
+/** land가 없으면 땅은 y=0이다 */
+export type Solids = readonly Solid[] & { land?: Land | undefined };
+
 export function topAt(s: Solid, x: number, z: number): number {
   let u: number;
   switch (s.ramp) {
@@ -122,11 +131,37 @@ function near(o: Vec3, d: Vec3, t: number, s: Solid): boolean {
   );
 }
 
-/** 지면(y=0) 포함, 가장 가까운 충돌. shortcut: 전체 선형 탐색(입체 ~600개), 수천 개로 늘면 격자 색인 필요. */
-export function rayWorld(o: Vec3, d: Vec3, maxT: number, solids: readonly Solid[]): RayHit | null {
-  let best: RayHit | null = null;
-  let t = maxT;
-  if (d.y < -1e-9 && o.y > 0) {
+/** 광선 vs 산악 지형. 떠 있는 높이만큼 성큼성큼 나아가다 파묻히면 되짚어 좁힌다. */
+export function rayLand(o: Vec3, d: Vec3, maxT: number, land: Land): RayHit | null {
+  const gap = (t: number): number => o.y + d.y * t - land.height(o.x + d.x * t, o.z + d.z * t);
+  let g = gap(0);
+  // 흙에 묻힌 총구에서는 밖으로 나올 때까지 맞지 않는다
+  for (let t = 0, out = g > 0; t < maxT; ) {
+    const from = t;
+    t = Math.min(maxT, t + clamp(g * 0.4, 0.35, 9));
+    g = gap(t);
+    if (!out) out = g > 0;
+    else if (g <= 0) {
+      let [a, b] = [from, t];
+      for (let i = 0; i < 6; i++) {
+        const m = (a + b) / 2;
+        if (gap(m) > 0) a = m;
+        else b = m;
+      }
+      const [x, z] = [o.x + d.x * a, o.z + d.z * a];
+      const [nx, nz] = [land.height(x - 0.5, z) - land.height(x + 0.5, z), land.height(x, z - 0.5) - land.height(x, z + 0.5)];
+      const l = Math.hypot(nx, 1, nz);
+      return { t: a, nx: nx / l, ny: 1 / l, nz: nz / l, mat: 'dirt' };
+    }
+  }
+  return null;
+}
+
+/** 지면(y=0이나 산악 지형) 포함, 가장 가까운 충돌. shortcut: 전체 선형 탐색(입체 ~600개), 수천 개로 늘면 격자 색인 필요. */
+export function rayWorld(o: Vec3, d: Vec3, maxT: number, solids: Solids): RayHit | null {
+  let best: RayHit | null = solids.land ? rayLand(o, d, maxT, solids.land) : null;
+  let t = best?.t ?? maxT;
+  if (!solids.land && d.y < -1e-9 && o.y > 0) {
     const g = -o.y / d.y;
     if (g < t) {
       t = g;
@@ -146,7 +181,7 @@ export function rayWorld(o: Vec3, d: Vec3, maxT: number, solids: readonly Solid[
 }
 
 /** 두 점 사이가 막혔는지 (시야·폭발 차폐 판정) */
-export function blocked(a: Vec3, b: Vec3, solids: readonly Solid[]): boolean {
+export function blocked(a: Vec3, b: Vec3, solids: Solids): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const dz = b.z - a.z;
@@ -154,5 +189,5 @@ export function blocked(a: Vec3, b: Vec3, solids: readonly Solid[]): boolean {
   if (len < 1e-6) return false;
   const d = { x: dx / len, y: dy / len, z: dz / len };
   for (const s of solids) if (near(a, d, len, s) && raySolid(a, d, s, len)) return true;
-  return false;
+  return !!solids.land && !!rayLand(a, d, len, solids.land);
 }
