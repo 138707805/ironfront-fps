@@ -879,6 +879,21 @@ function drawMap(l: Layout): HTMLCanvasElement {
     drawSolids(c, l);
     return el;
   }
+  if (l.land) {
+    // 산악: 높을수록 밝고, 암벽은 어둡고, 5m마다 등고선을 긋는다
+    const { land } = l;
+    for (let x = -HALF_X; x < HALF_X; x++) for (let z = -HALF_Z; z < HALF_Z; z++) {
+      const h = land.height(x + 0.5, z + 0.5);
+      const k = land.steep(x + 0.5, z + 0.5) ? 0.62 : Math.floor(h / 5) !== Math.floor(land.height(x + 1.5, z + 0.5) / 5) ? 0.8 : 1;
+      c.fillStyle = `hsl(${86 - h * 0.7} ${26 - h * 0.25}% ${(24 + h * 0.75) * k}%)`;
+      c.fillRect(x, z, 1.1, 1.1);
+    }
+    drawSolids(c, { ...l, solids: l.solids.map((s) => {
+      const h = land.height((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2);
+      return { ...s, y0: s.y0 - h, y1: s.y1 - h };
+    }) });
+    return el;
+  }
   if (l.mode === 'trench' || l.mode === 'camp' || l.mode === 'launch') {
     // 특수작전의 세 전장: 흙길과 구조물만, 참호는 파인 자리를 어둡게
     c.fillStyle = '#5f6e40';

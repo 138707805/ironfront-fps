@@ -1,5 +1,5 @@
-/** field(들판)·bunker(벙커)·crossroads(교차로)는 캠페인, depot(창고 건물)·trench(참호)·camp(적 진영)·launch(발사 진지)는 특수작전에서만 쓰는 맵이라 타이틀 카드에는 없다 */
-export type Mode = 'city' | 'landing' | 'field' | 'bunker' | 'crossroads' | 'depot' | 'trench' | 'camp' | 'launch';
+/** field(들판)·bunker(벙커)·crossroads(교차로)는 캠페인, depot(창고 건물)·trench(참호)·camp(적 진영)·launch(발사 진지)·mountain(산악)은 특수작전에서만 쓰는 맵이라 타이틀 카드에는 없다 */
+export type Mode = 'city' | 'landing' | 'field' | 'bunker' | 'crossroads' | 'depot' | 'trench' | 'camp' | 'launch' | 'mountain';
 
 /** 타이틀의 모드 카드. 순서대로 놓이고, 첫 번째가 기본이다. */
 export const MODES = [

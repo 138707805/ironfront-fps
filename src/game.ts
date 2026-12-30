@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { version } from '../package.json';
+import { APP_VERSION } from './version';
 import { Briefing } from './core/briefing';
 import { Ambient } from './core/ambient';
 import { ACTS, actOf, clearAct, freshProgress, hearScene, JOURNAL, nextScene, objectives, readProgress, SCENES, unlockAll, type Progress } from './core/campaign';
@@ -57,6 +57,7 @@ import type { Reaction } from './core/trench';
 import { buildCrossroads, type ArmorZone } from './core/antitank';
 import { buildDepot } from './core/depotmap';
 import { buildCamp, buildLaunch } from './core/opsmap';
+import { buildMountain } from './core/mountmap';
 import { buildTrench } from './core/trenchmap';
 import { STAGES12 } from './core/campaign12';
 import { Tide } from './multiview';
@@ -95,11 +96,11 @@ const HOLD_RESPAWN = 0.6;
 const URGENT_LEVEL = 2;
 
 const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign', multiview: 'ironfront.multiview', campaign6: 'ironfront.campaign6', campaign10: 'ironfront.campaign10', campaign12: 'ironfront.campaign12', autoFire: 'ironfront.autofire', tip: 'ironfront.rotatetip' } as const;
-const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES, bunker: FIELD_PLACES, crossroads: FIELD_PLACES, depot: FIELD_PLACES, trench: FIELD_PLACES, camp: FIELD_PLACES, launch: FIELD_PLACES };
+const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES, bunker: FIELD_PLACES, crossroads: FIELD_PLACES, depot: FIELD_PLACES, trench: FIELD_PLACES, camp: FIELD_PLACES, launch: FIELD_PLACES, mountain: FIELD_PLACES };
 /** 열 막, 여섯 막이던 때의 번호를 지금의 번호로 */
 const from10 = (n: number): number => STAGES12.find((s) => s.old === n)?.id ?? -1;
 const from6 = (n: number): number => from10(STAGES10.find((s) => s.old === n)?.id ?? -1);
-const MAPS: Record<Mode, () => Layout> = { city: buildLayout, landing: buildLanding, field: buildField, bunker: buildBunker, crossroads: buildCrossroads, depot: buildDepot, trench: buildTrench, camp: buildCamp, launch: buildLaunch };
+const MAPS: Record<Mode, () => Layout> = { city: buildLayout, landing: buildLanding, field: buildField, bunker: buildBunker, crossroads: buildCrossroads, depot: buildDepot, trench: buildTrench, camp: buildCamp, launch: buildLaunch, mountain: buildMountain };
 const buildMap = (mode: Mode): Layout => MAPS[mode]();
 // 저장소가 막힌 환경(사생활 보호 모드 등)에서도 선택은 이번 접속 동안 유지된다
 const load = (key: string): string | null => {
@@ -521,6 +522,7 @@ export class Game {
     this.setAutoFire(this.autoFire);
     // 어떤 입력이든 첫 사용자 동작에서 오디오를 깨운다
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => this.sound.start(), { once: true });
+    document.addEventListener('visibilitychange', () => this.sound.sleep(document.hidden));
   }
 
   private toggleMute(): void {
@@ -618,8 +620,13 @@ export class Game {
     this.panels.showChoice(this.fitting, id);
   }
   /** 지금 전장의 하늘 */
-  private get env(): Environment {
+  get env(): Environment {
     return this.forced ?? ENVIRONMENTS[this.envId];
+  }
+  /** 판이 도는 중에 빛을 바꾼다(정전). 다음 전장을 펼 때 지워진다. */
+  relight(env: Environment): void {
+    this.forced = env;
+    this.light();
   }
   light(): void {
     const e = this.env;
@@ -659,6 +666,7 @@ export class Game {
     this.showBoard(false);
     this.showWheel(false);
     this.input.clear();
+    this.sound.hush(p !== 'playing');
     if (p !== 'playing') {
       this.sound.quiet();
       if (document.pointerLockElement) document.exitPointerLock();
@@ -958,6 +966,7 @@ export class Game {
     if (this.phase === 'playing' && landing.active) this.stepLanding(step);
     if (dt) tide.step(dt);
     if (dt) this.six.step(dt);
+    this.input.taps.clear();
     const { sim, six, manned } = this;
     document.body.classList.toggle('landing', landing.active);
     this.renderer.info.reset();
@@ -1521,7 +1530,7 @@ export class Game {
       case 'explosion': {
         // 드럼통은 중심이 허리 높이라 그만큼 내려서 바닥 여부를 본다
         const floor = e.big ? e.y - 0.45 : e.y;
-        fx.explosion(e.x, floor, e.z, floor < 0.4 || Math.abs(floor - (this.mode === 'landing' ? CLIFF.y : 4)) < 0.3, e.big);
+        fx.explosion(e.x, floor, e.z, floor - (sim.solids.land?.height(e.x, e.z) ?? 0) < 0.4 || Math.abs(floor - (this.mode === 'landing' ? CLIFF.y : 4)) < 0.3, e.big);
         const [d, pan] = this.distPan(e.x, e.y, e.z);
         this.trauma = Math.min(1, this.trauma + clamp(1 - d / (e.big ? 48 : 38), 0, 1) * (e.big ? 1.15 : 1));
         if (live) {
@@ -1801,7 +1810,11 @@ export class Game {
       flash: this.flashState(),
       antitank: this.six.antitank.state(),
       cqb: this.bunker.state(),
+      ct: this.six.ops.ct.ctState(),
+      mountain: this.six.ops.mountain(),
       special: this.six.ops.state(),
+      strike: this.six.ops.strike.state(),
+      defense: this.six.ops.defense.state(),
       modern: this.six.modern.state(),
       graphics: graphics.state(),
       campaign6: this.six.state6(),
@@ -1869,7 +1882,7 @@ export class Game {
     const { cut } = b.at();
     const toast = (t: Radio['current']) => t && { kind: t.kind, by: t.by, team: t.team, text: t.text };
     return {
-      version,
+      version: APP_VERSION,
       briefing: { active: this.phase === 'briefing', state: b.state, cut: cut + 1, cuts: b.cuts.length, elapsed: b.time, duration: b.sec, title: b.cuts[cut]!.title, subtitle: b.typed() },
       codex: { open: story.codexOpen, tab: story.tab },
       radio: { current: this.phase === 'playing' || this.phase === 'paused' ? toast(radio.current) : null, last: toast(radio.last), queued: radio.queue.length },
@@ -2324,6 +2337,34 @@ export class Game {
     specialAlert: (n: number): boolean => this.six.ops.stealth.raise(n) || this.six.ops.tel.raise(n),
     trenchScene: (kind: Reaction): boolean => this.six.ops.scene(kind),
     defenseWave: (n: number): boolean => this.six.ops.wave(n),
+    /** 공습: 지금 조준점으로 쏜다(3단계는 한 편대 일제 발사) */
+    strikeFire: (): boolean => this.six.ops.strike.fire(),
+    /** 공습의 조준점을 땅 위의 그 자리로 옮긴다 */
+    strikeAim: (x: number, z: number): boolean => this.six.ops.strike.aimTo(x, z),
+    /** 공습의 조준점을 그 표적으로 옮긴다. 비우면 남은 첫 표적. */
+    strikeSetTarget: (id?: string): boolean => this.six.ops.strike.aimAt(id),
+    /** 방어의 「철우산」을 가장 급한 포탄으로 쏜다. 못 쏘면 false. */
+    defenseShield: (): boolean => this.six.ops.defense.umbrella(),
+    /** 대테러 작전의 전기를 바로 끊는다. 이미 나갔으면 false. */
+    ctBlackout: (): boolean => this.six.ops.ct.blackout(),
+    /** 산악 작전을 바로 연다: 'stealth'(폭탄 설치) 또는 'tel'(발사대 유도) */
+    mountainStart: (op: string = 'stealth'): boolean => {
+      if (op !== 'stealth' && op !== 'tel') return false;
+      this.six.special(`special-op-${op}`);
+      return this.six.ops.peak !== null;
+    },
+    /** 'drop' | 'infil' | 'exfil' | 'helo' */
+    mountainPhase: (phase: string): boolean => this.six.ops.peak?.jump(phase) ?? false,
+    mountainLand: (): boolean => this.six.ops.peak?.land() ?? false,
+    /** alt: 강하 중이면 그 높이에서 낙하산을 편 채로 이어 간다 */
+    mountainSetPos: (x: number, z: number, alt?: number): boolean => Number.isFinite(x + z + (alt ?? 0)) && (this.six.ops.peak?.put(x, z, undefined, alt) ?? false),
+    mountainComplete: (): boolean => !!this.six.ops.peak && this.six.ops.complete(),
+    mountainExfil: (): boolean => this.six.ops.peak?.exfil() ?? false,
+    mountainRetry: (): boolean => this.six.ops.again(),
+    /** 야간투시경을 쓰고 벗는다. 비우면 뒤집는다. 정전 전이면 잠겨 있어 false. */
+    ctNvg: (on?: boolean): boolean => this.six.ops.ct.nvg(on),
+    /** 「철우산」 자동 요격을 켜고(true) 끈다(false). 비우면 뒤집는다. */
+    defenseShieldAuto: (on?: boolean): boolean => this.six.ops.defense.autoShield(on),
     /** 제10막. 가장 가까운 차의 그 부위를 겨눈다. 보이지 않는 부위면 차를 돌려 세운다. */
     atkAimZone: (zone: ArmorZone): boolean => this.six.antitank.aim(zone),
     atkFire: (): boolean => this.six.antitank.fire(),
@@ -2380,6 +2421,10 @@ export class Game {
     bomberKill: (n?: number): number => this.six.bomber.kill(n),
     /** 다음 동료 폭격기를 지금 맞힌다. 맞은 동료의 차례를 돌려준다. */
     bomberWingmanHit: (): number | null => this.six.bomber.wingmanHit(),
+    /** 내 총으로 동료 폭격기를 n발 맞힌다(0~3). 연기, 화재, 추락 순서로 상한다. */
+    bomberFriendlyHit: (id?: number, n?: number): boolean => this.six.bomber.friendlyHit(id, n),
+    /** 내 총으로 동료를 떨어뜨린다. 아군 오사로 호위 실패가 된다. */
+    bomberFriendlyKill: (id?: number): boolean => this.six.bomber.friendlyKill(id),
     bomberDamageFormation: (n: number): boolean => this.six.bomber.damage(n),
     completeBomber: (): boolean => this.six.bomber.complete(),
     /** 제7막. 초록 불을 기다리지 않고 문에서 뛴다. */

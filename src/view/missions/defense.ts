@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { DEF, type Defense } from '../../core/defense';
+import { SHIELD } from '../../core/shield';
 import { barrelGeo, pitGeo, yoke } from '../aa';
 import { GeoBuilder } from '../build';
 import { pool } from '../front';
-import { ballisticGeo, cruiseGeo, poseOf, samGeo, shellGeo, Terrain } from '../ordnance';
-import { Discs, Fleet, Shots, Swarm } from '../planes';
+import { ballisticGeo, cruiseGeo, place, poseOf, samGeo, shellGeo, Terrain } from '../ordnance';
+import { Discs, Fleet, HORNET, Lamps, Shots, Swarm } from '../planes';
 
 
 const [SAND, SAND2, LOG, DARK, CANVAS] = [0xb39a6c, 0x9d855a, 0x5b4632, 0x33393d, 0x5d6b4c];
@@ -40,6 +41,21 @@ function campGeo(): THREE.BufferGeometry {
   return b.build();
 }
 
+/** 「철우산」 발사대: 트레일러 위에 세워 묶은 발사관 여섯 */
+function umbrellaGeo(): THREE.BufferGeometry {
+  const { x, z } = SHIELD.at;
+  const b = new GeoBuilder(true).b(x, 0.55, z, 2.6, 0.5, 3.4, 0x4d5548);
+  for (const p of [-1, 1]) for (const q of [-1.1, 1.1]) b.b(x + p * 1.6, 0.2, z + q, 0.9, 0.16, 0.3, DARK).cyl({ x: x + p, y: 0.32, z: z + q, r0: 0.34, r1: 0.34, h: 0.3, c: 0x1d2126, seg: 10, rz: Math.PI / 2 });
+  for (let i = 0; i < 6; i++) b.cyl({ x: x - 0.7 + (i % 3) * 0.7, y: 2, z: z - 0.4 + Math.floor(i / 3) * 0.8, r0: 0.3, r1: 0.3, h: 2.6, c: i % 2 ? 0x6f7658 : 0x666c52, seg: 10, rx: -0.2 }).cyl({ x: x - 0.7 + (i % 3) * 0.7, y: 3.28, z: z - 0.66 + Math.floor(i / 3) * 0.8, r0: 0.31, r1: 0.31, h: 0.1, c: 0xc9402c, seg: 10, rx: -0.2 });
+  return b.build();
+}
+/** 도는 레이더: 기둥 위의 휜 판. 원점이 회전축이다. */
+function dishGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.1).cyl({ x: 0, y: -1.6, z: 0, r0: 0.16, r1: 0.3, h: 3.2, c: DARK, seg: 8 }).b(0, 0, 0.3, 0.4, 0.4, 0.7, DARK);
+  for (let i = -3; i <= 3; i++) b.b(i * 0.52, 0.35, -0.1 - (9 - i * i) * 0.045, 0.54, 1.5, 0.08, i % 2 ? 0x9aa19a : 0x8b928b, 0, -i * 0.09);
+  return b.b(0, 0.35, -1.15, 0.1, 0.1, 0.5, 0xc9402c).build();
+}
+
 /** 공습 방어의 화면: 대공포, 엄폐호, 진지와 날아오는 것들 */
 export class DefenseView {
   readonly group = new THREE.Group();
@@ -58,6 +74,11 @@ export class DefenseView {
   private readonly sams = new Swarm(samGeo(), DEF.sam.count, { emissive: 0x2c2620 });
   private readonly discs = new Discs(18);
   private readonly drones = new Fleet('kamikaze', 18, this.discs);
+  private readonly lamps = new Lamps(18);
+  private readonly umbrellas = new Swarm(samGeo(), SHIELD.tubes, { emissive: 0x4a4438 });
+  private readonly dish: THREE.Mesh;
+  /** 낙탄 예상 지점의 고리 */
+  private readonly marks: THREE.InstancedMesh;
   private readonly shots = new Shots(24, 11);
   private readonly tip = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
@@ -67,13 +88,17 @@ export class DefenseView {
 
   constructor() {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const still = [pitGeo(), shelterGeo(), campGeo()].map((g) => new THREE.Mesh(g, mat));
+    const still = [pitGeo(), shelterGeo(), campGeo(), umbrellaGeo()].map((g) => new THREE.Mesh(g, mat));
     for (const s of still) s.castShadow = s.receiveShadow = true;
     // 모래주머니 둘레의 문이 엄폐호 쪽을 보게 돌린다
     still[0]!.rotation.y = -Math.PI / 2;
     this.mount = new THREE.Mesh(yoke().build(), mat);
     this.guns = pool(this.group, barrelGeo(), mat, 2, false);
-    this.group.add(this.terrain.group, ...still, this.mount, this.shells.mesh, this.cruises.mesh, this.ballistics.mesh, this.sams.mesh, this.drones.mesh, this.discs.mesh, this.shots.mesh);
+    this.dish = new THREE.Mesh(dishGeo(), mat);
+    this.dish.position.set(-6.4, 3.4, 5.2);
+    this.marks = pool(this.group, new THREE.RingGeometry(0.8, 1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4a2a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false, toneMapped: false }), 6, false);
+    this.marks.renderOrder = 6;
+    this.group.add(this.dish, this.lamps.points, this.umbrellas.mesh, this.terrain.group, ...still, this.mount, this.shells.mesh, this.cruises.mesh, this.ballistics.mesh, this.sams.mesh, this.drones.mesh, this.discs.mesh, this.shots.mesh);
   }
   /** 쏜 총열을 뒤로 밀고 총구의 자리를 돌려준다 */
   fired(): THREE.Vector3 {
@@ -96,16 +121,32 @@ export class DefenseView {
     for (const s of Object.values(sets)) s.begin();
     this.discs.begin();
     this.drones.begin();
+    this.lamps.begin(d.time);
     for (const f of d.foes) {
-      if (f.kind === 'drone') this.drones.put(poseOf(f, Math.sin(d.time * 2 + f.phase) * 0.2), d.time * 34 + f.phase);
+      if (f.kind === 'drone') {
+        const pose = poseOf(f, Math.sin(d.time * 2 + f.phase) * 0.2);
+        this.drones.put(pose, d.time * 34 + f.phase, HORNET);
+        this.lamps.put(pose, HORNET, f.phase);
+      }
       else sets[f.kind].put(poseOf(f));
     }
     for (const s of Object.values(sets)) s.end();
     this.drones.end();
+    this.lamps.end();
     this.discs.end();
     this.sams.begin();
     for (const m of d.missiles) this.sams.put(poseOf(m));
     this.sams.end();
+    this.umbrellas.begin();
+    for (const m of d.shield.up) this.umbrellas.put(poseOf(m), 1.3, 1.3);
+    this.umbrellas.end();
+    this.dish.rotation.y = -d.time * 2.4;
+    // 떨어질 때가 가까울수록 고리가 조여든다
+    const { incoming } = d.shield;
+    this.marks.count = Math.min(incoming.length, this.marks.instanceMatrix.count);
+    this.marks.visible = this.marks.count > 0;
+    for (let i = 0; i < this.marks.count; i++) this.marks.setMatrixAt(i, place(incoming[i]!.x, 0.12, incoming[i]!.z, 0, 2.4 + Math.min(incoming[i]!.eta, 6) * 1.1 + Math.sin(d.time * 12) * 0.2));
+    this.marks.instanceMatrix.needsUpdate = true;
     this.shots.update(d.rounds, DEF.eye);
   }
 }

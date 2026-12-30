@@ -5,7 +5,7 @@ import { DRONE, SPOT_TEXT } from '../core/atdrone';
 import { stageOf } from '../core/atescale';
 import { MINE, mineProgress } from '../core/atmine';
 import { labelOf, ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
-import { BOMBER, type Bomber } from '../core/bomber';
+import { BOMBER, scarOf, type Bomber } from '../core/bomber';
 import { sectorAt, type CqbMission } from '../core/cqb';
 import { SIGN_TEXT, type DoorSign } from '../core/doorleaf';
 import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
@@ -186,6 +186,27 @@ export class BomberUi extends SkyUi {
   pulse(): void {
     this.blink('formation');
   }
+  private scoldEnd = 0;
+  override reset(): void {
+    super.reset();
+    this.scoldEnd = 0;
+  }
+  /** 아군을 맞혔다는 경고를 띄운다. 다른 경고보다 먼저다. */
+  friendlyFire(time: number): void {
+    text(this.q('friendly-warn').lastElementChild!, '아군 오사! 사격 중지');
+    this.scoldEnd = time + 2.4;
+  }
+  /** 내 총에 상한 동료들의 남은 몸. 성하면 뜨지 않는다. */
+  private mates(b: Bomber): void {
+    const el = this.q('friendly-hp');
+    const { damage } = b.friendly;
+    el.hidden = !damage.some(Boolean);
+    [...el.children].forEach((li, id) => {
+      text(li.firstElementChild!, `${id + 2}번기 ${Math.round(100 - damage[id]!)}`);
+      (li as HTMLElement).dataset.stage = scarOf(damage[id]!);
+      (li.lastElementChild as HTMLElement).style.setProperty('--k', String(1 - damage[id]! / 100));
+    });
+  }
   /** lost: 떨어져 나간 동료 수 */
   update(b: Bomber, cam: THREE.PerspectiveCamera, alt: number, lost = 0): void {
     const hp = Math.ceil(b.formation);
@@ -197,6 +218,8 @@ export class BomberUi extends SkyUi {
     text(this.q('kills'), `격추 ${b.kills}/${b.total}`);
     const heat = this.q('heat');
     heat.dataset.level = b.overheated ? 'lock' : b.heat > 65 ? 'hot' : '';
+    // 끝난 뒤에는 낮은 화면에서 결과 배너와 겹치지 않게 걷는다
+    heat.style.visibility = b.over ? 'hidden' : '';
     heat.setAttribute('aria-valuenow', String(Math.round(b.heat)));
     text(this.q('status'), b.status);
     bar(heat, b.heat / 100);
@@ -211,6 +234,10 @@ export class BomberUi extends SkyUi {
     if (f) text(mark.lastElementChild!, `${Math.round(gap(f, BOMBER.eye))}m`);
     this.q('reticle').classList.toggle('lock', seen && near);
     this.clock(b.time);
+    this.mates(b);
+    const scold = b.time < this.scoldEnd;
+    this.q('friendly-warn').classList.toggle('show', scold);
+    if (scold) this.q('warn').classList.remove('show');
   }
 }
 
@@ -548,7 +575,7 @@ export class SpecialUi extends SkyUi {
     return [...this.hud.querySelectorAll<HTMLElement>(`[data-testid="special-${kind}"]`)];
   }
   protected override keepClear(): (Element | null)[] {
-    return [...document.querySelectorAll('#touch > :not(#look)')];
+    return [...document.querySelectorAll('#touch > :not(#look), #special-hud .shield')];
   }
   protected override keepTags(): (Element | null)[] {
     return [this.q('panel'), document.querySelector('#hud .sys')];

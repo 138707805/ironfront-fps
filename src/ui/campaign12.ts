@@ -154,7 +154,9 @@ export class Campaign12Ui {
     this.show(this.debrief);
   }
   openFailed(stage: Stage12No, r: object): void {
-    const { title, text, again } = isGround(stage) ? CAMPAIGN12.fails[stage] : isSky(stage) ? CAMPAIGN10.fails[stage] : { ...CAMPAIGN6.fail, again: '다시 전차로' };
+    const base = isGround(stage) ? CAMPAIGN12.fails[stage] : isSky(stage) ? CAMPAIGN10.fails[stage] : { ...CAMPAIGN6.fail, again: '다시 전차로' };
+    const { again } = base;
+    const { title, text } = 'friendlyFire' in r && r.friendlyFire ? CAMPAIGN10.friendlyFail : base;
     this.failed.querySelector('.kicker')!.textContent = `${STAGES12[stage]!.no} · ${STAGES12[stage]!.title}`;
     $('campaign6-failed-title').textContent = title;
     $('campaign6-retry').textContent = again;

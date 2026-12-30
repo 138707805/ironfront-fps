@@ -1,13 +1,15 @@
 import type * as THREE from 'three';
-import { Artillery, fireData, HOW } from '../core/artillery';
+import { Artillery, fireData } from '../core/artillery';
 import { DAWNLIGHT, ENVIRONMENTS, MOONLIT, type Environment } from '../core/environment';
 import { gap } from '../core/flight';
 import { clamp, dirFromAngles, mulberry32, type Vec3 } from '../core/math';
 import { MissileRaid } from '../core/missile';
-import { BASE, EYE, type Compound, type Strike, type StrikeEvent } from '../core/strike';
-import { buzz, SWARM, SwarmRaid } from '../core/swarm';
+import { BASE, EASY, EYE, type Compound, type Strike, type StrikeEvent } from '../core/strike';
+import { buzz, SWARM } from '../core/swarm';
+import { AUTO, SwarmAuto } from '../core/swarmauto';
 import type { Scene } from '../story';
 import { SpecialUi, type SpecialHud } from '../ui/missions';
+import { StrikeUi, type GuideNo } from '../ui/opshud';
 import { setAir } from '../view/atmosphere';
 import type { StrikeView } from '../view/missions/strike';
 import { at2, r2, rnd, SkyMission } from './base';
@@ -15,22 +17,22 @@ import { at2, r2, rnd, SkyMission } from './base';
 /** 멀리까지 보이는 고지라 안개를 걷는다 */
 const far = (e: Environment, fog: number): Environment => ({ ...e, fog, lowFog: 0, mist: 0, rain: 0, glare: 0.3 });
 const STAGES = [
-  { env: far(ENVIRONMENTS.dusk, 0.0008), night: 0.3, name: '곡사포 포격', make: () => new Artillery(mulberry32(Date.now() % 1e6)) },
-  { env: far(MOONLIT, 0.0007), night: 0.72, name: '미사일 공습', make: () => new MissileRaid(mulberry32(Date.now() % 1e6)) },
-  { env: far(DAWNLIGHT, 0.0008), night: 0.16, name: '자폭 드론 편대', make: () => new SwarmRaid(mulberry32(Date.now() % 1e6)) },
+  { env: far(ENVIRONMENTS.dusk, 0.0008), night: 0.3, name: '곡사포 포격', make: () => new Artillery(mulberry32(Date.now() % 1e6), EASY) },
+  { env: far(MOONLIT, 0.0007), night: 0.72, name: '미사일 공습', make: () => new MissileRaid(mulberry32(Date.now() % 1e6), EASY) },
+  { env: far(DAWNLIGHT, 0.0008), night: 0.16, name: '자폭 드론 편대', make: () => new SwarmAuto(mulberry32(Date.now() % 1e6)) },
 ] as const;
 export type StageNo3 = 1 | 2 | 3;
 /** 조준 보조: 표적 둘레 이만큼(m) 안이면 표적 가운데로 붙인다 */
-const SNAP = 14;
-const FOV = { eye: 44, zoom: 15, chase: 70 } as const;
-const steps = (n: number): ('' | 'on' | 'done')[] => [1, 2, 3].map((i) => (i < n ? 'done' : i === n ? 'on' : ''));
+const SNAP = 22;
+const FOV = { eye: 44, zoom: 15 } as const;
 const signed = (n: number, a: string, b: string): string => `${n < 0 ? b : a} ${Math.abs(Math.round(n))}`;
 
-/** 공습 1~3단계: 관측 고지에서 포격과 미사일을 부르고, 드론 편대를 몰고 들어간다 */
+/** 공습 1~3단계: 관측 고지에서 표적을 겨누고 쏜다. 포격, 미사일, 스스로 파고드는 드론 편대가 차례로 나온다. */
 export class StrikeFront extends SkyMission<StrikeView> {
   stage: StageNo3 = 1;
   private rules: Strike | null = null;
   private readonly ui = new SpecialUi();
+  private readonly board = new StrikeUi();
   private smoke = 0;
   private fires: (Vec3 & { left: number; big: number })[] = [];
   private flakT = 0;
@@ -63,9 +65,9 @@ export class StrikeFront extends SkyMission<StrikeView> {
     this.dress('special', 'special');
     document.body.dataset.sub = `strike-${this.stage}`;
     this.lens(5000);
-    Object.assign(game.input.state, { yaw: 0, pitch: this.stage === 3 ? -0.12 : -0.11 });
+    Object.assign(game.input.state, { yaw: 0, pitch: -0.11 });
     this.ui.reset();
-    this.ui.say(['표적에 조준점을 두고 시험탄을 쏘세요', '표적에 조준점을 두고 발사하세요', '낮게 붙어 간 뒤 표적을 겨누고 돌입'][this.stage - 1]!, 0, 6);
+    this.ui.say('표적을 겨누고 발사하세요', 0, 5);
     game.input.lock();
     game.hud.banner(`공습 ${this.stage}단계 · ${name}`, 'ally');
   }
@@ -77,13 +79,13 @@ export class StrikeFront extends SkyMission<StrikeView> {
   protected tick(dt: number): void {
     const { game } = this;
     const s = this.rules!;
-    if (game.phase === 'playing') this.control(s, dt);
+    if (game.phase === 'playing') this.control(s);
     s.step(dt);
     for (const e of s.field.events.splice(0)) this.onStrike(e, s);
     this.trails(s, dt);
     if (game.phase !== 'playing') return;
-    game.sound.raid(s.field.siren && !s.done, 0.75);
-    if (s instanceof SwarmRaid) game.sound.buzz(s.over && !s.left ? 0 : buzz(s.drones.filter((d) => d.state !== 'gone'), game.camera.position), clamp((s.lead.x - game.camera.position.x) / 60, -0.6, 0.6));
+    game.sound.raid(s.field.siren && !s.over, 0.75);
+    if (s instanceof SwarmAuto) game.sound.buzz(buzz(s.drones, game.camera.position), clamp((s.drones[0]?.x ?? 0) / 60, -0.6, 0.6));
     if (s instanceof MissileRaid && s.chased !== null && (this.beepT -= dt) <= 0) {
       this.beepT = 0.7;
       game.sound.alarm();
@@ -98,44 +100,34 @@ export class StrikeFront extends SkyMission<StrikeView> {
     const near = this.game.assistOn && this.rules!.field.goals.find((g) => g.alive && Math.hypot(g.x - at.x, g.z - at.z) < SNAP);
     return near ? { x: near.x, y: 0, z: near.z } : at;
   }
-  private control(s: Strike, dt: number): void {
+  private control(s: Strike): void {
     const { input } = this.game;
     const { state, pressed } = input;
-    if (s instanceof SwarmRaid) {
-      s.steer(state.yaw, state.mz, dt);
-      state.pitch = clamp(state.pitch, -0.9, 0.25);
-      s.aim = this.sight(this.game.camera.position);
-    } else {
-      state.yaw = clamp(state.yaw, -0.7, 0.7);
-      state.pitch = clamp(state.pitch, -0.6, 0.45);
-      s.aim = this.sight(EYE);
-      if (s instanceof Artillery && s.mark) s.dial(state.mx, state.mz, dt);
-    }
+    state.yaw = clamp(state.yaw, -0.7, 0.7);
+    state.pitch = clamp(state.pitch, -0.6, 0.45);
+    s.aim = this.sight(EYE);
     if (pressed.fire) this.fire();
     if (pressed.use) this.act();
     if (pressed.pull) this.alt();
     pressed.fire = pressed.use = pressed.pull = false;
   }
   fire(): boolean {
-    if (!this.on || !this.rules!.fire()) return false;
-    if (this.stage === 1) this.ui.say('시험탄 — 탄착을 보세요', this.clock, 3);
+    const s = this.rules!;
+    if (!this.on || s.over) return false;
+    const { pick } = s;
+    if (!s.fire()) {
+      this.game.sound.dry();
+      return false;
+    }
+    this.ui.say(`${s instanceof SwarmAuto ? '편대 일제 발사' : '발사'} — ${pick && Math.hypot(pick.x - s.aim.x, pick.z - s.aim.z) < 40 ? pick.name : '조준점'}`, this.clock, 2);
     return true;
   }
-  /** E: 집중 사격 · 저고도 · 산개 */
+  /** 겨누고 쏘는 것 말고는 손댈 일이 없다. 저고도와 분산은 미사일 규칙에 그대로 남아 있어 글쇠로만 쓸 수 있다. */
   act(): boolean {
-    const s = this.rules;
-    if (!this.on || !s?.act()) return false;
-    this.game.sound.ui();
-    this.ui.say(s instanceof MissileRaid ? (s.low ? '저고도 비행 — 요격탄이 놓칩니다' : '고도 회복 — 빨라집니다') : s instanceof SwarmRaid ? '편대 산개' : '집중 사격', this.clock, 2);
-    return true;
+    return this.on && this.rules!.act();
   }
-  /** Q: 새 표적 · 분산 · 낮게 */
   alt(): boolean {
-    const s = this.rules;
-    if (!this.on || !s?.alt()) return false;
-    this.game.sound.ui();
-    this.ui.say(s instanceof MissileRaid ? '분산 — 기만체를 뿌렸습니다' : s instanceof SwarmRaid ? '초저고도로 내려갑니다' : '새 표적을 잡았습니다', this.clock, 2);
-    return true;
+    return this.on && this.rules!.alt();
   }
 
   private onStrike(e: StrikeEvent, s: Strike): void {
@@ -163,11 +155,16 @@ export class StrikeFront extends SkyMission<StrikeView> {
       }
       case 'sam':
         for (let i = 0; i < 7; i++) this.puff({ x: e.from.x + rnd(3), y: 1.5, z: e.from.z + rnd(3) }, 4, false, i < 2, 0, 3);
-        return sound.strafe(...heard(e.from));
+        fx.muzzle(e.from as THREE.Vector3, 16, 0);
+        return sound.interceptor(...heard(e.from));
       case 'burst': {
         if (e.hit) {
-          this.blast(e.at, 1.5);
-          return sound.airburst(...heard(e.at), true);
+          // 우리 탄이 떨어지는 자리: 섬광과 화염, 쏟아지는 파편, 오래 남는 검은 연기
+          this.blast(e.at, 2.2);
+          fx.muzzle(e.at as THREE.Vector3, 46, 0);
+          fx.debris(e.at.x, e.at.y, e.at.z, 0, 0.1, 0, 0x4a443c, 12, 0.9, 26, 4, 0, [1, 0.3, 1.8]);
+          for (let i = 0; i < 5; i++) this.puff({ x: e.at.x + rnd(5), y: e.at.y + rnd(5), z: e.at.z + rnd(5) }, 7, true, i < 2, -1.5, 3.4);
+          return sound.proximity(...heard(e.at));
         }
         if (s.time < this.flakT) return;
         this.flakT = s.time + 0.12;
@@ -176,7 +173,7 @@ export class StrikeFront extends SkyMission<StrikeView> {
       }
       case 'impact': {
         const near = game.distPan(e.at.x, 0, e.at.z)[0];
-        fx.explosion(e.at.x, 0.2, e.at.z, true, e.big, e.big ? 3.4 : this.stage === 3 ? 1.6 : 2.4);
+        fx.explosion(e.at.x, 0.2, e.at.z, true, e.big, e.big ? 3.4 : 2.4);
         this.sparks({ ...e.at, y: 2 }, 6);
         for (let i = 0; i < 6; i++) this.puff({ x: e.at.x + rnd(5), y: 2 + i * 1.8, z: e.at.z + rnd(5) }, e.big ? 9 : 6, true, i < 3, 0, 5);
         this.jolt(clamp(60 / (near + 40), 0.1, e.big ? 0.5 : 0.32));
@@ -200,7 +197,11 @@ export class StrikeFront extends SkyMission<StrikeView> {
         ui.hit(false);
         return ui.say(`탄착: ${signed(e.right, '오른쪽', '왼쪽')}m · ${signed(e.over, '멀리', '가까이')}m`, s.time, 5);
       case 'down':
-        return ui.warn(e.kind === 'drone' ? '드론 격추됨' : '요격당했습니다', s.time, 1.6);
+        return ui.warn('요격당했습니다', s.time, 1.3);
+      case 'salvo': {
+        const { name, hits, downed, size } = e.salvo;
+        return ui.say(size > 1 ? `${name}: 명중 ${hits} · 요격 ${downed}` : `${name}: ${hits ? '명중' : downed ? '요격당함' : '빗나감'}`, s.time, 3);
+      }
       case 'say':
         return ui.say(e.text, s.time);
       case 'done':
@@ -224,65 +225,47 @@ export class StrikeFront extends SkyMission<StrikeView> {
       // 빠른 탄은 한 박자에 여러 미터를 가므로 두 점을 놓아 잇는다
       for (const k of [back, back + v * 0.02]) fx.emit({ x: m.x - (m.vx / v) * k + rnd(0.3), y: m.y - (m.vy / v) * k + rnd(0.3), z: m.z - (m.vz / v) * k + rnd(0.3), vy: 0.6, life, size, grow: size * 0.7, color, alpha: 0.55 });
     };
-    if (s instanceof Artillery) for (const p of s.shells) if (p.t > 0.4) trail(p, 1.4, 0x8d8a84, 0.8, 2);
+    if (s instanceof Artillery) for (const p of s.shells) if (p.t > 0.4) trail(p, 1.8, 0xa8a49c, 1.1, 2);
     if (s instanceof MissileRaid) {
       for (const m of s.missiles) trail(m, 2.4, 0xd6d8da, 2.6, 5);
       for (const d of s.decoys) this.game.fx.emit({ x: d.x, y: d.y, z: d.z, life: 0.5, size: 2.6, grow: -2, color: 0xfff0b0, add: 1 });
     }
-    for (const m of s.field.sams) trail(m, 1.7, 0xf0e2cc, 1.9, 3);
+    if (s instanceof SwarmAuto) for (const d of s.drones) if (Math.random() < 0.25) trail(d, 0.9, 0x9a968e, 0.7, 5);
+    for (const m of s.field.sams) trail(m, 2.3, 0xf4e8d4, 2.6, 3);
     this.fires = this.fires.filter((f) => (f.left -= 0.04) > 0);
     for (const f of this.fires) if (Math.random() < 0.32) this.puff({ x: f.x + rnd(5), y: 2 + Math.random() * 5, z: f.z + rnd(5) }, 8 * f.big + 3, true, true, 1.5, 5.5);
   }
 
-  private get dist(): number {
-    const { lead } = this.rules as SwarmRaid;
-    return Math.hypot(lead.x - BASE.x, lead.z - BASE.z);
-  }
   private hud(s: Strike): SpecialHud {
     const { field } = s;
-    const left = field.goals.filter((g) => g.alive);
-    const common = {
-      time: s.time, stage: `${this.stage}단계 · ${STAGES[this.stage - 1]!.name}`, count: `표적 ${field.destroyed}/${field.targets.length}`, steps: steps(this.stage), reticle: !s.over,
-      siren: field.siren && !s.over ? '적 공습경보 · 방공망 가동' : null, goals: s.over ? [] : left.map((g) => ({ at: { x: g.x, y: 9, z: g.z }, label: g.name })),
-    };
-    if (s instanceof Artillery) {
-      const at = fireData(s.laid);
-      const eta = s.shells.length ? Math.min(...s.shells.map((q) => (1 - q.t) * HOW.flight)) : null;
-      return {
-        ...common, a: s.volleys ? '집중' : null, b: '표적', lead: s.mark && !s.over ? { ...s.laid, y: 1 } : null,
-        goal: s.done ? '표적을 모두 부쉈습니다' : eta !== null ? `탄착까지 ${eta.toFixed(1)}초` : !s.mark ? '연료고에 시험탄 한 발을 떨어뜨리세요' : s.last && Math.hypot(s.last.right, s.last.over) < 16 ? '오차가 줄었습니다. 집중 사격하세요' : s.last ? '오차만큼 반대로 고치고 다시 쏘세요' : '시험탄으로 오차를 확인하세요',
-        data: [['거리', `${Math.round(at.range)}m`], ['방위', `${at.bearing.toFixed(1)}°`], ['고각', `${at.elevation.toFixed(1)}°`], ['오차', s.last ? `${signed(s.last.right, '우', '좌')} ${signed(s.last.over, '원', '근')}` : '—']],
-        hint: this.game.input.touch ? `시험탄 ${s.probes} · 집중 ${s.volleys} · 스틱으로 보정` : `시험탄 ${s.probes} · E 집중 ${s.volleys} · Q 새 표적 · WASD 보정`,
-      };
-    }
-    if (s instanceof MissileRaid) {
-      const chased = s.chased;
-      const lead = s.missiles[0];
-      return {
-        ...common, a: s.low ? '고도↑' : '저고도', b: s.chaff ? '분산' : null,
-        goal: s.done ? '표적을 모두 부쉈습니다' : lead ? '조준점으로 유도 중. 맞을 때까지 표적을 겨누세요' : '표적을 겨누고 발사하세요',
-        data: [['남은 수', `${s.left}`], ['다음', s.next === 'ballistic' ? '탄도' : s.next ? '순항' : '—'], ['고도', lead ? `${Math.round(lead.y)}m` : '—'], ['분산', `${s.chaff}`]],
-        gauge: { label: chased === null ? '요격 위험 없음' : '요격탄 추적 중', k: chased === null ? 0 : clamp(1 - chased / 6.5, 0.12, 1), level: chased === null ? '' : 'hot' },
-        hint: this.game.input.touch ? (s.low ? '저고도 — 느리지만 안전' : '고고도 — 빠르지만 드러남') : `E ${s.low ? '고도 회복' : '저고도'} · Q 분산`,
-        warn: chased !== null ? '요격탄 접근 — 저고도나 분산' : null,
-        foes: s.over ? [] : field.sams.slice(0, 3).map((m) => ({ at: m, label: '요격탄' })),
-      };
-    }
-    const w = s as SwarmRaid;
-    const seen = w.left ? w.drones.filter((d) => d.state !== 'gone').reduce((n, d) => n + d.seen, 0) / w.left : 0;
+    const up = this.flying(s);
+    const n = s instanceof Artillery ? s.volleys : (s as MissileRaid | SwarmAuto).left;
     return {
-      ...common, a: w.coolT > 0 ? `${Math.ceil(w.coolT)}초` : '산개', b: '낮게',
-      goal: s.done ? '표적을 모두 부쉈습니다' : this.dist > 260 ? '낮게 날아 적 진지로 접근하세요' : '표적을 겨누고 네 대씩 돌입시키세요',
-      data: [['남은 드론', `${w.left}`], ['고도', `${Math.round(w.lead.y)}m`], ['거리', `${Math.round(this.dist)}m`], ['돌입', `${w.diving}`]],
-      gauge: { label: '방공망 노출', k: clamp(seen * 1.25, 0, 1), level: seen > 0.45 ? 'hot' : '' },
-      hint: this.game.input.touch ? '스틱 위아래로 고도 조절' : 'W S 고도 · E 산개 · Q 낮게',
+      time: s.time, stage: `${this.stage}단계 · ${STAGES[this.stage - 1]!.name}`, count: `표적 ${field.destroyed}/${field.targets.length}`, reticle: !s.over,
+      siren: field.siren && !s.over ? '적 공습경보 · 방공망 가동' : null,
+      goals: s.over ? [] : field.goals.filter((g) => g.alive).map((g) => ({ at: { x: g.x, y: 9, z: g.z }, label: g.name })),
+      foes: s.over ? [] : field.sams.slice(0, 3).map((m) => ({ at: m, label: '적 요격탄' })),
+      goal: s.done ? '표적을 모두 부쉈습니다' : s.failed ? '남은 화력이 없습니다' : this.guide(s) === 1 ? '표적에 조준점을 맞추세요' : this.guide(s) === 2 ? `지금 발사하세요 — ${s.pick!.name}` : `결과를 지켜보세요 — ${up}${s instanceof SwarmAuto ? '대 돌입 중' : '발 비행 중'}`,
+      hint: `${this.game.input.touch ? '붉은 단추' : 'Space · 클릭'} 발사 — 남은 ${s instanceof Artillery ? `포격 ${n}회` : s instanceof SwarmAuto ? `드론 ${n}대` : `미사일 ${n}발`}`,
     };
+  }
+  private flying(s: Strike): number {
+    return s instanceof Artillery ? s.shells.length : s instanceof MissileRaid ? s.missiles.length : (s as SwarmAuto).drones.length;
+  }
+  /** 지금 할 일: ① 표적 지정 ② 발사 ③ 결과 */
+  private guide(s: Strike): GuideNo {
+    const { pick, aim } = s;
+    const locked = !!pick && Math.hypot(pick.x - aim.x, pick.z - aim.z) < pick.r + 6;
+    // 겨눈 표적으로 이미 날아가는 것이 있으면 끝을 본다
+    if (this.flying(s) && !(locked && s instanceof MissileRaid && s.left && s.missiles.length < 2)) return 3;
+    return locked ? 2 : 1;
   }
 
   override record(): object {
     const s = this.rules!;
     const f = s.field;
-    return { sec: r2(s.time), destroyed: f.destroyed, total: f.targets.length, chains: f.chains, impacts: f.impacts, intercepted: f.intercepted, evaded: f.evaded };
+    const { fired, hits, intercepted } = s.counter;
+    return { sec: r2(s.time), destroyed: f.destroyed, total: f.targets.length, fired, hits, intercepted, chains: f.chains, impacts: f.impacts, evaded: f.evaded };
   }
   complete(): boolean {
     return this.on && this.rules!.complete();
@@ -290,42 +273,41 @@ export class StrikeFront extends SkyMission<StrikeView> {
   camera(dt: number): void {
     const { game } = this;
     const { camera, input } = game;
-    const s = this.rules!;
     const j = this.shake(dt) * 0.02;
     const { yaw, pitch } = input.state;
-    if (s instanceof SwarmRaid) {
-      // 편대의 뒤 위에서 따라간다. 돌면 카메라도 돈다.
-      const d = dirFromAngles(yaw, 0);
-      camera.position.set(s.lead.x - d.x * 26, s.lead.y + 9, s.lead.z - d.z * 26 + 9);
-    } else camera.position.set(EYE.x, EYE.y, EYE.z);
+    camera.position.set(EYE.x, EYE.y, EYE.z);
     camera.rotation.set(pitch + rnd(j), yaw + rnd(j), rnd(j) * 0.5, 'YXZ');
-    game.setFov(s instanceof SwarmRaid ? FOV.chase : input.state.ads ? FOV.zoom : FOV.eye);
+    game.setFov(input.state.ads ? FOV.zoom : FOV.eye);
   }
   focus(out: THREE.Vector3): void {
-    if (this.stage === 3) out.copy(this.game.camera.position);
-    else out.set(BASE.x, 0, BASE.z);
+    out.set(BASE.x, 0, BASE.z);
   }
   draw(dt: number, playing: boolean): void {
     if (!this.view) return;
     const { env, night } = STAGES[this.stage - 1]!;
     setAir(env, 'all');
     this.view.update(this.rules!, dt, night);
-    if (playing) this.ui.update(this.hud(this.rules!), this.game.camera);
+    if (!playing) return;
+    const s = this.rules!;
+    this.ui.update(this.hud(s), this.game.camera);
+    this.board.update(s.counter, this.guide(s), !s.over && this.guide(s) === 2);
   }
 
   /** 단계마다의 수치. 자동 검증이 읽는다. */
   state() {
     const s = this.on ? this.rules : null;
-    if (!s) return { state: 'idle' };
+    if (!s) return { state: 'idle', counter: { fired: 0, intercepted: 0, hits: 0, downed: 0 }, swarm: null };
     const f: Compound = s.field;
     const near = (p: Vec3) => ({ ...at2(p), dist: Math.round(gap(p, this.game.camera.position)) });
     return {
       state: s.done ? 'won' : s.failed ? 'lost' : 'playing', sec: r2(s.time), aim: at2(s.aim),
+      counter: { ...s.counter }, guide: this.guide(s), summary: s.summary && { ...s.summary },
       siren: f.siren, tracers: f.tracers, samsFired: f.samsFired, samsUp: f.sams.length, intercepted: f.intercepted, evaded: f.evaded,
       impacts: f.impacts, craters: f.craters.length, chains: f.chains, targets: f.goals.map((g) => ({ id: g.id, name: g.name, hp: Math.round(g.left), alive: g.alive, x: g.x, z: g.z })), destroyed: f.destroyed,
       artillery: s instanceof Artillery ? { phase: s.phase, ...fireData(s.laid), mark: s.mark && at2(s.mark), correction: { right: r2(s.corr.right), over: r2(s.corr.over) }, last: s.last && { right: r2(s.last.right), over: r2(s.last.over) }, probes: s.probes, volleys: s.volleys, fired: s.fired, shells: s.shells.map(near) } : null,
       missiles: s instanceof MissileRaid ? { left: s.left, next: s.next, launched: s.launched, hits: s.hits, lost: s.lost, low: s.low, chaff: s.chaff, chased: s.chased, decoys: s.decoys.length, flying: s.missiles.map((m) => ({ kind: m.kind, ...near(m) })) } : null,
-      drones: s instanceof SwarmRaid ? { total: SWARM.count, left: s.left, flying: s.flying.length, diving: s.diving, sent: s.sent, hits: s.hits, downed: f.intercepted, spread: r2(s.spread), altitude: r2(s.lead.y), distance: Math.round(this.dist) } : null,
+      drones: s instanceof SwarmAuto ? { total: SWARM.count, left: s.left + s.drones.length, flying: s.left, diving: s.drones.length, sent: s.counter.fired, hits: s.counter.hits, downed: s.counter.downed, spread: 1, altitude: r2(s.drones[0]?.y ?? 0), distance: s.drones[0] ? Math.round(Math.hypot(s.drones[0].x - BASE.x, s.drones[0].z - BASE.z)) : 0 } : null,
+      swarm: s instanceof SwarmAuto ? { left: s.left, wing: AUTO.wing, fired: s.counter.fired, downed: s.counter.downed, hits: s.counter.hits, flying: s.drones.length, sorties: s.sorties, mode: 'auto' as const } : null,
     };
   }
   /** 조준점을 표적으로 옮긴다. id를 비우면 남은 첫 표적 (자동 검증용) */
@@ -334,10 +316,13 @@ export class StrikeFront extends SkyMission<StrikeView> {
     if (!this.on || !s) return false;
     const g = s.field.goals.find((q) => (id ? q.id === id : q.alive));
     if (!g) return false;
-    const eye = s instanceof SwarmRaid ? this.game.camera.position : EYE;
-    const [dx, dz] = [g.x - eye.x, g.z - eye.z];
-    Object.assign(this.game.input.state, { yaw: Math.atan2(-dx, -dz), pitch: -Math.atan2(eye.y, Math.hypot(dx, dz)) });
-    s.aim = { x: g.x, y: 0, z: g.z };
+    return this.aimTo(g.x, g.z);
+  }
+  /** 땅 위의 그 자리를 겨눈다 (자동 검증용) */
+  aimTo(x: number, z: number): boolean {
+    if (!this.on || z > -20) return false;
+    Object.assign(this.game.input.state, { yaw: Math.atan2(-(x - EYE.x), -(z - EYE.z)), pitch: -Math.atan2(EYE.y, Math.hypot(x - EYE.x, z - EYE.z)) });
+    this.rules!.aim = { x, y: 0, z };
     return true;
   }
   /** 보정을 바로 맞춘다 (자동 검증용) */

@@ -37,15 +37,16 @@ export class StealthView {
 
   private readonly ruin = new THREE.Mesh(wreckGeo(), lambert());
 
-  constructor() {
+  /** ammo: 탄약고 가운데 */
+  constructor(ammo: { x: number; z: number } = CAMP.ammo) {
     this.bomb.castShadow = true;
-    this.ruin.position.set(CAMP.ammo.x, 0, CAMP.ammo.z);
+    this.ruin.position.set(ammo.x, 0, ammo.z);
     this.group.add(this.bomb, this.led, this.ring, this.ruin);
   }
   wreck(on: boolean): void {
     this.ruin.visible = on;
   }
-  update(m: StealthMission, time: number): void {
+  update(m: Pick<StealthMission, 'at' | 'phase' | 'plant' | 'fuse'>, time: number): void {
     const { at, phase, plant } = m;
     const infil = phase === 'infil';
     this.ring.visible = infil;
@@ -100,7 +101,8 @@ export class TelView {
   /** 폭격을 마치고 지나간 시간 */
   private passed = 0;
 
-  constructor() {
+  /** high: 항공기가 지나는 높이(m). 산에서는 능선 위로 난다. */
+  constructor(private readonly high = 40) {
     this.body = new THREE.Mesh(carrierGeo(), new THREE.MeshLambertMaterial({ vertexColors: true }));
     this.tube.position.set(0, 1.5, 4.1);
     this.body.castShadow = this.tube.castShadow = this.body.receiveShadow = true;
@@ -109,12 +111,12 @@ export class TelView {
     this.group.add(this.tel, this.laser, this.dot, this.plane.mesh, this.discs.mesh, this.bomb, this.missile);
   }
   /** 항공기의 자리: 표적 뒤 남서쪽에서 들어와 폭탄이 닿는 순간 머리 위를 지난다. t: 명중까지 남은 시간(지나면 음수) */
-  static fly(at: Vec3, t: number): { x: number; y: number; z: number; yaw: number } {
+  static fly(at: Vec3, t: number, high = 40): { x: number; y: number; z: number; yaw: number } {
     const [dx, dz] = [0.94, -0.34];
     const run = -t * 62 + 34;
-    return { x: at.x + dx * run, y: 40 + Math.max(0, -t) * 5, z: at.z + dz * run, yaw: Math.atan2(-dx, -dz) };
+    return { x: at.x + dx * run, y: high + Math.max(0, -t) * high * 0.125, z: at.z + dz * run, yaw: Math.atan2(-dx, -dz) };
   }
-  update(m: TelMission, eye: Vec3 & { yaw: number; pitch: number }, dt: number, time: number): void {
+  update(m: Pick<TelMission, 'at' | 'phase' | 'destroyed' | 'countdown' | 'moving' | 'yaw' | 'erect' | 'holding' | 'lasing' | 'eta'>, eye: Vec3 & { yaw: number; pitch: number }, dt: number, time: number): void {
     const { at, phase, destroyed } = m;
     const launched = phase === 'failed' && m.countdown <= 0;
     this.tel.position.set(at.x, m.moving ? Math.abs(Math.sin(time * 13)) * 0.02 : 0, at.z);
@@ -147,7 +149,7 @@ export class TelView {
     this.discs.begin();
     this.plane.begin();
     if (left !== null || (destroyed && this.passed < 7)) {
-      const p = TelView.fly(at, left ?? -this.passed);
+      const p = TelView.fly(at, left ?? -this.passed, this.high);
       this.plane.put({ ...p, bank: clamp(this.passed * 0.3, 0, 0.6) }, time * 24, 1.3);
     }
     this.plane.end();
@@ -155,7 +157,7 @@ export class TelView {
     this.bomb.visible = phase === 'drop';
     if (phase === 'drop') {
       const k = clamp(1 - m.eta / TEL.drop, 0, 1);
-      const p = TelView.fly(at, TEL.drop);
+      const p = TelView.fly(at, TEL.drop, this.high);
       this.bomb.position.set(lerp(p.x, at.x, k), lerp(p.y, at.y, k * k), lerp(p.z, at.z, k));
       this.bomb.rotation.set(-0.3 - k, p.yaw, 0, 'YXZ');
     }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BACKLIGHT } from '../../core/backlight';
 import { BOMBER, MATES, type Bomber } from '../../core/bomber';
-import type { Losses } from '../../core/losses';
+import type { Fates } from '../../core/drophit';
 import { damp, lerp, wrapAngle, type Vec3 } from '../../core/math';
 import { GeoBuilder } from '../build';
 import { Discs, Fleet, marksOf, rivet, Shots, type Pose } from '../planes';
@@ -122,7 +122,7 @@ export class BomberView {
   }
 
   /** 동료 폭격기가 지금 떠 있는 자리와 자세. 맞은 기체는 줄에서 벗어나 떨어진다. */
-  mate(i: number, b: Bomber, losses: Losses, time: number): Pose {
+  mate(i: number, b: Bomber, losses: Fates, time: number): Pose {
     const p = MATES[i]!;
     const t = losses.tumble(i);
     // 편대는 줄에 매단 듯 조금씩 오르내린다. 많이 깎이면 뒤처진 기체가 기운다.
@@ -132,7 +132,7 @@ export class BomberView {
       yaw: Math.sin(time * 0.2 + i) * 0.012, pitch: t?.pitch ?? 0, bank: Math.sin(time * 0.37 + i * 2.2) * 0.025 + hurt * 0.12 + (t?.bank ?? 0),
     };
   }
-  update(b: Bomber, dt: number, time: number, alt: number, losses: Losses): void {
+  update(b: Bomber, dt: number, time: number, alt: number, losses: Fates): void {
     this.group.position.y = alt;
     // 새 판이면 떨어지던 폭탄을 걷는다
     if (!b.bombed) this.fallT = -1;
@@ -172,7 +172,7 @@ export class BomberView {
     if (this.fallT >= 0) this.rain(dt, losses);
     this.bombs.visible = this.fallT >= 0;
   }
-  private rain(dt: number, losses: Losses): void {
+  private rain(dt: number, losses: Fates): void {
     this.fallT += dt;
     if (this.fallT > 8) this.fallT = -1;
     [{ x: 0, y: 0, z: 0 }, ...MATES].forEach((p, i) => {

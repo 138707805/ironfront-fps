@@ -20,7 +20,7 @@ import { Nav } from './nav';
 import { leap, makeBody, PHYS, stepBody, type Body } from './physics';
 import { chestOf, covers, hurtPillbox, makePillbox, PILLBOX, stepPillbox, type Pillbox } from './pillbox';
 import { SMOKE, SmokeField } from './smoke';
-import { blocked, rayWorld, type Material, type RayHit, type Solid } from './solids';
+import { blocked, rayWorld, type Land, type Material, type RayHit, type Solid } from './solids';
 import { targetPoint, type Order, type OrderType } from './squad';
 import { THROWABLES, type ThrowableId } from './throwables';
 import { Uplink } from './uplink';
@@ -187,7 +187,7 @@ export interface Incoming {
 
 export class Sim {
   /** 매치마다 복사한 입체 목록: 엄폐물이 부서지면 빠진다. 원본 맵은 건드리지 않는다. */
-  readonly solids: Solid[];
+  readonly solids: Solid[] & { land?: Land | undefined };
   readonly covers: Cover[];
   readonly points: Point[];
   /** 해안 모드의 3단계 전선. 시가전이면 null. */
@@ -261,7 +261,7 @@ export class Sim {
    */
   constructor(layout: Layout, readonly nav: Nav, seed: number, readonly demo = false, public fitting: Fitting = noFitting(), readonly act: ActNo | 0 = 0, readonly mission: Mission | null = null) {
     this.jammers = (act === 2 ? JAMMERS : []).map(makeJammer);
-    this.solids = [...layout.solids, ...this.jammers.map((j) => j.def.solid)];
+    this.solids = Object.assign([...layout.solids, ...this.jammers.map((j) => j.def.solid)], layout.land && { land: layout.land });
     this.smoke = new SmokeField(this.solids);
     this.flash = new FlashField(this.solids);
     this.fire = new FireField(this.solids);
@@ -1031,6 +1031,6 @@ export class Sim {
 // shortcut: 엄폐물이 부서져도 길찾기 격자는 그대로라 봇이 빈자리를 돌아간다, 파괴물이 길목을 막는 맵이 생기면 해당 칸만 다시 굽는다
 /** extra: 맵에 더 세우는 입체 (캠페인의 중계기) */
 export function makeNav(layout: Layout, extra: readonly Solid[] = []): Nav {
-  return new Nav([...layout.solids, ...extra], HALF_X, HALF_Z, layout.bases.ally);
+  return new Nav([...layout.solids, ...extra], HALF_X, HALF_Z, layout.bases.ally, layout.land);
 }
 export { PHYS };
