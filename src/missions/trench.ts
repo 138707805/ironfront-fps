@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { extra, KNEEL } from '../beach';
 import { ENVIRONMENTS, type Environment } from '../core/environment';
 import { idleCuas, KIND_NAME, type Layer } from '../core/cuas';
+import { AlarmBeat, closeness } from '../core/dronesound';
 import { anglesTo } from '../core/flight';
 import { FPV, FpvDroner, type FpvEvent } from '../core/fpvdroner';
 import { PHYS } from '../core/physics';
@@ -59,6 +60,7 @@ export class TrenchFront extends SkyMission<TrenchView> {
   private toolT = 0;
   private kick = 0;
   private immuneT = 0;
+  private readonly beat = new AlarmBeat();
   private fogT = 0;
   /** 자동 검증이 재머 건을 켜 둘 때 */
   private held = false;
@@ -142,9 +144,10 @@ export class TrenchFront extends SkyMission<TrenchView> {
     const p = sim.player;
     const { position: c } = camera;
     const d = m.hot.length ? m.hot.reduce((a, b) => (Math.hypot(a.x - c.x, a.y - c.y, a.z - c.z) < Math.hypot(b.x - c.x, b.y - c.y, b.z - c.z) ? a : b)) : null;
-    sound.fpvProp(d ? Math.hypot(d.x - c.x, d.y - c.y, d.z - c.z) : null, d ? this.game.distPan(d.x, d.y, d.z)[1] : 0);
+    sound.fpvProp(d ? closeness(Math.hypot(d.x - c.x, d.y - c.y, d.z - c.z)) : null, d ? this.game.distPan(d.x, d.y, d.z)[1] : 0);
     const [near] = m.over ? [] : m.incoming(p);
-    sound.droneAlarm(near && near.eta <= 2.5 && p.alive ? clamp(1 - near.eta / 2.5, 0.02, 1) : 0);
+    const beep = this.beat.at(m.time, near && p.alive ? near.eta : null);
+    if (beep !== null) sound.droneAlarm(beep);
     if (near && near.eta < 2 && !this.flying) this.jolt(0.12 + 0.2 * (1 - near.eta / 2));
     sound.jammerGun(m.cuas.gun.on ? 1 : m.cuas.site.on ? 0.25 : 0);
     sound.fpvMotor(m.fpv.flying ? m.fpv.speed / FPV.boost : null);
