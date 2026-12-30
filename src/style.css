@@ -2739,7 +2739,7 @@ body:has(#debrief[open]) #end {
   height: 96px;
   background: rgba(214, 74, 40, 0.72);
 }
-#touch :is(#t-ads, #t-atk-zoom, #t-zoom, #t-tank-zoom, #t-dogfight-boost) {
+#touch :is(#t-ads, #t-atk-zoom, #t-zoom, #t-tank-zoom, #t-dogfight-boost, #t-modern-boost) {
   --x: 122px;
   --y: 84px;
   width: 64px;
@@ -4290,7 +4290,7 @@ body:not([data-view="tank"]) :is(#tank-hud, #tank-stick, #t-tank-fire, #t-tank-z
 [data-view="tank"] #touch > :not(#look, #tank-stick, #t-tank-fire, #t-tank-zoom, #t-tank-mg),
 [data-view="tank"] #pause :is(.keys, .touch-help):not(.tank),
 [data-view="tank"] #pause :is(.js-score, .js-assist),
-:is([data-view="naval"], [data-view="aa"], [data-view="tank"], [data-view="bomber"], [data-view="drop"], [data-view="dogfight"], [data-sky="antitank"]) #pause-autofire,
+:is([data-view="naval"], [data-view="aa"], [data-view="tank"], [data-view="bomber"], [data-view="drop"], [data-view="dogfight"], [data-view="modern"], [data-sky="antitank"]) #pause-autofire,
 body[data-view] #end {
   display: none !important;
 }
@@ -5543,6 +5543,7 @@ body[data-view] #end {
 [data-view="bomber"] #bomber-hud,
 :is([data-sky="drop"], [data-sky="ground"]) #drop-hud,
 [data-view="dogfight"] #dogfight-hud,
+[data-view="modern"] #modern-hud,
 [data-sky="cqb"] #cqb-hud,
 [data-sky="antitank"] #atk-hud,
 [data-sky="special"] #special-hud {
@@ -5566,21 +5567,25 @@ body:not([data-sky="airdrop"]) :is(#t-aa-mount, .keys .aagun),
 [data-view="bomber"] #hud > :not(#bomber-hud, .sys, #banner, #dialogue),
 [data-view="drop"] #hud > :not(#drop-hud, .sys, #banner, #dialogue),
 [data-view="dogfight"] #hud > :not(#dogfight-hud, .sys, #banner, #dialogue),
+[data-view="modern"] #hud > :not(#modern-hud, .sys, #banner),
 /* 드론의 눈으로 보는 동안에는 발사기와 총의 화면을 걷는다 */
 [data-view="drone"] #hud > :not(#atk-hud, .sys, #banner, #dialogue),
 [data-view="drone"] #atk-hud > :is(#atk-scope, #atk-ladder, #atk-reticle, #atk-sight, #atk-gear, .pit),
 [data-view="drone"] #touch > :not(#look, #stick, #t-atk-fire, #t-atk-drone),
-:is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"]) #pause .js-score,
+:is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"], [data-view="modern"]) #pause .js-score,
 [data-view="drop"] #pause .js-assist,
 [data-view="bomber"] #touch > :not(#look, #t-bomber-fire),
 [data-view="drop"] #touch > :not(#look, #stick, #t-drop-jump),
 [data-view="dogfight"] #touch > :not(#stick, #t-dogfight-fire, #t-dogfight-boost),
+[data-view="modern"] #touch > :not(#stick, #t-modern-gun, #t-modern-missile, #t-modern-flare, #t-modern-boost),
 body:not([data-view="bomber"]) :is(#t-bomber-fire, .keys.bomber, .touch-help.bomber),
 body:not([data-view="drop"]) :is(#t-drop-jump, .keys.drop, .touch-help.drop),
 body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.dogfight, .touch-help.dogfight),
+body:not([data-view="modern"]) :is(#t-modern-gun, #t-modern-missile, #t-modern-flare, #t-modern-boost, .keys.modern, .touch-help.modern),
 [data-view="bomber"] #pause :is(.keys, .touch-help):not(.bomber),
 [data-view="drop"] #pause :is(.keys, .touch-help):not(.drop),
-[data-view="dogfight"] #pause :is(.keys, .touch-help):not(.dogfight) {
+[data-view="dogfight"] #pause :is(.keys, .touch-help):not(.dogfight),
+[data-view="modern"] #pause :is(.keys, .touch-help):not(.modern) {
   display: none !important;
 }
 .sky-hud > * {
@@ -5848,11 +5853,13 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
   fill: #ff3a22;
   stroke: none;
 }
-#dogfight-reticle {
+#dogfight-reticle,
+#modern-reticle {
   left: 0;
   top: 0;
 }
 #dogfight-reticle:not(.show),
+#modern-reticle:not(.show),
 .sky-hud :is(.lead, .lock-on, .foe):not(.show) {
   visibility: hidden;
 }
@@ -5877,6 +5884,7 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
 }
 .sky-hud :is(.lead, .lock-on),
 #dogfight-marks,
+#modern-marks,
 .sky-hud .foe {
   position: absolute;
   left: 0;
@@ -6111,7 +6119,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 [data-sky="ground"] #drop-hud .card {
   display: none;
 }
-#dogfight-hud .mid {
+:is(#dogfight-hud, #modern-hud) .mid {
   left: 50%;
   top: calc(14px + var(--st));
   bottom: auto;
@@ -6120,30 +6128,30 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   min-width: 210px;
   text-align: center;
 }
-#dogfight-hud .mid b {
+:is(#dogfight-hud, #modern-hud) .mid b {
   display: block;
   color: var(--amber);
 }
-#dogfight-hud .mid span {
+:is(#dogfight-hud, #modern-hud) .mid span {
   font-size: 14.5px;
   font-weight: 700;
 }
-#dogfight-hud .warn {
+:is(#dogfight-hud, #modern-hud) .warn {
   top: calc(100px + var(--st));
 }
-[data-testid="dogfight-speed"] b {
+:is([data-testid="dogfight-speed"], [data-testid="modern-speed"]) b {
   font-size: 26px;
 }
-[data-testid="dogfight-speed"] small {
+:is([data-testid="dogfight-speed"], [data-testid="modern-speed"]) small {
   margin-left: 5px;
   font-size: 13px;
   font-weight: 700;
   color: var(--dim);
 }
-[data-testid="dogfight-speed"] .bar i {
+:is([data-testid="dogfight-speed"], [data-testid="modern-speed"]) .bar i {
   background: var(--ally);
 }
-[data-testid="dogfight-speed"].burn b {
+:is([data-testid="dogfight-speed"], [data-testid="modern-speed"]).burn b {
   color: var(--ally);
 }
 #bomber-hud .warn {
@@ -6156,7 +6164,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   bottom: calc(22px + var(--sb));
   max-width: min(540px, calc(100vw - 460px));
 }
-:is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"]) #banner {
+:is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"], [data-view="modern"]) #banner {
   top: 20%;
 }
 /* ---------- 땅의 두 막: 벙커 소탕 · 장갑 저지 ---------- */
@@ -6723,7 +6731,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     width: 196px;
   }
   #bomber-hud .warn,
-  #dogfight-hud .warn {
+  :is(#dogfight-hud, #modern-hud) .warn {
     top: calc(148px + var(--st));
   }
   #drop-hud .warn {
@@ -6777,28 +6785,28 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     height: 14px;
   }
   #bomber-hud .msg,
-  #dogfight-hud .msg {
+  :is(#dogfight-hud, #modern-hud) .msg {
     top: calc(50% + 134px);
     font-size: 15px;
   }
-  #dogfight-hud .msg {
+  :is(#dogfight-hud, #modern-hud) .msg {
     top: calc(50% + 84px);
   }
-  #dogfight-hud .mid {
+  :is(#dogfight-hud, #modern-hud) .mid {
     top: calc(10px + var(--st));
     left: calc(10px + var(--sl));
     translate: none;
     min-width: 0;
     text-align: left;
   }
-  #dogfight-hud .mid b {
+  :is(#dogfight-hud, #modern-hud) .mid b {
     display: inline;
     margin-right: 8px;
   }
-  #dogfight-hud .mid span {
+  :is(#dogfight-hud, #modern-hud) .mid span {
     font-size: 13px;
   }
-  [data-testid="dogfight-speed"] b {
+  :is([data-testid="dogfight-speed"], [data-testid="modern-speed"]) b {
     font-size: 20px;
   }
   #drop-hud .hint {
@@ -6831,7 +6839,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     bottom: calc(8px + var(--sb));
     max-width: none;
   }
-  :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"]) #banner {
+  :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"], [data-view="modern"]) #banner {
     top: calc(186px + var(--st));
   }
   [data-view="drop"] #banner {
@@ -6967,14 +6975,14 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     translate: -70% 0;
     font-size: 13.5px;
   }
-  #dogfight-hud .mid {
+  :is(#dogfight-hud, #modern-hud) .mid {
     padding-inline: 7px;
   }
-  #dogfight-hud .mid b {
+  :is(#dogfight-hud, #modern-hud) .mid b {
     margin-right: 4px;
     font-size: 15px;
   }
-  #dogfight-hud .mid span {
+  :is(#dogfight-hud, #modern-hud) .mid span {
     font-size: 12px;
   }
 }
@@ -7006,7 +7014,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     font-size: 17px;
   }
   .sky-hud .warn,
-  :is(#bomber-hud, #drop-hud, #dogfight-hud) .warn {
+  :is(#bomber-hud, #drop-hud, #dogfight-hud, #modern-hud) .warn {
     top: calc(62px + var(--st));
     padding: 2px 12px;
     font-size: 15px;
@@ -7039,10 +7047,10 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     height: 108px;
     margin: -54px;
   }
-  #dogfight-hud .warn {
+  :is(#dogfight-hud, #modern-hud) .warn {
     top: calc(82px + var(--st));
   }
-  :is(#bomber-hud, #dogfight-hud, #drop-hud) .msg {
+  :is(#bomber-hud, #dogfight-hud, #modern-hud, #drop-hud) .msg {
     top: calc(113px + var(--st));
     font-size: 15px;
   }
@@ -7051,7 +7059,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     top: auto;
     font-size: 16px;
   }
-  :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"]) #banner {
+  :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"], [data-view="modern"]) #banner {
     top: 28%;
   }
   [data-view="drop"] #banner {
@@ -7252,7 +7260,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   body.touch:is(:not([data-view]), [data-view="assault"], [data-view="aa-prompt"]):has(#hud) #banner {
     top: calc(91px + var(--st));
   }
-  .touch:is([data-view="bomber"], [data-view="dogfight"]) #banner {
+  .touch:is([data-view="bomber"], [data-view="dogfight"], [data-view="modern"]) #banner {
     top: auto;
     bottom: calc(61px + var(--sb));
   }
@@ -7517,7 +7525,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     --x: 12px;
     --y: 66px;
   }
-  .touch #touch :is(#t-ads, #t-atk-zoom, #t-zoom, #t-tank-zoom, #t-dogfight-boost) {
+  .touch #touch :is(#t-ads, #t-atk-zoom, #t-zoom, #t-tank-zoom, #t-dogfight-boost, #t-modern-boost) {
     --x: 120px;
     --y: 66px;
   }
@@ -7906,5 +7914,349 @@ body:not([data-sub="stealth"], [data-sub="tel"]) .keys .quiet,
   .touch[data-sky="special"]:not([data-view]) #touch #t-special-a {
     --x: 150px;
     --y: 62px;
+  }
+}
+/* ---------- 현대전 · 항모 출격 ---------- */
+#modern-reticle circle.gauge {
+  stroke: #7dffb0;
+  stroke-width: 3.4;
+  stroke-dasharray: 276.46;
+  stroke-dashoffset: 276.46;
+  rotate: -90deg;
+}
+#modern-reticle.lock .gauge {
+  stroke: #ff5a3c;
+}
+#modern-hud .foe.locked i {
+  --c: #ff3a22;
+  rotate: 45deg;
+}
+#modern-hud .card.arms {
+  bottom: calc(142px + var(--sb));
+  right: calc(16px + var(--sr));
+}
+#modern-hud .arms p > b {
+  min-width: 30px;
+  text-align: right;
+}
+#modern-hud .arms [data-testid="modern-gun"] {
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+.arms .bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin: 0;
+}
+.arms .bar i {
+  background: #ffb24a;
+}
+.arms [data-level="hot"] b {
+  color: #ffb24a;
+}
+.arms [data-level="lock"] :is(b, span) {
+  color: #ff6a4d;
+}
+.arms [data-level="lock"] .bar i {
+  background: var(--enemy);
+}
+.arms .ready {
+  color: #ff8a6a;
+}
+#modern-hud :is(.foe, .goal) b {
+  white-space: nowrap;
+}
+#modern-hud :is(.foe, .goal).off b {
+  width: min-content;
+  white-space: normal;
+  text-align: center;
+}
+#modern-hud .msg {
+  top: auto;
+  bottom: calc(104px + var(--sb));
+}
+#modern-lock {
+  left: 50%;
+  top: calc(50% - 96px);
+  translate: -50% 0;
+  padding: 2px 12px;
+  font: 800 15px/1.4 var(--num);
+  white-space: nowrap;
+  color: #b9ffd6;
+  background: rgba(8, 24, 20, 0.72);
+}
+#modern-lock:not(.show),
+#modern-threat:not(.show) {
+  visibility: hidden;
+}
+#modern-lock.full {
+  color: #fff;
+  background: rgba(186, 40, 20, 0.86);
+}
+/* 조준선 둘레를 도는 화살: 위가 앞이다 */
+#modern-threat {
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  rotate: var(--a);
+}
+#modern-threat::before {
+  content: "";
+  position: absolute;
+  left: -19px;
+  top: -128px;
+  width: 38px;
+  height: 26px;
+  background: #ff3a22;
+  clip-path: polygon(50% 0, 100% 100%, 50% 68%, 0 100%);
+  opacity: var(--k);
+  filter: drop-shadow(0 0 6px rgba(255, 58, 34, 0.9));
+}
+#modern-rwr.close {
+  background: #d3260f;
+}
+/* 미사일 경보가 뜬 동안에는 다른 경고가 자리를 비킨다 */
+#modern-rwr.show ~ #modern-warn {
+  visibility: hidden;
+}
+#modern-hud:is([data-phase="launch"], [data-phase="ending"]) :is(.arms, #modern-lead) {
+  display: none;
+}
+#modern-radio {
+  left: 50%;
+  bottom: calc(22px + var(--sb));
+  translate: -50% 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 11px;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 460px));
+  padding: 7px 16px 9px;
+  font-size: 17px;
+  line-height: 1.4;
+  background: var(--panel);
+  border-left: 4px solid var(--by, var(--ally));
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+#modern-radio.show {
+  opacity: 1;
+}
+#modern-radio[data-by="eye"] {
+  --by: #7dffb0;
+}
+#modern-radio[data-by="deck"] {
+  --by: var(--amber);
+}
+#modern-radio b {
+  font-size: 14px;
+  color: var(--by, var(--ally));
+}
+#modern-radio span {
+  grid-column: 1 / -1;
+  font-weight: 700;
+}
+#modern-radio i {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+}
+#modern-radio s {
+  width: 3px;
+  height: 14px;
+  background: var(--by, var(--ally));
+  animation: modern-talk 0.36s ease-in-out infinite alternate;
+}
+#modern-radio s:nth-child(2) {
+  animation-delay: -0.2s;
+}
+#modern-radio s:nth-child(3) {
+  animation-delay: -0.09s;
+}
+@keyframes modern-talk {
+  from {
+    scale: 1 0.3;
+  }
+}
+#t-modern-missile {
+  --x: 32px;
+  --y: 194px;
+}
+#t-modern-flare {
+  --x: 126px;
+  --y: 162px;
+}
+#touch #t-modern-flare {
+  background: rgba(196, 128, 24, 0.7);
+}
+#modern-result {
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+}
+/* 머리글 · 탭 · 목록 · 단추 */
+#campaign-select[open] {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+#campaign-select .tabs {
+  padding-inline: 22px;
+}
+.ops.carrier {
+  margin-top: 0;
+}
+.ops.carrier .stages {
+  grid-template-columns: 1fr;
+}
+.ops.carrier .stages button {
+  min-height: 0;
+  background: rgba(31, 116, 196, 0.26);
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  #modern-hud .card.left,
+  #modern-hud .card.right {
+    min-height: 74px;
+  }
+  #modern-hud .card.arms {
+    top: calc(144px + var(--st));
+    left: calc(10px + var(--sl));
+    right: calc(10px + var(--sr));
+    bottom: auto;
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    width: auto;
+    padding: 3px 11px 5px;
+  }
+  .arms p {
+    flex: 1;
+  }
+  #modern-hud .arms p > b {
+    font-size: 17px;
+  }
+  #modern-hud .warn {
+    top: calc(190px + var(--st));
+  }
+  [data-view="modern"] #banner {
+    top: calc(244px + var(--st));
+  }
+  #modern-lock {
+    top: calc(50% - 78px);
+  }
+  #modern-hud .msg {
+    top: calc(50% + 56px);
+    bottom: auto;
+  }
+  #modern-threat::before {
+    top: -118px;
+  }
+  .touch #modern-radio {
+    bottom: calc(8px + var(--sb));
+    width: calc(100vw - 20px);
+    max-width: 460px;
+    padding: 4px 12px 6px;
+    font-size: 15px;
+  }
+}
+@media (max-width: 760px) {
+  #campaign-select .tabs {
+    padding-inline: 6px;
+  }
+  #campaign-select .tabs button {
+    flex: 1;
+    padding-inline: 4px;
+    font-size: 14px;
+    letter-spacing: -0.04em;
+    word-break: keep-all;
+  }
+}
+@media (max-height: 480px) {
+  #modern-hud .card.arms {
+    top: calc(88px + var(--st));
+    left: calc(16px + var(--sl));
+    right: auto;
+    bottom: auto;
+    display: grid;
+    gap: 0;
+    width: 170px;
+    padding: 2px 11px 4px;
+  }
+  #modern-hud .arms p {
+    line-height: 19px;
+  }
+  #modern-hud .arms p > b {
+    font-size: 15px;
+    line-height: 19px;
+  }
+  #modern-lock {
+    top: 50%;
+    left: calc(50% - 58px);
+    translate: -100% -50%;
+    font-size: 14px;
+  }
+  #modern-hud .msg {
+    top: auto;
+    bottom: calc(92px + var(--sb));
+  }
+  #modern-threat::before {
+    top: -80px;
+    width: 30px;
+    height: 21px;
+    left: -15px;
+  }
+  .touch #modern-radio {
+    bottom: calc(6px + var(--sb));
+    max-width: calc(100vw - 470px);
+    padding: 3px 12px 5px;
+    font-size: 14.5px;
+    line-height: 1.3;
+  }
+  .touch #touch #t-modern-missile {
+    --x: 24px;
+    --y: 174px;
+  }
+  .touch #touch #t-modern-flare {
+    --x: 110px;
+    --y: 148px;
+  }
+}
+/* 667px 급 가로 화면: 목표 칸을 다시 가운데로 */
+@media (max-width: 760px) and (max-height: 480px) {
+  #modern-hud .card.mid {
+    left: 50%;
+    translate: -50% 0;
+    max-width: calc(100vw - 372px);
+  }
+  #modern-lock {
+    top: calc(50% - 73px);
+    left: 50%;
+    translate: -50% 0;
+  }
+  /* 긴 안내는 두 줄로 꺾는다 */
+  #modern-hud .msg {
+    max-width: calc(100vw - 390px);
+    text-align: center;
+    word-break: keep-all;
+  }
+  .touch #modern-radio {
+    max-width: calc(100vw - 372px);
+  }
+  #modern-hud .warn {
+    padding-inline: 8px;
+    font-size: 13px;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+  /* 단계 이름은 목표 칸에 있으니 큰 배너는 뺀다 */
+  [data-view="modern"] #banner {
+    display: none;
+  }
+  .touch #touch #t-modern-missile {
+    --y: 164px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #modern-radio s {
+    animation: none;
   }
 }

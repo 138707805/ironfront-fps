@@ -24,7 +24,7 @@ import { gapTo } from './core/covers';
 import { readFitting, type Attachment, type Fittable } from './core/attachments';
 import { DRONE_FULL } from './core/drone';
 import { ENVIRONMENTS, readEnv, type Air, type Environment, type EnvId, type Rgb } from './core/environment';
-import { gradingState, LOOKS } from './core/grading';
+import { gradingState, LOOKS, type Look } from './core/grading';
 import { HDRI, iblOf } from './core/hdri';
 import { ARC_TIME, bearing, closeShake, HEAVY_DAMAGE, Hitstop, streakLabel, winLabel } from './core/feedback';
 import type { Nav } from './core/nav';
@@ -40,6 +40,7 @@ import { Sound } from './audio';
 import { Input } from './input';
 import { BRIEFING, DAWN, FIELD_PLACES, PLACES, RADIO, TAGLINE, TIDE, type ActNo, type CodexTab, type Place, type RadioKind, type Stage12No } from './story';
 import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
+import type { CampaignTab } from './ui/campaign12';
 import { Hud } from './ui/hud';
 import { Panels } from './ui/panels';
 import { hudLayout, hudReport, RotateTip } from './ui/hudsafe';
@@ -50,6 +51,7 @@ import { LandingFront } from './landingfront';
 import { LastLight } from './campaign12';
 import { isSky, STAGES10 } from './core/campaign10';
 import { buildBunker, type DoorDir } from './core/cqb';
+import { CARRIER_OP, PHASES, type ModernPhase, type Threat } from './core/modern';
 import { isOp } from './core/special';
 import type { Reaction } from './core/trench';
 import { buildCrossroads, type ArmorZone } from './core/antitank';
@@ -58,6 +60,8 @@ import { buildCamp, buildLaunch } from './core/opsmap';
 import { buildTrench } from './core/trenchmap';
 import { STAGES12 } from './core/campaign12';
 import { Tide } from './multiview';
+import { graphics, type GraphicsPatch } from './render/graphics';
+import { gradeBy } from './render/postfx';
 import { installFog, makeSky, setAir, SUN } from './view/atmosphere';
 import { HdriSky } from './view/hdri';
 import { Post } from './view/post';
@@ -139,7 +143,7 @@ export class Game {
   sim: Sim;
   fps = 60;
   private readonly cityBrief = $('brief').textContent!;
-  private readonly renderer: THREE.WebGLRenderer;
+  readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 700);
   private mode: Mode = readMode(load(KEY.mode));
   /** 타이틀에서 고른 자유 모드. 캠페인은 mode만 잠시 바꾸고 이것과 저장값은 건드리지 않는다. */
@@ -229,7 +233,9 @@ export class Game {
   private wheelT = 0;
   /** 그림자 패스까지 포함한 프레임의 렌더 통계 */
   private stats = { drawCalls: 0, triangles: 0 };
-  private readonly post: Post;
+  readonly post: Post;
+  /** 막이 정하는 화면 톤. null이면 하늘의 것. */
+  look: Look | null = null;
   /** 총과 전장에 비치는 하늘. 프리셋이 바뀔 때만 다시 굽는다. */
   private readonly pmrem: THREE.PMREMGenerator;
   private readonly skyOnly = new THREE.Scene();
@@ -345,8 +351,8 @@ export class Game {
 
   /** 분대 없이 혼자 싸우는 막 */
   private get alone(): boolean {
-    const { cqb, antitank, ops } = this.six;
-    return cqb.on || antitank.on || ops.on;
+    const { cqb, antitank, ops, modern } = this.six;
+    return cqb.on || antitank.on || ops.on || modern.on;
   }
   /** 지금 문을 여닫는 건물: 제9막의 벙커 또는 대테러 작전의 사무동 */
   private get bunker(): CqbFront {
@@ -615,7 +621,7 @@ export class Game {
   private get env(): Environment {
     return this.forced ?? ENVIRONMENTS[this.envId];
   }
-  private light(): void {
+  light(): void {
     const e = this.env;
     const { world, vm } = this;
     const lit = this.hdri.source === 'hdri';
@@ -623,14 +629,15 @@ export class Game {
     world.setEnvironment(e, lit ? ibl.ambient : 1);
     vm.setEnvironment(e);
     this.renderer.toneMappingExposure = e.exposure;
-    this.post.setLook(LOOKS[e.id]);
+    this.post.setLook(gradeBy(this.look ?? LOOKS[e.id], graphics.of('grading')));
     const old = this.baked;
     this.baked = this.hdri.bake(e) ?? this.pmrem.fromScene(this.skyOnly);
     old?.dispose();
     vm.scene.environment = this.baked.texture;
     // 절차적 하늘은 화면 기준 값이라 총에만 약하게 비춘다. 전장은 HDRI가 있을 때만 환경맵을 받는다.
     vm.scene.environmentIntensity = lit ? ibl.power : 0.45;
-    world.scene.environment = lit ? this.baked.texture : null;
+    // 쇠와 유리가 많은 현대전은 HDRI가 없어도 절차적 하늘을 비춘다
+    world.scene.environment = lit || graphics.modern ? this.baked.texture : null;
     world.scene.environmentIntensity = ibl.power;
   }
 
@@ -746,7 +753,7 @@ export class Game {
   }
   private support(): void {
     if (this.tide.mv.phase === 'aa-prompt') return void this.tide.mount();
-    if (this.phase === 'playing' && this.sim.player.alive) this.sim.startUplink();
+    if (this.phase === 'playing' && this.sim.player.alive && !this.six.modern.on) this.sim.startUplink();
   }
   private hear(id: string): void {
     // 다중 시점은 캠페인 기록을 남기지 않는다
@@ -1795,6 +1802,8 @@ export class Game {
       antitank: this.six.antitank.state(),
       cqb: this.bunker.state(),
       special: this.six.ops.state(),
+      modern: this.six.modern.state(),
+      graphics: graphics.state(),
       campaign6: this.six.state6(),
       campaign10: this.six.state10(),
       campaign12: this.six.state(),
@@ -1806,7 +1815,7 @@ export class Game {
     return {
       hdri: { loaded: status === 'ready', using: source === 'hdri', source },
       ibl: !!this.world.scene.environment, toneMapping: 'ACESFilmic' as const,
-      grading: gradingState(LOOKS[this.env.id], this.post.enabled),
+      grading: gradingState(this.look ?? LOOKS[this.env.id], this.post.enabled),
     };
   }
   /** 연막: 구름 목록과, 가장 가까운 적의 눈에 비친 플레이어의 시야·명중 배율 */
@@ -2254,9 +2263,46 @@ export class Game {
     completeCqb: (): boolean => this.bunker.complete(),
     /* 특수작전(베타) */
     specialOp: (id: string): boolean => {
-      if (!isOp(id)) return false;
-      this.six.special(id);
+      if (id === CARRIER_OP) this.six.carrier();
+      else if (isOp(id)) this.six.special(id);
+      else return false;
       return true;
+    },
+    /* 현대전 · 항모 출격 */
+    modernStart: (): boolean => {
+      this.six.carrier();
+      return true;
+    },
+    /** 그 단계의 첫머리로 옮긴다. 작전 밖이면 시작부터 한다. */
+    modernStage: (stage: ModernPhase): boolean => {
+      if (!PHASES.includes(stage)) return false;
+      if (!this.six.modern.live) this.six.carrier();
+      return this.six.modern.front.stage(stage);
+    },
+    modernSkipLaunch: (): boolean => !!this.six.modern.live?.skipLaunch(),
+    /** 표적을 앞에 두고 락온을 다 채운다. 비우면 가장 가까운 것. 잡은 번호나 null. */
+    modernLock: (id?: number): number | null => this.six.modern.live?.lockOn(id) ?? null,
+    modernFireGun: (on?: boolean): boolean => !!this.six.modern.live?.fire(on),
+    modernMissile: (): boolean => !!this.six.modern.live?.missile(),
+    modernFlare: (): boolean => !!this.six.modern.live?.flare(),
+    /** 나를 쫓는 미사일 하나를 띄운다 */
+    modernThreat: (kind: Threat): number | null => this.six.modern.live?.threat(kind) ?? null,
+    modernHit: (n: number): boolean => !!this.six.modern.live?.damage(n),
+    modernKill: (id: number): boolean => !!this.six.modern.live?.kill(id),
+    modernSetPos: (x: number, y: number, z: number): boolean => !!this.six.modern.live?.place(x, y, z),
+    modernComplete: (): boolean => this.six.modern.complete(),
+    modernRetry: (): boolean => this.six.modern.retry(),
+    /** 막 고르기 시트의 갈래. 닫혀 있으면 연다. */
+    selectTab: (tab: CampaignTab): boolean => {
+      if (this.six.ui.open !== 'select') this.six.ui.openSelect();
+      return this.six.ui.selectTab(tab);
+    },
+    graphics: () => graphics.state(),
+    /** 기술마다 true/false나 세기(0..1.5), shared로 클래식 공유를 켜고 끈다 */
+    setGraphics: (patch: GraphicsPatch) => {
+      graphics.set(patch);
+      this.light();
+      return graphics.state();
     },
     /** 공습 1·2·3단계 */
     specialStage: (n: number): boolean => this.six.ops.stage(n),

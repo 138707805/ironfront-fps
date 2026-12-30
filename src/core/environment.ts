@@ -65,6 +65,8 @@ export interface Environment {
   street: number;
   /** 지붕 아래의 전장 */
   roofed?: true;
+  /** 노을 사진을 하늘에 섞는 정도. 비우면 다 섞는다. */
+  paint?: number;
   air: Air;
 }
 
@@ -119,6 +121,11 @@ export const ENVIRONMENTS: Record<EnvId, Environment> = {
 /** 캠페인의 새 막에서만 쓰는 하늘. 고르는 프리셋이 아니다. */
 /** 제6막: 해를 바라보고 나는 새벽. 적기가 묻히지 않게 빛번짐을 줄인다. */
 export const DAWNLIGHT: Environment = { ...ENVIRONMENTS.dusk, label: '새벽', glare: 0.35, air: { ...ENVIRONMENTS.dusk.air, halo: [0.4, 0.42, 0.5] } };
+/** 현대전: 해가 막 오르는 먼바다. 공기가 맑아 멀리까지 보이고, 물이 하늘을 비춘다. */
+export const SEA_DAWN: Environment = {
+  ...ENVIRONMENTS.dusk, label: '새벽 바다', fog: 0.00026, lowFog: 0, glare: 0.4, paint: 0.5, sunY: 0.24,
+  air: { ...ENVIRONMENTS.dusk.air, halo: [0.5, 0.47, 0.5], waterSky: [0.36, 0.47, 0.72], waterDeep: [0.045, 0.13, 0.19], glint: [1.5, 1.1, 0.64] },
+};
 /** 제7막: 위에서 내려다보아도 들판과 마을이 읽히는 달밤 */
 export const MOONLIT: Environment = {
   ...ENVIRONMENTS.night, label: '달밤', sun: { color: 0xa9c4ff, power: 3 }, sky: { top: 0x7f9cf0, ground: 0x4a5478, power: 2.1 }, ambient: { color: 0x7f92d0, power: 1.25 },

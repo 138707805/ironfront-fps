@@ -221,7 +221,9 @@ export class DuelFront extends SkyMission<DuelView> {
   draw(dt: number, playing: boolean): void {
     const { game } = this;
     const g = this.rules!;
-    setAir({ ...this.env, fog: 0.00052, lowFog: 0 }, 'all');
+    const k = clamp((g.me.speed - DUEL.slow) / (DUEL.fast + DUEL.boost - DUEL.slow), 0, 1);
+    setAir({ ...this.env, fog: this.mist(this.view?.clouds.density(game.camera.position) ?? 0, k, 0.00052), lowFog: 0 }, 'all');
+    if (playing) this.streak({ speed: k, boost: g.burning, yaw: -Math.sin(g.me.bank) * 0.8, dive: Math.max(0, -g.me.pitch) });
     this.view?.update(g, dt, game.world.time.value, game.camera);
     if (playing) this.ui.update(g, game.camera);
   }

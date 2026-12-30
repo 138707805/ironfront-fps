@@ -232,7 +232,7 @@ export class BomberFront extends SkyMission<BomberView> {
   draw(dt: number, playing: boolean): void {
     const { game } = this;
     const b = this.rules!;
-    setAir({ ...this.env, fog: 0.00036, lowFog: 0 }, 'all');
+    setAir({ ...this.env, fog: this.mist((this.view?.clouds.density(game.camera.position) ?? 0) * 0.6, 0.6, 0.00036), lowFog: 0 }, 'all');
     this.view?.update(b, dt, game.world.time.value, ALT, this.losses);
     if (playing) this.ui.update(b, game.camera, ALT, this.losses.lost);
   }

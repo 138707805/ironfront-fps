@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { plated } from '../render/pbr';
 import { mulberry32, noise2 } from '../core/math';
 import { GeoBuilder, NOISE_GLSL } from './build';
 import { canvasTexture } from './textures';
@@ -9,7 +10,7 @@ type Station = readonly [at: number, a: number, b: number, offA?: number, offB?:
 type Axis = 'x' | 'y' | 'z';
 
 /** 축을 따라 놓은 타원 단면들을 매끈하게 잇는다. z축이면 a가 좌우·b가 위아래, x축(날개)이면 a가 앞뒤·b가 두께, y축(꼬리날개)이면 a가 앞뒤·b가 두께다. */
-function loft(axis: Axis, stations: readonly Station[], seg: number): THREE.BufferGeometry {
+export function loft(axis: Axis, stations: readonly Station[], seg: number): THREE.BufferGeometry {
   const put = (t: number, a: number, b: number): [number, number, number] => (axis === 'z' ? [a, b, t] : axis === 'x' ? [t, b, a] : [b, t, a]);
   const p: number[] = [];
   const idx: number[] = [];
@@ -422,7 +423,8 @@ export class Fleet {
   constructor(private readonly kind: Hull, max: number, private readonly discs: Discs, surface?: (m: THREE.Material) => void) {
     const livery = LIVERY[kind];
     const mat = livery ? airframe(livery) : new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x0c0e11 });
-    surface?.(mat);
+    if (surface) surface(mat);
+    else if (mat instanceof THREE.MeshLambertMaterial) plated(mat, { grime: 0.3 });
     this.mesh = new THREE.InstancedMesh(GEO[kind](), mat, max);
     this.mesh.frustumCulled = false;
   }

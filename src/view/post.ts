@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { splitTone, type Look } from '../core/grading';
+import type { Look } from '../core/grading';
+import { BLUR as SMEAR, MOTION_GLSL, STILL, tonesOf, type Smear } from '../render/postfx';
 
 const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -41,18 +42,23 @@ uniform float uTime, uVignette;
 uniform float uShock; // 코앞의 폭발: 화면이 겹쳐 번지고 색이 빠진다
 varying vec2 vUv;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+${MOTION_GLSL}
 void main() {
   vec2 d = vUv - 0.5;
   float edge = dot(d, d);
-  vec3 c = texture2D(map, vUv).rgb;
+  float aspect = uTexel.y / uTexel.x;
+  bool moving = uSmear.x > 0.004 || dot(uSmear.yz, uSmear.yz) > 1e-5 || uVeil.y > 0.01;
+  vec3 c = moving ? smearFrame(map, vUv - beadShift(vUv, aspect), hash(gl_FragCoord.xy + fract(uTime) * 17.0)) : texture2D(map, vUv).rgb;
 #ifdef FULL
-  // 가장자리 색수차와 약한 선명화
-  vec2 ca = d * edge * 0.007;
-  c.r = texture2D(map, vUv + ca).r;
-  c.b = texture2D(map, vUv - ca).b;
-  vec3 around = texture2D(map, vUv + vec2(uTexel.x, 0.0)).rgb + texture2D(map, vUv - vec2(uTexel.x, 0.0)).rgb
-    + texture2D(map, vUv + vec2(0.0, uTexel.y)).rgb + texture2D(map, vUv - vec2(0.0, uTexel.y)).rgb;
-  c = max(c + (c - around * 0.25) * 0.35, 0.0);
+  // 가장자리 색수차와 약한 선명화. 번지는 동안에는 번짐을 되돌리지 않게 쉰다.
+  if (!moving) {
+    vec2 ca = d * edge * 0.007;
+    c.r = texture2D(map, vUv + ca).r;
+    c.b = texture2D(map, vUv - ca).b;
+    vec3 around = texture2D(map, vUv + vec2(uTexel.x, 0.0)).rgb + texture2D(map, vUv - vec2(uTexel.x, 0.0)).rgb
+      + texture2D(map, vUv + vec2(0.0, uTexel.y)).rgb + texture2D(map, vUv - vec2(0.0, uTexel.y)).rgb;
+    c = max(c + (c - around * 0.25) * 0.35, 0.0);
+  }
   if (uSun.z > 0.0) {
     // 태양 쪽으로 밝은 화소를 끌어와 빛줄기를 만든다
     vec2 to = (uSun.xy - vUv) / 12.0 * 0.85;
@@ -67,6 +73,7 @@ void main() {
     vec2 o = d * uShock * 0.07 + vec2(uShock * 0.007, 0.0);
     c = c * 0.4 + (texture2D(map, vUv - o).rgb + texture2D(map, vUv + vec2(o.x, -o.y) * 0.5).rgb) * 0.3;
   }
+  c = mix(c, uVeilColor, veilAmount(vUv, aspect));
   vec3 glow = texture2D(bloom, vUv).rgb;
   c += glow * uLook.x;
   // 필름 톤: 채도를 낮추고, 어두운 곳은 차갑게 밝은 곳은 따뜻하게
@@ -101,26 +108,33 @@ export class Post {
   enabled = true;
   /** 충격의 세기 0..1. 저절로 가라앉는다. */
   shock = 0;
+  /** 이번 프레임의 번짐과 구름 속의 김. 그리고 나면 지워지므로, 쓰는 막이 프레임마다 적는다. */
+  smear: Smear = STILL;
+  readonly veil = { mist: 0, streak: 0, color: [0.8, 0.82, 0.86] as [number, number, number] };
 
   constructor(full: boolean) {
     this.grade = pass(GRADE, {
       map: { value: null }, bloom: { value: this.a.texture }, uTexel: { value: new THREE.Vector2() },
       uSun: { value: new THREE.Vector3() }, uLook: { value: new THREE.Vector4() },
       uShadow: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3() }, uTime: { value: 0 }, uVignette: { value: 0 }, uShock: { value: 0 },
-    }, full ? { FULL: '' } : {});
+      uSmear: { value: new THREE.Vector3() }, uVeil: { value: new THREE.Vector3() }, uVeilColor: { value: new THREE.Vector3() },
+    }, full ? { FULL: '', SMEAR_TAPS: String(SMEAR.taps) } : { SMEAR_TAPS: String(SMEAR.tapsLite) });
   }
 
   setLook(k: Look): void {
     const u = this.grade.uniforms;
     u.uLook!.value.set(k.bloom, k.saturation, k.contrast, k.grain);
-    u.uShadow!.value.set(...splitTone(k.splitShadow, k.split));
-    u.uLight!.value.set(...splitTone(k.splitLight, k.split));
+    const { shadow, light } = tonesOf(k);
+    u.uShadow!.value.set(...shadow);
+    u.uLight!.value.set(...light);
     u.uVignette!.value = k.vignette;
     u.uSun!.value.z = k.rays;
   }
 
   /** sun: 화면 위 태양의 uv. 화면 뒤에 있으면 null. */
   render(r: THREE.WebGLRenderer, time: number, sun: THREE.Vector2 | null): void {
+    const { smear, veil } = this;
+    this.smear = STILL;
     if (!this.enabled) return;
     r.getDrawingBufferSize(size);
     if (this.frame.image.width !== size.x || this.frame.image.height !== size.y) {
@@ -154,6 +168,10 @@ export class Post {
     u.uTexel!.value.set(1 / size.x, 1 / size.y);
     u.uTime!.value = time;
     u.uShock!.value = this.shock;
+    u.uSmear!.value.set(smear.radial, smear.x, smear.y);
+    u.uVeil!.value.set(veil.mist, veil.streak, time % 600);
+    u.uVeilColor!.value.set(...veil.color);
+    veil.mist = veil.streak = 0;
     const rays = u.uSun!.value as THREE.Vector3;
     const keep = rays.z;
     // 태양이 화면 밖으로 나가면 빛줄기가 서서히 사라진다

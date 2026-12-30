@@ -75,8 +75,11 @@ export type DuelEvent =
   | { t: 'wave'; no: number; count: number; clock: number }
   | { t: 'done' | 'fail' };
 
+/** 날개 달린 것의 자세와 빠르기 */
+export type Airframe = Mover & Pick<Craft, 'yaw' | 'pitch' | 'bank' | 'speed'>;
+
 /** 앞뒤와 좌우, 위아래를 -1..1로 받아 겨눌 방향을 정하고 비행기를 돌린다. 놓으면 스스로 수평을 잡는다. */
-export function flyCraft(c: Craft, want: { yaw: number; pitch: number }, rate: { yaw: number; pitch: number }, speed: number, dt: number): void {
+export function flyCraft(c: Airframe, want: { yaw: number; pitch: number }, rate: { yaw: number; pitch: number }, speed: number, dt: number): void {
   const dy = wrapAngle(want.yaw - c.yaw);
   const turn = clamp(dy * 2.6, -rate.yaw, rate.yaw);
   c.yaw = wrapAngle(c.yaw + turn * dt);

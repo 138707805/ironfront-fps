@@ -8,7 +8,8 @@ import type { FirstWave } from '../core/firstwave';
 import { NESTS, type Post } from '../core/resistance';
 import { clamp, damp, lerp, yawTo } from '../core/math';
 import type { Sim } from '../core/sim';
-import { AIR, HAZE_GLSL } from './atmosphere';
+import { MIRROR_GLSL, WAVE_GLSL } from '../render/ocean';
+import { AIR, AIR_GLSL, HAZE_GLSL } from './atmosphere';
 import { GeoBuilder, NOISE_GLSL } from './build';
 import { LandingWaveView, rampGeo } from './landingwave';
 import { Searchlights } from './searchlights';
@@ -56,6 +57,8 @@ function seaMaterial(time: { value: number }, swell: { value: number }): THREE.S
     transparent: true, depthWrite: false,
     uniforms: { uTime: time, uSwell: swell, uAir: AIR },
     vertexShader: /* glsl */ `
+      ${AIR_GLSL}
+      ${WAVE_GLSL}
       varying vec3 vP; uniform float uTime, uSwell;
       void main() {
         vP = position;
@@ -63,11 +66,15 @@ function seaMaterial(time: { value: number }, swell: { value: number }): THREE.S
         float amp = 0.05 + 0.24 * smoothstep(3.0, 30.0, off);
         vP.y = 0.11 + uSwell * 0.05 + amp * (sin(position.x * 0.42 + uTime * 1.15 + sin(position.z * 0.07) * 1.6) * 0.62
           + sin(position.x * 0.19 - position.z * 0.23 + uTime * 0.8) * 0.38);
+        // 먼바다의 너울. 격자가 성긴 끝에서는 눕힌다.
+        vP.y += oceanWave(position.xz * 1.7, uTime).x * 0.3 * GFX_WAVE * smoothstep(14.0, 60.0, off) * (1.0 - smoothstep(110.0, 220.0, off)) * (1.0 - smoothstep(80.0, 160.0, abs(position.z)));
         gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       ${HAZE_GLSL}
       ${NOISE_GLSL}
+      ${WAVE_GLSL}
+      ${MIRROR_GLSL}
       varying vec3 vP; uniform float uTime, uSwell;
       void main() {
         vec3 ray = vP - cameraPosition;
@@ -84,19 +91,25 @@ function seaMaterial(time: { value: number }, swell: { value: number }): THREE.S
         b += (sNoise(uv * vec2(17.0, 6.5) + vec2(uTime * 1.9, uTime * 0.6)) - 0.5) * calm * 0.8;
         float big = cos(vP.x * 0.42 + uTime * 1.15 + sin(vP.z * 0.07) * 1.6) * 0.1;
         vec3 N = normalize(vec3((a * 0.7 + b) * 0.3 * (0.35 + 0.65 * calm) + big, 1.0, (a * 0.4 - b * 0.6) * 0.16 * (0.35 + 0.65 * calm)));
+        // 공용 파도: 깊은 쪽으로 갈수록 너울의 기울기가 얹힌다
+        float sea = min(GFX_WAVE, 1.0);
+        vec3 w = oceanWave(vP.xz * 1.7, uTime) * smoothstep(8.0, 46.0, d) * GFX_WAVE;
+        N = normalize(N + vec3(-w.y, 0.0, -w.z) * 1.5 * (1.0 - smoothstep(200.0, 700.0, dist) * 0.7));
         vec3 R = reflect(V, N);
         R.y = abs(R.y);
-        float fres = 0.05 + 0.95 * pow(1.0 - max(dot(-V, N), 0.0), 4.0);
-        vec3 sky = mix(hazeColor(R), AIR_WATER_SKY, smoothstep(0.06, 0.6, R.y));
+        float fres = mix(0.05 + 0.95 * pow(1.0 - max(dot(-V, N), 0.0), 4.0), seaFresnel(dot(-V, N)), sea * 0.6);
+        vec3 sky = mix(mix(hazeColor(R), AIR_WATER_SKY, smoothstep(0.06, 0.6, R.y)), seaMirror(R, uTime), sea * smoothstep(4.0, 30.0, d));
         float deep = smoothstep(0.0, 26.0, d);
         vec3 body = mix(AIR_WATER_DEEP * vec3(1.9, 1.75, 1.35) + AIR_WATER_SKY * 0.08, AIR_WATER_DEEP, deep);
         vec3 c = mix(body, sky, fres);
-        c += AIR_GLINT * (pow(max(dot(R, SUN), 0.0), 140.0) + pow(max(dot(R, SUN), 0.0), 18.0) * 0.12);
+        c += mix(AIR_GLINT * (pow(max(dot(R, SUN), 0.0), 140.0) + pow(max(dot(R, SUN), 0.0), 18.0) * 0.12), seaGlint(R, sNoise(vP.xz * 1.9 + uTime * 1.2) * calm), sea * 0.7);
         // 거품: 물가의 레이스 + 밀려오는 물마루
         float lace = sNoise(vP.xz * 1.9 + vec2(uTime * 0.25, 0.0)) * 0.6 + sNoise(vP.xz * 4.7 - vec2(uTime * 0.2, 0.0)) * 0.4;
         float rim = smoothstep(-0.15, 0.12, d) * smoothstep(1.9, 0.1, d);
         float crest = pow(0.5 + 0.5 * sin(vP.x * 0.42 + uTime * 1.15 + sin(vP.z * 0.07) * 1.6 + (sNoise(vP.zz * 0.11) - 0.5) * 2.5), 7.0) * smoothstep(17.0, 3.0, d) * smoothstep(0.2, 2.0, d);
         float foam = clamp(rim * smoothstep(0.24, 0.5, lace) + crest * smoothstep(0.42, 0.62, lace) + 0.34 * smoothstep(0.86, 0.97, 1.0 - abs(lace - 0.5) * 2.0) * smoothstep(10.0, 1.0, d) * step(0.0, d), 0.0, 1.0);
+        // 먼바다의 흰 물마루
+        foam = max(foam, smoothstep(0.75, 1.2, w.x + (lace - 0.5) * 0.9) * smoothstep(0.5, 0.68, lace * 0.45 + sNoise(vP.xz * vec2(3.2, 8.0) + uTime * 0.3) * 0.55) * (1.0 - smoothstep(180.0, 520.0, dist)) * 0.8);
         c = mix(c, AIR_FOAM, foam * 0.88);
         float wet = smoothstep(-7.5, -0.6, d) * (1.0 - step(0.0, d));
         float alpha = d > 0.0 ? mix(0.42 + fres * 0.45, 1.0, smoothstep(0.5, 19.0, d)) : wet * (0.16 + fres * 0.6);

@@ -388,6 +388,7 @@ export class DropFront extends SkyMission<DropView> {
     // 높은 곳에서는 땅이 보이도록 안개를 걷고, 내려올수록 밤안개가 돌아온다
     const k = this.manned ? smooth(4, 70, drop.alt) : 0;
     setAir({ ...this.env, fog: lerp(this.env.fog, 0.0011, k), lowFog: lerp(this.env.lowFog, 0.0002, k) }, false);
+    if (playing && drop.phase === 'fall') this.streak({ speed: 1 - drop.canopy, dive: 1 - drop.canopy });
     this.view?.update(drop, dt, game.world.time.value, this.rise < 0 ? 0 : this.rise + (this.manned ? 0 : 1 + game.sim.time), game.camera, this.fates, this.hit);
     if (playing) this.ui.update(drop, this.hit, game.camera, this.manned ? null : this.fight.foesLeft(game.sim), this.manned);
   }

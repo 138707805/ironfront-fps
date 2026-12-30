@@ -1,12 +1,13 @@
 # IRONFRONT
 
-브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.15.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
+브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.16.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
 
 - **작전 캠페인 「최후의 불빛 (OPERATION LAST LIGHT) — 연막·근접·장갑」**: 함포, 상륙, 대공포, 전차, 시가지, 공수 저지, 폭격기 터렛, 낙하산 강하, 공중전, 벙커, 대전차전, 절벽을 사흘로 잇는 12단계 캠페인입니다. 막을 끝낼 때마다 저장됩니다.
 - **다중 시점 상륙전 「쇠물결 (OPERATION IRON TIDE)」**: 같은 새벽을 구축함의 함포, 해변의 보병, 해안 대공포 세 자리에서 이어서 치릅니다.
 - **솔바크 시가전** (기본): A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
 - **해안 상륙작전 「OPERATION DAWN」**: 상륙정에서 내려 해변, 방벽, 절벽을 차례로 점령하면 이깁니다.
-- **특수작전 (베타)**: 공습 세 단계, 공습 방어, 참호와 드론, 대테러, 은밀 침투, 발사대 정찰. 막 고르기 시트의 맨 아래에서 바로 시작하고, 기록은 남기지 않습니다.
+- **특수작전 (베타)**: 공습 세 단계, 공습 방어, 참호와 드론, 대테러, 은밀 침투, 발사대 정찰. 막 고르기 시트의 「현대전 아크」 탭에서 바로 시작하고, 기록은 남기지 않습니다.
+- **현대전 · 항모 출격 (베타)**: 제트 전투기로 항모 「철벽」에서 사출되어 요격, 방공망, 에이스를 거쳐 돌아오는 3~5분짜리 한 판입니다. 같은 탭의 맨 위에 있습니다.
 
 **라이브**: https://ironfront-fps.pages.dev
 
@@ -48,6 +49,61 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 - **나무**: 잎 뭉치의 윤곽을 흩뜨리고 잎사귀 결을 넣었습니다.
 
 조작·판정·밸런스·맵 충돌은 그대로입니다.
+
+## v0.16.0에서 바뀐 것
+
+막 고르기 시트를 클래식과 현대전 두 탭으로 나누고, 새 챕터 「현대전 · 항모 출격」을 넣었습니다. 바다, 하늘, 구름, 재질, 지형, 후처리의 여섯 기술은 `src/render/`에 공용 모듈로 두고 클래식 막도 함께 씁니다. 열두 막의 순서, 해금, 저장 형식, 기록, 베타 스위치와 특수작전 여덟 개는 그대로입니다.
+
+### 두 갈래 탭
+
+「작전 캠페인」을 누르면 뜨는 시트 위쪽에 탭이 있습니다. 처음에는 클래식이 열려 있고, 좌우 화살표로도 넘깁니다.
+
+| 탭 | 들어 있는 것 |
+| --- | --- |
+| 클래식 캠페인 (12막) | 서막~제11막. 베타 스위치는 전처럼 머리글에 있고 이 탭에만 듣습니다 |
+| 현대전 아크 (특수작전·항모) | 맨 위에 「항모 출격」, 그 아래에 「특수작전 (베타)」 여덟 개 |
+
+### 현대전 · 항모 출격
+
+제8막의 프로펠러 전투기와는 다른 기체, 다른 규칙입니다. 콜사인은 「매-1」이고 결과 카드에서 다시 하거나 타이틀로 돌아갑니다. 저장소에는 아무것도 쓰지 않습니다.
+
+| 단계 | 하는 일 |
+| --- | --- |
+| 사출 | 갑판 정렬 → 증기 → 셔틀 고정 → 애프터버너 최대 → 「사출!」. 12초 남짓이고 기체가 알아서 움직입니다 |
+| 상승 · 구름층 | 파도 위로 떠서 640~980m의 구름층을 뚫습니다. 구름 속에서는 가시거리가 줄고 화면 가장자리에 김과 물방울이 맺힙니다 |
+| 요격 | 「공격기 약탈자」 네 기. 선회하고, 꼬리를 물고, 미사일을 쏘고, 쫓기면 피합니다 |
+| 방공망 | 해안 발사대 둘과 발사함이 방공미사일을 쏩니다 |
+| 에이스 | 「검은 갈매기」와 호위기가 들어옵니다. 에이스와 발사함을 모두 격파하면 귀환입니다 |
+| 귀환 · 착함 | 연료가 새고 기체에서 연기가 납니다. 항모에 다가가면 착함은 자동입니다 |
+
+기체 내구가 0이 되거나, 연료가 떨어지거나, 8분이 지나면 집니다.
+
+- **기총**: 450발, 초당 20발. 3초쯤 이어 쏘면 과열되어 식을 때까지 멈춥니다.
+- **미사일**: 6발. 표적을 조준선 근처(2.6km 안)에 1.5초 두면 락온이 찹니다. 벗어나면 게이지가 줄어듭니다. 비프음은 찰수록 잦고 높아지다가 다 차면 이어집니다. 다 찼을 때만 나갑니다.
+- **플레어**: 4묶음, 한 번에 8발. 열원이 타는 3.2초 동안 1.5km 안에 있고 맞기까지 0.35초 넘게 남은 추적 미사일은 모두 열원으로 끌립니다. 미리 뿌리면 식고, 너무 늦으면 듣지 않습니다.
+- **접근 경보**: 나를 쫓는 미사일이 있으면 사이렌이 울리고 종류, 방향(시), 거리, 남은 시간이 뜹니다. 화살은 그쪽을 가리킵니다.
+- **플레어 없이 피하기**: 맞기 1~1.5초 전에 미사일이 오는 쪽으로 급히 꺾으면 지나칩니다. 등을 보이고 달아나면 맞습니다.
+- **예비 무장창**: 에이스 편대가 들어올 때 미사일 4발, 플레어 3묶음, 기총 360발까지 채웁니다. 다 쏘고도 목표가 남으면 조금 더 나옵니다.
+- **무전**: 매-1, 하늘눈, 철벽 지휘가 사출 카운트, 구름 돌파, 적기 포착, 락온, 발사, 접근 경보, 증원, 격추, 연료, 착함에 맞춰 말합니다. 급한 말은 앞 말을 끊고 들어옵니다. 말마다 합성한 무전 톡이 붙습니다.
+
+### 여섯 그래픽 공용 모듈
+
+| 기술 | 모듈 | 현대전 | 클래식 |
+| --- | --- | --- | --- |
+| 침식 | `erosion.ts` | 섬의 능선, 해안 절벽, 암초, 여울 | 먼 산의 능선 골과 색 |
+| PBR 재질 | `pbr.ts` | 녹슨 강판 갑판, 사출 레일, 도장, 조종석 유리 | 구축함과 비행기의 판 이음매, 때, 녹 |
+| 파도 | `ocean.ts`, `sea.ts` | 네 겹 너울, 하늘과 항모의 반사, 물마루 거품, 항적 | 제1막 바다의 물결 결, 하늘 반사, 거품 |
+| 대기 산란 | `scattering.ts` | 높이에 따라 달라지는 지평선과 안개 | 모든 막의 하늘과 안개(세기 0.6) |
+| 볼류메트릭 구름 | `clouds.ts` | 뚫고 지나가는 구름 120덩이 | 제6막과 제8막의 구름과 구름 속 안개 |
+| 모션 블러 · 색보정 | `postfx.ts` | 속도, 부스트, 급강하, 선회에 비례한 번짐, ACES와 색 가르기 | 제7막 낙하와 제8막의 번짐, 막마다의 기존 색보정 |
+
+세기는 `graphics.ts` 한곳에서 정합니다. 클래식은 시대의 색을 지키려고 0.6~1배로 겁니다. `ENVIRONMENTS`의 값은 바꾸지 않았고 새벽 바다(`SEA_DAWN`)만 따로 더했습니다. `debug.setGraphics()`로 기술마다 끄고 켜며 비교할 수 있습니다.
+
+그래픽에만 쓰는 난수는 제 씨앗을 쓰므로 기존 매치의 난수 순서는 바뀌지 않습니다.
+
+### 성능
+
+현대전 장면의 최댓값은 드로우콜 77, 삼각형 264,104(사출)이고, 가장 무거운 클래식 해변 교전은 v0.15.0과 같습니다. 단계별 값은 「렌더 통계」에, 남은 한계는 「알려진 한계」에 적었습니다.
 
 ## v0.15.0에서 바뀐 것
 
@@ -788,6 +844,18 @@ npm run dev
 
 제10막의 세 단계에서 주로 쓰는 키는 1단계 `6`(드론), 2단계 좌클릭과 `R`(로켓), 3단계 `7`(지뢰)과 `5`·`G`(소이탄)입니다. v0.14.2에서 새로 생긴 키는 없습니다.
 
+현대전 · 항모 출격의 조작입니다.
+
+| PC | 동작 | 모바일 |
+| --- | --- | --- |
+| 마우스 | 기수 돌리기 | 왼쪽 스틱 (놓으면 수평으로) |
+| A · D, ← · → | 선회 | |
+| W · S, ↑ · ↓ | 스로틀 올리기 · 내리기 | |
+| Shift 누르고 있기 | 부스트(애프터버너) | ≫ 버튼 누르고 있기 |
+| Space, 좌클릭 누르고 있기 | 기총 | 빨간 버튼 누르고 있기 |
+| E, 우클릭 | 미사일 (락온이 다 찼을 때) | 미사일 버튼 |
+| F | 플레어 | 주황 버튼 |
+
 특수작전에서 쓰는 조작입니다. 참호, 대테러, 은밀 침투, 발사대 정찰의 나머지는 맨 위 보병 표와 같습니다. 분대 명령과 정찰 드론은 없습니다.
 
 | 작전 | PC | 동작 | 모바일 |
@@ -894,23 +962,27 @@ src/core/   순수 게임 규칙 (DOM·three.js 없음, 테스트 대상)
             doorleaf 문짝의 경첩 축·각도·표시 · depotmap 대테러 작전의 건물
             slidejump 슬라이딩 점프의 보너스·상한·쿨다운·착지 감쇠 · threat 적 표시의 분류·시야·세기
             hdri HDRI의 자리·폴백·환경광 세기 · grading 프리셋별 컬러 그레이딩
+            modern 항모 출격의 규칙(사출·락온·미사일·플레어·적기·단계) · modernradio 무전의 대사와 순서
+src/render/ 클래식과 현대전이 함께 쓰는 그래픽: graphics 세기와 공유 범위 · ocean 파도 식과 반사 · sea 바다 판 · scattering 대기 산란
+            clouds 구름의 자리·짙기·음영 · erosion 침식 지형 · pbr 갑판·도장·유리 재질 · postfx 모션 블러와 색보정
 src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식, 중계기, 구축함·잔해·구덩이(naval), 대공포·공격기(aa), 전차와 추격 카메라(tank), 전차 전선(front), 비행기·낙하산(planes), 구름바다와 먼 땅(sky)
             연기(smoke), HDRI 하늘과 환경맵(hdri), 후처리(post), 상륙정을 훑는 탐조등(searchlights), 상륙 물결과 먼 함대(landingwave), 램프에서 내린 병력과 옆 모래밭의 적진(assault)
-            문짝·문틀·표시(doors), 탄·연기·구덩이(ordnance)
-src/view/missions/  제5~10막과 특수작전의 장면. 들어갈 때 동적 import로 내려받는다
+            문짝·문틀·표시(doors), 탄·연기·구덩이(ordnance), 항모·제트기·섬의 모양(moderngeo), 미사일과 플레어의 연기 줄기(trails)
+src/view/missions/  제5~10막과 특수작전, 항모 출격의 장면. 들어갈 때 동적 import로 내려받는다
 src/ui/     HUD, 분대 명령·점수판·장비 설정, 브리핑·무전·작전 기록·엔딩 화면
             campaign 캠페인 화면 · briefmap 전술 지도 SVG · overlays 뒤로가기로 창 닫기 · tabs 탭
             multiview 다중 시점의 조준경·대공포 HUD와 완료 카드
             campaign12 캠페인 시트·컷신·막 카드·통합 엔딩 · tank 전차 HUD · missions 제5~10막의 HUD · landing 상륙 90초의 HUD · hudsafe 겹침 재기와 가로 화면 권유 · special 특수작전의 목록·HUD·결과 카드
+            modernop 시트의 두 탭과 현대전 목록 · modern 항모 출격의 HUD
 src/story.ts  세계관·캠페인·일지 글과 브리핑 카메라 (순수 데이터)
 src/input.ts  키보드·마우스·터치    src/audio.ts  사운드 합성
 src/game.ts   루프, 카메라, 화면 상태    src/multiview.ts  다중 시점 상륙전의 진행
 src/campaign12.ts  12단계 캠페인의 진행과 저장    src/tankfront.ts  전차 막의 진행(규칙과 화면·소리 잇기)
-src/special.ts  특수작전의 시작·결과·이어 하기
+src/special.ts  특수작전의 시작·결과·이어 하기    src/modern.ts  항모 출격의 시작·결과·다시 하기
 src/missions/  제5~10막과 특수작전의 진행: 입력 → 규칙(core) → 화면·HUD·소리
 src/landingfront.ts  상륙 90초의 진행(대본과 화면·소리·입력 잇기)
 src/beach.ts  해변의 저항과 첫 파도의 진행    public/hdri/  노을 HDRI와 출처
-tests/      Vitest 1792개 (v0.10.1까지 898 + v0.11.0 119: v110-throwables 24 · atdrone 23 · door 22 · atmine 21 · incendiary 15 · flash 14 + v0.12.0 14: v120-assault + v0.13.0 10: v130-touch + v0.14.0 178: v140-aaplayer 49 · landingact 42 · drophit 22 · qte 20 · duck 17 · barrage 16 · extra-loss 12 + v0.14.1 138: v141-slidejump 50 · threat 39 · jump 31 · hitarc 18 + v0.14.2 132: v142-landingwave 42 · escalation 38 · armada 35 · hud 17 + v0.14.3 149: v143-hud 41 · landingassault 34 · chapters 29 · ballistics 26 · backlight 19 + v0.15.0 154: v150-strike 40 · infil 26 · trench 25 · door 24 · defense 20 · special 11 · depot 8)
+tests/      Vitest 2040개 (v0.10.1까지 898 + v0.11.0 119: v110-throwables 24 · atdrone 23 · door 22 · atmine 21 · incendiary 15 · flash 14 + v0.12.0 14: v120-assault + v0.13.0 10: v130-touch + v0.14.0 178: v140-aaplayer 49 · landingact 42 · drophit 22 · qte 20 · duck 17 · barrage 16 · extra-loss 12 + v0.14.1 138: v141-slidejump 50 · threat 39 · jump 31 · hitarc 18 + v0.14.2 132: v142-landingwave 42 · escalation 38 · armada 35 · hud 17 + v0.14.3 149: v143-hud 41 · landingassault 34 · chapters 29 · ballistics 26 · backlight 19 + v0.15.0 154: v150-strike 40 · infil 26 · trench 25 · door 24 · defense 20 · special 11 · depot 8 + v0.16.0 248: v160-modern 105 · graphics 56 · contract 54 · tabs 19 · radio 14)
 ```
 
 `core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 시가전이 `layout.ts`, 해안이 `landmap.ts`, 제5·7막의 들판이 `fieldmap.ts`, 제9막의 벙커가 `bunkermap.ts`, 제10막의 교차로가 `crossmap.ts`이고, 각 파일 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
@@ -960,6 +1032,18 @@ tests/      Vitest 1792개 (v0.10.1까지 898 + v0.11.0 119: v110-throwables 24 
 | 제9막 HUD | `cqb-hud`, `cqb-sector`, `cqb-enemies`, `cqb-objective`, `cqb-hint`, `cqb-hp`, `cqb-msg`, `cqb-warn`, `touch-use` |
 | 제10막 HUD | `atk-hud`, `atk-reticle`, `atk-sight`(겨눈 부위와 거리), `atk-hit`, `atk-rockets`, `atk-reload`, `atk-wave`, `atk-targets`, `atk-objective`, `atk-hp`, `atk-msg`, `atk-warn` |
 | 제10막 터치 | `touch-atk-fire`, `touch-atk-zoom` |
+
+v0.16.0에서 늘어난 것은 다음과 같습니다. 예전 이름은 모두 그대로입니다.
+
+| 화면 | `data-testid` |
+| --- | --- |
+| 막 고르기 시트 | `campaign-tabs`, `campaign-tab-classic`, `campaign-tab-modern`, `campaign-panel-classic`, `campaign-panel-modern`, `special-op-carrier`(`data-op`이 같은 이름, `data-status="beta"`) |
+| 항모 출격 HUD | `modern-hud`, `modern-phase`, `modern-objective`, `modern-alt`, `modern-speed`, `modern-fuel`, `modern-hull`, `modern-gun`, `modern-missile`, `modern-lock`, `modern-flare`, `modern-rwr`, `modern-radio`, `modern-warn`, `modern-msg` |
+| 조준과 표식 | `modern-reticle`, `modern-lead`, `modern-hit`, `modern-threat`(접근 방향 화살), `modern-home`(항모까지의 거리) |
+| 터치 | `touch-modern-gun`, `touch-modern-missile`, `touch-modern-flare`, `touch-modern-boost` |
+| 결과 카드 | `modern-result`, `modern-stats`, `modern-retry`, `modern-quit` |
+
+항모 출격을 하는 동안 `document.body.dataset.view`는 `'modern'`입니다.
 
 v0.15.0에서 늘어난 것은 다음과 같습니다. 예전 이름은 모두 그대로입니다.
 
@@ -1167,6 +1251,24 @@ v0.12.0에서 다음이 늘었습니다. 드론을 모는 동안 `document.body.
 //                                                                           // spot은 'top' | 'rear' | 'side' | 'front' | null
 ```
 
+v0.16.0에서 `modern`과 `graphics`가 늘었습니다. 예전 키는 모두 그대로입니다. 쉬고 있을 때도 `modern`은 같은 모양에 0과 빈 값입니다.
+
+```js
+// modern: { active, op, status: 'idle' | 'playing' | 'result', phase, step, sec, left, x, y, z, yaw, pitch, bank,         // op: 'special-op-carrier' | null
+//           alt, speed, throttle, boost, afterburner, fuel, hull,                   // boost·throttle은 0~1, fuel·hull은 0~100
+//           gun: { ammo, heat, overheated, firing, shots, hits },
+//           missiles: { left, flying, fired, hits, lock, lockId, lockTarget },      // lock은 0~1
+//           flares: { left, active, decoys, deceived },                             // decoys: 뿌린 수, deceived: 속인 미사일
+//           rwr: { on, threat: 'sam' | 'missile' | null, dist, eta, dir, source },  // dir은 시(1~12)
+//           enemies: [{ id, role: 'raider' | 'wing' | 'ace' | 'ship', hp, state, dist, clock }],
+//           kills, gunKills, samsFired, samsUp, evaded, hitCount,
+//           radio: { speaker, line, log: [{ speaker, line, sec }] }, cloud: { inside, density },
+//           fov, shake, blur, done, failed, result: { won, stats } }
+//           // phase: 'launch' | 'climb' | 'cloud' | 'intercept' | 'sam' | 'ace' | 'return' | 'ending' | null
+// graphics: { scene: 'classic' | 'modern', wave, pbr, atmosphere, clouds, volumetric, motionBlur, grading, erosion,
+//             shared: { classicSea, classicSky, classicClouds } }                   // 기술마다 { on, level, applied, … }
+```
+
 v0.15.0에서 `special`이 늘고, `cqb.doors`의 항목에 넷이 더해졌습니다. 예전 키는 모두 그대로입니다.
 
 ```js
@@ -1328,6 +1430,22 @@ v0.14.2에서 `drop.formation`, `airdrop.fleet`, `landing.wave`, `antitank.escal
 | `completeAA()` | 남은 편대를 모두 격추하고 완료 카드로 넘어간다 |
 | `skipMultiviewCut()` | 전환 컷신을 건너뛴다 |
 | `multiviewAgain()` | 완료 카드에서는 처음부터, 실패 카드에서는 그 시점부터 다시 한다 |
+
+v0.16.0에서 더한 함수입니다. `specialOp('special-op-carrier')`로도 항모 출격이 시작됩니다.
+
+| 함수 | 하는 일 |
+| --- | --- |
+| `selectTab('classic' \| 'modern')` | 캠페인 시트를 열고 그 탭을 고른다 |
+| `modernStart()`, `modernRetry()` | 처음부터 시작한다 |
+| `modernStage(phase)` | 그 단계의 첫머리로 간다. 하고 있지 않으면 시작부터 한다 |
+| `modernSkipLaunch()` | 사출을 건너뛰고 상승으로 |
+| `modernLock(id?)` | 락온을 다 채운다. 비우면 가장 가까운 적. 잡은 id를 돌려준다 |
+| `modernFireGun(on?)`, `modernMissile()`, `modernFlare()` | 기총을 켜고 끄기, 미사일 한 발, 플레어 한 묶음 |
+| `modernThreat('sam' \| 'enemy' \| 'ace')` | 나를 쫓는 미사일을 하나 띄운다 |
+| `modernHit(n)`, `modernKill(id)` | 내구를 n만큼 깎기, 적 하나 격추(발사함은 90) |
+| `modernSetPos(x, y, z)` | 기체를 옮긴다 |
+| `modernComplete()` | 바로 이긴다 |
+| `graphics()`, `setGraphics(patch)` | 그래픽 상태 읽기, 바꾸기. `setGraphics({ wave: false, motionBlur: 1.5, shared: { classicSea: false } })`처럼 켜고 끄거나 세기(0~1.5)를 준다 |
 
 v0.15.0에 늘어난 함수입니다.
 
@@ -1720,9 +1838,34 @@ v0.15.0은 특수작전마다 사격, 요격, 폭발이 한창일 때 잰 최댓
 
 앱 본체 JS는 825.38 kB(gzip 304.05 kB)입니다. 특수작전의 장면은 들어갈 때 따로 받습니다(공습 7.2, 방어 3.5, 참호 3.4, 잠입·정찰 5.1 kB). 새 의존성은 없습니다.
 
+v0.16.0은 단계마다 기총, 미사일, 방공미사일, 플레어, 격추를 겹쳐 띄우고 잰 최댓값입니다. 목표는 전과 같습니다(110 / 35만 이하).
+
+| 단계 | PC 1280×720 | 모바일 390×844 |
+| --- | --- | --- |
+| 사출 (갑판) | 77 / 264,104 | 71 / 242,776 |
+| 상승 · 구름층 | 27 / 117,684 | |
+| 요격 | 58 / 113,468 | 30 / 86,602 |
+| 방공망 | 29 / 104,180 | |
+| 에이스 | 33 / 110,996 | 28 / 84,264 |
+| 귀환 · 착함 | 35 / 124,830 | 28 / 84,008 |
+
+클래식은 같은 자리에서 v0.15.0과 나란히 쟀습니다(640×360). 가장 무거운 제1막 해변 교전이 109 / 341,550에서 109 / 341,050으로 사실상 같습니다. 공용 모듈은 셰이더와 재질만 바꾸고 도형을 더하지 않습니다.
+
+앱 본체 JS는 893.31 kB(gzip 330.86 kB)입니다. 항모 출격의 장면 27.97 kB는 들어갈 때 따로 받습니다. 새 의존성은 없습니다.
+
 ## 스크린샷
 
 장면은 위의 `debug` 함수로 재현했습니다.
+
+### v0.16.0
+
+| | |
+| --- | --- |
+| ![현대전 아크 탭: 항모 출격과 특수작전](docs/screenshots/pc-v160-tabs.jpg) | ![사출 직전: 애프터버너를 켠 제트 전투기와 화염막](docs/screenshots/pc-v160-launch.jpg) |
+| ![구름층을 막 빠져나오는 기체](docs/screenshots/pc-v160-cloud.jpg) | ![요격: 락온이 다 찬 조준선](docs/screenshots/pc-v160-lock.jpg) |
+| ![방공망: 좌우로 퍼지는 플레어와 접근 경보](docs/screenshots/pc-v160-flare.jpg) | ![귀환: 항적을 따라 항모로 다가가는 기체](docs/screenshots/pc-v160-landing.jpg) |
+| ![제1막: 물결과 하늘 반사가 들어간 새벽 바다](docs/screenshots/pc-v160-sea.jpg) | ![제8막: 판 이음매와 새 구름이 들어간 공중전](docs/screenshots/pc-v160-duel.jpg) |
+| ![세로 휴대폰: 방공미사일 경보](docs/screenshots/mobile-v160-hud.jpg) | ![가로 휴대폰: 발사함 락온](docs/screenshots/land-v160-gun.jpg) |
 
 ### v0.15.0
 
@@ -1928,6 +2071,14 @@ v0.15.0은 특수작전마다 사격, 요격, 폭발이 한창일 때 잰 최댓
 | ![돌격소총 조준 사격](docs/screenshots/pc-firing-ads.jpg) | |
 
 ## 알려진 한계
+
+- v0.16.0의 구름은 덩이를 겹쳐 그린 것입니다. 광선을 따라 짙기를 쌓는 방식이 아니라서, 덩이 하나를 스치듯 지날 때 가장자리가 납작해 보일 수 있습니다.
+- 바다에 비치는 것은 하늘과 항모, 기체 여섯까지의 어림 윤곽입니다. 섬과 구름 덩이는 비치지 않습니다.
+- 항모와 발사함에는 몸이 없습니다. 낮게 날면 뚫고 지나갑니다. 섬과 수면은 저절로 띄워 줍니다.
+- 착함은 자동입니다. 항모 가까이 오면 조종이 끊깁니다.
+- 항모 출격의 난이도는 자동 시험과 단순한 봇으로만 맞췄습니다. 사람이 해 보며 다듬지는 못했습니다.
+- 제8막은 667×375 급의 작은 가로 화면에서 기체 칸과 격추 칸이 겹칩니다. v0.15.0에도 있던 것이고 이번에 고치지 않았습니다.
+- v0.16.0은 헤드리스 소프트웨어 렌더러와 터치 흉내로만 확인했습니다. 실제 휴대폰에서 60fps가 나오는지, 새 합성음(제트 엔진, 사출, 락온, 경보)이 귀에 어떻게 들리는지는 확인하지 못했습니다.
 
 - v0.15.0의 참호에서 네 반응은 정해진 길목에 닿으면 정해진 순서로 한 번씩 벌어집니다. 반응하는 병사와 전차는 내가 쏘거나 도와도 결과가 달라지지 않습니다. 스스로 길을 찾고 쏘아 떨어지는 것은 나를 노리는 드론뿐입니다.
 - 공습과 방어에서는 자리에서 움직이지 못합니다. 3단계는 편대를 따라가는 시점입니다.

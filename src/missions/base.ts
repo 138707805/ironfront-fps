@@ -4,6 +4,9 @@ import type { Dialogue } from '../core/dialogue';
 import type { Fates } from '../core/drophit';
 import type { Vec3 } from '../core/math';
 import type { Game } from '../game';
+import { veilOf } from '../render/clouds';
+import { graphics } from '../render/graphics';
+import { smearOf, smearSize, type Rush } from '../render/postfx';
 import type { Line, Scene } from '../story';
 
 /** 화면을 차지하는 자리. 전차 전선과 새 막들이 Game에 같은 모양으로 보인다. */
@@ -115,9 +118,9 @@ export abstract class SkyMission<V extends MissionView = MissionView> implements
     else delete dataset.view;
   }
   /** 멀리까지 보이는 렌즈. null이면 원래대로. */
-  protected lens(far: number | null): void {
+  protected lens(far: number | null, near = 0.25): void {
     const { camera } = this.game;
-    camera.near = far ? 0.25 : 0.08;
+    camera.near = far ? near : 0.08;
     camera.far = far ?? 700;
     camera.updateProjectionMatrix();
   }
@@ -155,6 +158,22 @@ export abstract class SkyMission<V extends MissionView = MissionView> implements
     const { game } = this;
     game.trauma = Math.max(0, game.trauma - dt * 1.4);
     return game.still.matches ? 0 : game.trauma ** 2;
+  }
+  /** 빠르기와 선회에 맞춰 이번 프레임을 번지게 하고 그 크기를 돌려준다. 움직임을 줄인 기기에서는 쉰다. least: 연출이 정한 최소의 번짐 */
+  protected streak(r: Rush, least = 0): number {
+    const { game } = this;
+    const k = game.still.matches ? 0 : graphics.of('motionBlur');
+    const s = smearOf(r, k);
+    game.post.smear = { ...s, radial: Math.max(s.radial, least * k) };
+    return smearSize(game.post.smear);
+  }
+  /** 구름 속이면 눈앞에 김을 씌우고, 그때의 안개 밀도를 돌려준다. speed: 0..1 */
+  protected mist(density: number, speed: number, clear: number): number {
+    const { veil } = this.game.post;
+    const { fog, ...v } = veilOf(density, speed, clear, graphics.of('volumetric'));
+    const { hazeW, hazeE } = this.env.air;
+    Object.assign(veil, v, { color: hazeW.map((c, i) => c * 0.6 + hazeE[i]! * 0.4) });
+    return fog;
   }
   protected jolt(k: number): void {
     this.game.trauma = Math.min(1, Math.max(this.game.trauma, k));

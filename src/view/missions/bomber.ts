@@ -83,7 +83,7 @@ export class BomberView {
   private readonly raiders = new Fleet('raider', RAIDERS, this.discs, lift(BACKLIGHT.hull.raider));
   private readonly shots = new Shots(90, 15);
   private readonly sea: CloudSea;
-  private readonly clouds: Clouds;
+  readonly clouds: Clouds;
   private readonly turret = new THREE.Group();
   private readonly guns = new THREE.Mesh(gunGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, emissive: BACKLIGHT.gun.emissive, roughness: BACKLIGHT.gun.roughness, metalness: BACKLIGHT.gun.metalness }));
   private readonly bombs = new THREE.InstancedMesh(bombGeo(), new THREE.MeshLambertMaterial({ vertexColors: true }), BOMBS * (MATES.length + 1));

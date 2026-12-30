@@ -4,7 +4,9 @@ import type { Final, StageStatus } from '../core/campaign6';
 import { CAMPAIGN10, CAMPAIGN12, CAMPAIGN6, type Line } from '../story';
 import type { SpecialId } from '../core/special';
 import { LOCK, openedList, said } from './campaign';
-import { opList } from './special';
+import { CARRIER_OP } from '../core/modern';
+import { modernOpList } from './modernop';
+import { showTab, wireTabs } from './tabs';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const num = (n: number): string => n.toLocaleString('ko-KR');
@@ -24,13 +26,17 @@ export const stageList = (p: Progress12, beta = false): string => STAGES12.map((
         </button></li>`;
 }).join('');
 
+/** 클래식 캠페인과 현대전 아크 */
+export const CAMPAIGN_TABS = ['classic', 'modern'] as const;
+export type CampaignTab = (typeof CAMPAIGN_TABS)[number];
+
 export interface Campaign12Hooks {
   tap(): void;
   /** 옛 세 막의 기록도 비어 있는지 */
   fresh(): boolean;
   brief(stage: Stage12No): void;
-  /** 특수작전을 바로 시작한다 */
-  op(id: SpecialId): void;
+  /** 특수작전이나 항모 출격을 바로 시작한다 */
+  op(id: SpecialId | typeof CARRIER_OP): void;
   /** 베타 챕터 선택기를 켜고 끈다 */
   beta(): void;
   /** 시트의 이어 하기 */
@@ -49,6 +55,7 @@ export class Campaign12Ui {
   private readonly debrief = $<HTMLDialogElement>('campaign6-debrief');
   private readonly failed = $<HTMLDialogElement>('campaign6-failed');
   private readonly ending = $<HTMLDialogElement>('campaign6-ending');
+  tab: CampaignTab = 'classic';
 
   constructor(private readonly progress: () => Progress12, private readonly beta: () => boolean, private readonly hooks: Campaign12Hooks) {
     const on = (id: string, f: () => void): void => $(id).addEventListener('click', () => {
@@ -69,12 +76,22 @@ export class Campaign12Ui {
       const b = (e.target as Element).closest<HTMLButtonElement>('button:is([data-stage],[data-op])');
       if (!b) return;
       hooks.tap();
-      if (b.dataset.op) hooks.op(b.dataset.op as SpecialId);
+      if (b.dataset.op) hooks.op(b.dataset.op as SpecialId | typeof CARRIER_OP);
       else hooks.brief(Number(b.dataset.stage) as Stage12No);
     });
+    $('campaign-panel-modern').innerHTML = modernOpList();
+    wireTabs(this.select, (tab) => this.selectTab(tab as CampaignTab));
     // Esc나 뒤로가기로 덮어도 타이틀로 나간다
     for (const d of [this.debrief, this.failed, this.ending]) d.addEventListener('close', () => hooks.leave());
     this.title();
+  }
+
+  /** 고르는 시트의 두 갈래. 고른 쪽은 시트를 다시 열어도 남는다. */
+  selectTab(tab: CampaignTab): boolean {
+    if (!CAMPAIGN_TABS.includes(tab)) return false;
+    this.tab = tab;
+    showTab(this.select, tab);
+    return true;
   }
 
   /** 지금 떠 있는 카드 */
@@ -104,9 +121,9 @@ export class Campaign12Ui {
     $('campaign-continue').innerHTML = `${continueLabel12(p)} <kbd>Enter</kbd>`;
     $('campaign-reset').hidden = isFresh12(p) && this.hooks.fresh();
     $('beta-chapters').setAttribute('aria-pressed', String(this.beta()));
-    this.select.querySelector('.pages')!.innerHTML = `
+    $('campaign-panel-classic').innerHTML = `
       <p class="lead">${CAMPAIGN12.lead}${best.score ? ` <b data-testid="campaign-best">최고 ${num(best.score)}점 · ${clock(best.sec)}</b>` : ''}</p>
-      <ol class="stages">${stageList(p, this.beta())}</ol>${opList()}`;
+      <ol class="stages">${stageList(p, this.beta())}</ol>`;
   }
 
   /* ---------- 컷신 ---------- */
