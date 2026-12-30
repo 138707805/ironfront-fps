@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { BreachMethod } from './core/breach';
+import { readTips, TipClock, TIPS_KEY } from './core/guide';
+import { GuideUi } from './ui/guide';
 import { APP_VERSION } from './version';
 import { Briefing } from './core/briefing';
 import { Ambient } from './core/ambient';
@@ -177,6 +180,7 @@ export class Game {
   private debriefing = false;
   private dinT = 0;
   private readonly panels: Panels;
+  private readonly guide = new GuideUi(new TipClock(readTips(load(TIPS_KEY)), (raw) => save(TIPS_KEY, raw)));
   private readonly tip = new RotateTip(load(KEY.tip) === 'off', () => save(KEY.tip, 'off'));
   private readonly tactics: Tactics;
   /** 고른 부착물. Sim과 함께 보므로 바꾸면 다음 스폰부터 달린다. */
@@ -315,7 +319,7 @@ export class Game {
 
     this.input = new Input(canvas, {
       playing: () => this.phase === 'playing' && !this.panels.equipping && !this.landing.active && !this.cut,
-      seated: () => this.manned || this.six.airdrop.mounted,
+      seated: () => this.manned || this.six.airdrop.mounted || this.six.ops.trench.piloting,
       zoom: () => Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((fitFov(BASE_FOV, this.camera.aspect) * Math.PI) / 360),
       pause: () => this.pause(),
       mute: () => this.toggleMute(),
@@ -955,7 +959,7 @@ export class Game {
     this.adapt(raw);
     const paused = this.phase === 'paused';
     const step = Math.min(raw, 0.25);
-    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) : step;
+    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) * this.bunker.tempo : step;
     this.frameNo++;
     if (this.phase === 'briefing') {
       this.briefing.step(dt);
@@ -1004,6 +1008,7 @@ export class Game {
     tide.draw(dt);
     (six.seat ?? six.sky)?.draw(dt, this.phase === 'playing' && !six.cut);
     this.tip.update(dt, this.phase === 'playing' && !six.cut);
+    this.guide.update(dt, this.phase === 'playing' && !six.cut, landing.active);
     if (this.phase === 'briefing') {
       const { cut, key } = this.story.briefing(this.briefing, this.layout.points, this.camera);
       if (cut) this.sound.radio();
@@ -1059,7 +1064,7 @@ export class Game {
       const s = this.input.state;
       this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && s.mz > 0.3 && !s.fire && !s.ads && !this.shooting);
       this.input.look.x = this.input.look.y = 0;
-      if (!landing.active && !manned && !this.piloting) {
+      if (!landing.active && !manned && !this.piloting && !six.ops.trench.holding) {
         r.clearDepth();
         r.render(this.vm.scene, this.vm.camera);
       }
@@ -1732,6 +1737,8 @@ export class Game {
       // 대본이 흐르는 동안 craft는 실제 뱃전의 자리다
       landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT },
       landingAct: this.boat.act.state(),
+      /** 화면 아래의 키 안내와 첫 진입 팁 */
+      guide: this.guide.state(),
       // campaign12 아래의 것과 같다. 하늘 막의 상태를 바로 읽는 검증 도구를 위한 지름길이다.
       airdrop: this.six.airdrop.state(),
       bomber: this.six.bomber.state(),
@@ -1816,6 +1823,8 @@ export class Game {
       strike: this.six.ops.strike.state(),
       defense: this.six.ops.defense.state(),
       modern: this.six.modern.state(),
+      trench: this.six.ops.trench.defense(),
+      cuas: this.six.ops.trench.cuasState(),
       graphics: graphics.state(),
       campaign6: this.six.state6(),
       campaign10: this.six.state10(),
@@ -2268,6 +2277,11 @@ export class Game {
     cqbOpenDoor: (id?: string, mode?: DoorDir): string | null => this.bunker.openDoor(id, mode),
     /** 문마다 경첩 축·손잡이 끝·각도·문틈 */
     cqbDoorInfo: () => this.bunker.doorInfo(),
+    /** 문에 피해를 준다 (기본 25). 제9막에서도 듣는다. */
+    ctShootDoor: (id: string, dmg?: number): boolean => this.bunker.shootDoor(id, dmg),
+    /** 문을 뚫는다: charge(폭약) · shotgun(샷건) · kick(발차기). id를 비우면 바로 앞의 문. */
+    ctBreach: (id: string | undefined, method: BreachMethod): boolean => this.bunker.breach(method, id),
+    ctDoorState: () => this.bunker.doorState(),
     /** 지금 구역의 적 n명(기본 1)을 쓰러뜨린다. 쓰러뜨린 수. */
     cqbKill: (n?: number): number => this.bunker.kill(n),
     cqbDamage: (n: number): boolean => this.bunker.on && this.wound(n),
@@ -2411,6 +2425,26 @@ export class Game {
     airdropPlayerFire: (on: boolean): boolean => this.six.airdrop.trigger(on),
     /** 앉은 대공포를 그 점에 겨눈다. 시한신관도 그 거리에 맞는다. 마우스를 움직이면 풀린다. */
     airdropPlayerAim: (x: number, y: number, z: number): boolean => this.six.airdrop.pointAt(x, y, z),
+    /** 앉은 포의 예상 요격점과 표적. 앉지 않았거나 하늘이 비면 null. */
+    aaLead: () => this.six.airdrop.aaLead(),
+    /* 참호전 (special-op-trench). 다른 판에서는 null이나 false, 빈 배열이다. */
+    /** 침투 드론을 띄운다. near면 가까운 참호 입구 앞에서 시작한다. 드론의 id를 돌려준다. */
+    trenchSpawnDrone: (kind?: 'wireless' | 'fiber', near = false) => this.six.ops.trench.spawnDrone(kind, near),
+    /** 나를 노리는 드론: 거리와 닿기까지 남은 시간이 가까운 차례 */
+    trenchIncoming: () => this.six.ops.trench.incoming(),
+    fpvLaunch: () => this.six.ops.trench.launch(),
+    fpvDetonate: () => this.six.ops.trench.detonate(),
+    fpvState: () => this.six.ops.trench.fpvState(),
+    /** 공격 드론을 그 자리(기본은 가장 가까운 적 진지의 6m 앞)로 옮긴다 */
+    fpvJump: (x?: number, y?: number, z?: number) => this.six.ops.trench.jumpDrone(x, y, z),
+    cuasState: () => this.six.ops.trench.cuasState(),
+    cuasSpawn: (kind: 'wireless' | 'fiber' = 'wireless') => this.six.ops.trench.spawnDrone(kind),
+    /** 재머 건의 방아쇠를 당긴 채로 두거나 놓는다 */
+    cuasJam: (on: boolean) => this.six.ops.trench.jam(on),
+    cuasShotgun: () => !!this.six.ops.trench.live && this.six.ops.trench.shotgun(),
+    cuasNet: () => !!this.six.ops.trench.live && this.six.ops.trench.netgun(),
+    cuasInterceptor: () => !!this.six.ops.trench.live && this.six.ops.trench.interceptor(),
+    cuasCdef: (on?: boolean) => !!this.six.ops.trench.live && this.six.ops.trench.cdef(on),
     /** 하늘 임무 HUD의 칸과 터치 단추가 지금 놓인 자리, 서로 겹친 짝 */
     hudReport: () => hudReport(),
     /** 제6막. 터렛을 그 각(라디안)으로 바로 돌린다. 비우면 가까운 적기의 예측 조준점이다. */

@@ -86,8 +86,10 @@ export class Airdrop {
   private lineT = 0;
   private readonly rng: Rng;
 
-  constructor(seed: number, private readonly spots: readonly Vec3[]) {
+  /** pace: 첫 무리까지와 무리 사이의 숨 고르기(초). 멀리서 오는 편대는 더 일찍 떠야 한다. */
+  constructor(seed: number, private readonly spots: readonly Vec3[], private readonly pace: { readonly first: number; readonly rest: number } = AIRDROP) {
     this.rng = mulberry32(seed);
+    this.next = pace.first;
   }
 
   get over(): boolean {
@@ -134,7 +136,7 @@ export class Airdrop {
     this.next -= dt;
     // 앞 무리를 거의 다 치우면 기다리지 않고 다음 무리가 온다
     const alive = this.inbound + this.grounded.length;
-    if (!this.queue && this.wave && alive <= 1) this.next = Math.min(this.next, AIRDROP.rest);
+    if (!this.queue && this.wave && alive <= 1) this.next = Math.min(this.next, this.pace.rest);
     if (this.wave < this.waves && !this.queue && this.next <= 0) {
       this.queue = AIRDROP.waves[this.wave++]!;
       this.next = AIRDROP.limit;
@@ -257,8 +259,8 @@ export class AirdropMission implements Mission {
   /** 지난 틱까지의 플레이어 처치 수 */
   private kills = 0;
 
-  constructor(layout: Layout, seed: number) {
-    this.drop = new Airdrop(seed, landingSpots(60, seed, DROP_AREA, layout.solids));
+  constructor(layout: Layout, seed: number, pace?: { readonly first: number; readonly rest: number }) {
+    this.drop = new Airdrop(seed, landingSpots(60, seed, DROP_AREA, layout.solids), pace);
   }
   live(points: readonly Point[]): readonly Point[] {
     return points.slice(0, 1);

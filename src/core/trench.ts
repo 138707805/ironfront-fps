@@ -145,7 +145,8 @@ export class TrenchMission implements Mission {
   private readonly rng: Rng;
   private readonly shots = new WeakSet<object>();
 
-  constructor(seed = 5) {
+  /** hunters: 머리 위를 맴도는 드론을 부를지. 입구로 파고드는 드론을 따로 부르는 미션은 끈다. */
+  constructor(seed = 5, private readonly hunters = true) {
     this.rng = mulberry32(seed);
   }
   get over(): boolean {
@@ -215,7 +216,7 @@ export class TrenchMission implements Mission {
     }
     this.aimed(sim);
     this.huntT -= dt * (this.cover === 'open' ? TRENCH.hunt.gap / TRENCH.hunt.open : 1);
-    if (this.huntT <= 0 && this.drones.filter((d) => d.role === 'hunter' && d.mode !== 'gone').length < TRENCH.hunt.max) {
+    if (this.hunters && this.huntT <= 0 && this.drones.filter((d) => d.role === 'hunter' && d.mode !== 'gone').length < TRENCH.hunt.max) {
       this.huntT = TRENCH.hunt.gap * (0.8 + this.rng() * 0.5);
       this.hunt(p);
     }

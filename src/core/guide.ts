@@ -1,0 +1,126 @@
+/** 화면 아래 한 줄 키 안내와 첫 진입 팁. 화면(DOM)을 모르고 문구와 고르는 규칙만 안다. */
+
+/** 지금 어디에 있는지: 문서(body)의 표시 그대로 */
+export interface Where {
+  /** 상륙정이 바다에 떠 있는 동안 */
+  afloat?: boolean;
+  sky?: string;
+  view?: string;
+  sub?: string;
+  /** 산악 작전의 국면 */
+  mountain?: string;
+}
+export type GuideId =
+  | 'infantry' | 'boat' | 'naval' | 'aa' | 'tank' | 'airdrop' | 'aagun' | 'bomber' | 'drop' | 'ground' | 'dogfight' | 'modern' | 'antitank' | 'atkdrone'
+  | 'cqb' | 'ct' | 'trench' | 'fpv' | 'defense' | 'strike-1' | 'strike-2' | 'strike-3' | 'special-op-stealth' | 'special-op-tel' | 'mountain-drop';
+
+const FOOT = 'WASD 이동 · Shift 달리기 · C 숙이기 · Space 점프 · R 재장전';
+const THROW = 'G 수류탄 · 5 투척 선택';
+const DOOR = `${FOOT} · E 문/탑승 · ${THROW} · Q 문 당기기 · F 브리칭 · B 발차기`;
+const SIGHT = '조준 마우스 · 발사 좌클릭/Space · 쌍안경 우클릭 · Esc 일시정지';
+/** 자리마다의 한 줄. 그 자리에서 듣는 글쇠만 적는다. */
+export const GUIDES: Readonly<Record<GuideId, string>> = {
+  infantry: `${FOOT} · ${THROW} · X 분대 명령 · V 정찰 드론 · F 지원/탑승`,
+  boat: '둘러보기 마우스 · 숙이기 C · 펌프 Space · 건너뛰기 Enter',
+  naval: '조준 마우스 · 발사 좌클릭/Space · 확대 우클릭 · Esc 일시정지',
+  aa: '조준 마우스 · 연사 좌클릭/Space · Esc 일시정지',
+  tank: '전진·후진 W S · 회전 A D · 주포 좌클릭/Space · 망원+기관총 우클릭 · 기관총 E · Esc 일시정지',
+  airdrop: `${FOOT} · ${THROW} · E 대공포 탑승`,
+  aagun: '탑승 E · 발사 좌클릭/Space · 내리기 E · 조준 마우스 · Esc 일시정지',
+  bomber: '조준 마우스 · 연사 좌클릭/Space · Esc 일시정지',
+  drop: '강하 Space · 낙하산 WASD · 둘러보기 마우스 · Esc 일시정지',
+  ground: `${FOOT} · ${THROW} · 1~4 무기`,
+  dogfight: '기총 좌클릭/Space · 속도 W S · 선회 A D · 부스트 Shift · 감속 Ctrl · Esc 일시정지',
+  modern: '기총 Space · 미사일 E · 플레어 F · 부스트 Shift · Esc 일시정지',
+  antitank: '로켓 좌클릭 · 조준경 우클릭/V · 재장전 R · 자폭 드론 6 · 지뢰 7 · 투척 G · Shift 달리기 · C 숙이기',
+  atkdrone: '조종 마우스 · 돌진 좌클릭/Space · 복귀 6 · Esc 일시정지',
+  cqb: DOOR,
+  ct: `${DOOR} · N 투시경`,
+  trench: '재머 J · 산탄총 4 · 넷건 3 · 공격 드론 V · 요격기 T · 방어포 K · 재장전 R · C 숙이기 · Shift 달리기',
+  fpv: '조종 WASD/마우스 · 기폭 Space · Esc 일시정지',
+  defense: '연사 좌클릭/Space · 엄폐 E · 요격탄 Q · 철우산 R · 자동 전환 T · Esc 일시정지',
+  'strike-1': SIGHT,
+  'strike-2': SIGHT,
+  'strike-3': SIGHT.replace('발사', '일제 발사'),
+  'special-op-stealth': `${FOOT} · E 제압/설치/탑승 · ${THROW}`,
+  'special-op-tel': `${FOOT} · E 제압/탑승 · 우클릭 조준 · ${THROW}`,
+  'mountain-drop': '활공 WASD · 감속 Space · 둘러보기 마우스 · Esc 일시정지',
+};
+export const GUIDE_IDS = Object.keys(GUIDES) as GuideId[];
+const VIEWS: Readonly<Record<string, GuideId>> = { naval: 'naval', aa: 'aa', tank: 'tank', aagun: 'aagun', bomber: 'bomber', drop: 'drop', dogfight: 'dogfight', modern: 'modern', drone: 'atkdrone', fpv: 'fpv' };
+const SKIES: Readonly<Record<string, GuideId>> = { airdrop: 'airdrop', antitank: 'antitank', cqb: 'cqb', ground: 'ground' };
+const isGuide = (v: string | undefined): v is GuideId => !!v && v in GUIDES;
+
+/** 지금 자리의 안내. 장면이 넘어가는 중이라 손댈 것이 없으면 null. */
+export function guideOf({ afloat, sky, view, sub, mountain }: Where, ct = false): GuideId | null {
+  if (afloat) return 'boat';
+  if (view === 'transition' || view === 'debrief' || view === 'failed' || view?.endsWith('-intro')) return null;
+  if (mountain === 'drop') return 'mountain-drop';
+  if (view && view !== 'special' && VIEWS[view]) return VIEWS[view]!;
+  if (sky === 'special') return isGuide(sub) ? sub : null;
+  if (sky === 'cqb' && ct) return 'ct';
+  return (sky && SKIES[sky]) || 'infantry';
+}
+
+/* ---------- 첫 진입 팁 ---------- */
+export interface Tip {
+  pc: string;
+  touch: string;
+}
+const same = (text: string): Tip => ({ pc: text, touch: text });
+const keyed = (when: string, pc: string, touch: string): Tip => ({ pc: `${when} → ${pc}`, touch: `${when} → ${touch}` });
+/** 자리마다 딱 한 번, 언제 무엇을 할지 */
+export const TIPS: Readonly<Partial<Record<GuideId, Tip>>> = {
+  infantry: same('수류탄 경고가 뜨면 → 달려서 벗어나기'),
+  boat: keyed('「숙여!」가 뜨면', '[C] 숙이기', '[숙이기]'),
+  naval: keyed('표적이 작으면', '[우클릭] 확대', '[확대]'),
+  aa: same('노란 고리에 겹치면 → 발사'),
+  tank: keyed('장전이 끝나면', '[좌클릭] 주포', '[주포]'),
+  airdrop: same('수송기 1km → 대공포 교전'),
+  aagun: same('청록 고리에 겹치면 → 발사'),
+  bomber: same('총열이 달아오르면 → 잠깐 손 떼기'),
+  drop: keyed('초록 불이 켜지면', '[Space] 강하', '[강하]'),
+  dogfight: keyed('적이 멀어지면', '[Shift] 부스트', '[부스트]'),
+  modern: same('미사일 1.5km 이내 → [플레어]'),
+  antitank: same('전차가 옆을 보이면 → 측면에 로켓'),
+  cqb: keyed('문 앞', '[F] 브리칭', '[브리칭]'),
+  ct: keyed('문 앞', '[F] 브리칭', '[브리칭]'),
+  trench: same('드론이 2.5초 안에 오면 → 덮개로'),
+  fpv: keyed('표적 8m 안', '[Space] 기폭', '[기폭]'),
+  defense: keyed('포탄 경보가 울리면', '[E] 엄폐', '[엄폐]'),
+  'strike-1': same('첫 발이 떨어지면 → 고친 뒤 집중 사격'),
+  'strike-2': same('표적을 겨눈 뒤 → 미사일 발사'),
+  'strike-3': keyed('표적을 정한 뒤', '[좌클릭] 일제 발사', '[일제 발사]'),
+  'special-op-stealth': keyed('경계가 오르면', '[C] 숙이고 기다리기', '[숙이기]'),
+  'special-op-tel': same('발사대가 보이면 → 조준선에 두고 레이저'),
+  'mountain-drop': keyed('땅이 가까우면', '[Space] 감속', '[감속]'),
+};
+/** 팁이 떠 있는 시간(초)과 「본 팁」을 적어 두는 열쇠. 다른 저장과 섞이지 않는다. */
+export const TIP_SEC = 5;
+export const TIPS_KEY = 'ironfront.tips.v1';
+/** 저장된 「본 팁」. 망가진 값은 버린다. */
+export function readTips(raw: string | null): Set<GuideId> {
+  try {
+    const list: unknown = JSON.parse(raw ?? '[]');
+    return new Set(Array.isArray(list) ? list.filter((v): v is GuideId => typeof v === 'string' && isGuide(v)) : []);
+  } catch {
+    return new Set();
+  }
+}
+/** 어느 팁을 띄울지 센다. 자리마다 한 번이고, 화면이 바쁘면(배너) 기다린다. */
+export class TipClock {
+  id: GuideId | null = null;
+  left = 0;
+  constructor(readonly seen: Set<GuideId>, private readonly keep: (raw: string) => void) {}
+  step(dt: number, at: GuideId | null, busy: boolean): boolean {
+    if (this.id && at !== this.id) this.left = 0;
+    if (this.left <= 0) this.id = null;
+    if (!busy && !this.id && at && TIPS[at] && !this.seen.has(at)) {
+      Object.assign(this, { id: at, left: TIP_SEC });
+      this.seen.add(at);
+      this.keep(JSON.stringify([...this.seen]));
+    }
+    if (!busy && this.id) this.left -= dt;
+    return !!this.id && !busy;
+  }
+}

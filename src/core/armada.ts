@@ -1,4 +1,4 @@
-import { PASS } from './battery';
+import { climbOf, PASS, type Pass } from './battery';
 import { DROP } from './drop';
 import { mulberry32, smooth, type Vec3 } from './math';
 
@@ -95,14 +95,15 @@ export const ESCORTS: readonly (Vec3 & { near: boolean })[] = ([
 ] as const).map(([x, y, z, near]) => ({ x, y, z, near }));
 /** 맨 뒤의 기체까지 남쪽 하늘로 사라지는 때(초) */
 export const ESCORT_LIFE = PASS.life + 5;
-export function escortAt(i: number, t: number, time = 0): SkyPose {
+export function escortAt(i: number, t: number, time = 0, way: Pass = PASS): SkyPose {
   const e = ESCORTS[i]!;
-  return { x: e.x, y: PASS.y + e.y + Math.sin(time * 0.6 + i * 1.7) * 0.8, z: PASS.from + t * PASS.speed + e.z, bank: Math.sin(time * 0.5 + i) * 0.03 };
+  const z = way.from + t * way.speed + e.z;
+  return { x: e.x, y: way.y + e.y + climbOf(way, z) + Math.sin(time * 0.6 + i * 1.7) * 0.8, z, bank: Math.sin(time * 0.5 + i) * 0.03 };
 }
 /** 호위의 시계. 앞선 셋이 하늘을 떠난 뒤에도 꼬리가 다 지나갈 때까지 이어진다. 하늘이 비면 -1. */
-export function escortClock(was: number, battery: number, dt: number): number {
+export function escortClock(was: number, battery: number, dt: number, life = ESCORT_LIFE): number {
   if (battery >= 0) return battery;
-  return was < 0 || was + dt > ESCORT_LIFE ? -1 : was + dt;
+  return was < 0 || was + dt > life ? -1 : was + dt;
 }
 
 /** 제5막: 마을 너머로 내려오는 먼 낙하산 무리 */

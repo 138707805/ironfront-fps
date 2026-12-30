@@ -335,13 +335,13 @@ export class Fx {
 
   /** 지붕 아래. 솟는 흙기둥과 오래 남는 연기를 내지 않는다. */
   roofed = false;
-  /** big: 드럼통. 불기둥·불티·짙은 연기가 더해진다. k: 멀리서도 보이게 키우는 배율. */
-  explosion(x: number, y: number, z: number, onGround: boolean, big: boolean, k = 1): void {
+  /** big: 드럼통. 불기둥·불티·짙은 연기가 더해진다. k: 멀리서도 보이게 키우는 배율. glow: 둘레를 비추는 빛의 배율. */
+  explosion(x: number, y: number, z: number, onGround: boolean, big: boolean, k = 1, glow = 1): void {
     Object.assign(this.blasts[this.blHead]!, { x, y: y + 0.12, z, t: 0, size: big ? 12 : 9 });
     const light = this.blastLights[this.blHead % 2]!;
     this.blHead = (this.blHead + 1) % BLASTS;
     light.position.set(x, y + 1.6, z);
-    light.intensity = big ? 270 : 210;
+    light.intensity = (big ? 270 : 210) * glow;
     // 섬광 별 + 수평 렌즈 플레어
     const at = { x, y: y + 0.9, z };
     this.flare(at, (big ? 13 : 9) * k, (big ? 13 : 9) * k, Math.random() * 6, 0.13, 0xffc58a);

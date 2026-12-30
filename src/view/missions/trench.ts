@@ -1,14 +1,24 @@
 import * as THREE from 'three';
-import type { Vec3 } from '../../core/math';
-import { GUNNER, TANK, tankAt, turretAt, type TrenchMission } from '../../core/trench';
+import { CUAS } from '../../core/cuas';
+import type { Foe } from '../../core/fpvdroner';
+import { mulberry32, type Vec3 } from '../../core/math';
+import { GUNNER, TANK, tankAt, turretAt } from '../../core/trench';
+import { GUARD_TANK, MOUTHS, NET_HALF, NET_Y, type TrenchDefense } from '../../core/trenchcuas';
 import { DEPTH } from '../../core/trenchmap';
+import type { Tool } from '../../missions/trench';
 import { GeoBuilder } from '../build';
-import { pool } from '../front';
+import { HIDE, pool } from '../front';
 import { place, poseOf } from '../ordnance';
 import { Discs, Fleet } from '../planes';
 import { hullGeo, OURS, trackGeo, trackMaterial, turretGeo } from '../tank';
+import { canvasTexture } from '../textures';
 
-const DRONES = 8;
+const DRONES = 16;
+const REST = { x: 0, y: 0, z: 0, rx: 0, rz: 0 };
+/** 전차 셋: 불타는 전차, 철망을 씌운 아군 전차, 참호 너머의 적 전차 */
+const TANKS = 3;
+/** 유선 드론의 케이블: 한 가닥의 마디 수와 그릴 가닥 수 */
+const [CORD, CORDS] = [8, 6];
 /** 전파총: 넓적한 상자 몸통과 앞으로 뻗은 안테나 살. 원점은 손, 총구가 -z다. */
 function jammerGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder(false, 0.2);
@@ -16,6 +26,118 @@ function jammerGeo(): THREE.BufferGeometry {
   for (let i = 0; i < 5; i++) b.b(0, 0, -0.34 - i * 0.12, 0.46 - i * 0.055, 0.03, 0.03, 0x9aa4ad).b(0, 0, -0.34 - i * 0.12, 0.03, 0.3 - i * 0.04, 0.03, 0x9aa4ad);
   return b.b(0.075, 0.03, 0.2, 0.012, 0.05, 0.1, 0x4cd8ff).build();
 }
+/** 「파수꾼」: 굵은 총열 둘과 탄띠 */
+function scatterGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.2);
+  for (const s of [-1, 1]) b.tube(s * 0.028, 0.02, -0.42, 0.026, 0.78, 0x2a2f33, 8);
+  b.b(0, 0, 0.06, 0.09, 0.11, 0.34, 0x4a5258).b(0, -0.045, -0.3, 0.085, 0.06, 0.26, 0x6d5136).b(0, -0.06, 0.36, 0.06, 0.13, 0.34, 0x6d5136, -0.12);
+  for (let i = 0; i < 4; i++) b.b(0.056, 0.01, -0.02 + i * 0.06, 0.03, 0.09, 0.04, 0xc2452f);
+  return b.b(0, 0.055, -0.78, 0.012, 0.03, 0.012, 0xffc46a).build();
+}
+/** 「그물포」: 아가리가 넓은 통 */
+function netgunGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.2);
+  b.tube(0, 0.01, -0.3, 0.075, 0.5, 0x51606b, 12).tube(0, 0.01, -0.56, 0.1, 0.08, 0xe0b23e, 12).tube(0, 0.01, -0.601, 0.078, 0.02, 0x15181b, 12);
+  return b.b(0, -0.02, 0.1, 0.08, 0.12, 0.36, 0x333a40).b(0, -0.14, 0.06, 0.05, 0.17, 0.08, 0x23282d).b(0, -0.05, 0.36, 0.06, 0.12, 0.2, 0x333a40).b(0, 0.11, -0.12, 0.03, 0.05, 0.12, 0x23282d).build();
+}
+/** 내 공격 드론: 각진 뼈대와 네 로터, 앞의 카메라와 뒤로 선 안테나, 배에 매단 탄두 */
+function strikerGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.2);
+  b.b(0, 0, 0, 0.16, 0.07, 0.46, 0x2c3a46).b(0, 0.06, 0.04, 0.12, 0.06, 0.24, 0x3c9dff).b(0, 0.02, -0.27, 0.1, 0.09, 0.08, 0x15191d).tube(0, 0.03, -0.32, 0.032, 0.04, 0x9fd8ff, 8);
+  b.tube(0, -0.08, -0.06, 0.05, 0.42, 0x8a5a2a, 8, 0.025).b(0.04, 0.16, 0.2, 0.012, 0.22, 0.012, 0x15191d, 0.3).b(-0.04, 0.16, 0.2, 0.012, 0.22, 0.012, 0x15191d, 0.3).b(0, 0.27, 0.235, 0.11, 0.02, 0.03, 0xe0b23e);
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    b.b(x * 0.17, 0, z * 0.17, 0.045, 0.025, 0.5, 0x1f252b, 0, x * z > 0 ? 0.785 : -0.785);
+    b.cyl({ x: x * 0.33, y: 0.04, z: z * 0.33, r0: 0.035, r1: 0.04, h: 0.08, c: z < 0 ? 0x3c9dff : 0xd9dde0, seg: 8 });
+  }
+  return b.build();
+}
+/** 요격 드론 「송곳」: 뾰족한 코와 네 날개 */
+function awlGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.2);
+  b.tube(0, 0, 0, 0.09, 0.6, 0xd9dde0, 8).tube(0, 0, -0.42, 0.09, 0.26, 0x3c9dff, 8, 0.01).tube(0, 0, 0.36, 0.06, 0.12, 0xff9a3c, 8);
+  for (const a of [0.785, 2.356]) b.b(0, 0, 0.18, 0.62, 0.02, 0.2, 0x51606b, 0, 0, a);
+  return b.build();
+}
+/** 진지의 고정 장비: 거점 재머 「고요」의 철탑, 소형 레이더의 기둥, 그물의 말뚝, 방어포의 받침 */
+function siteGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(true, 0.2);
+  const { site, cdef } = CUAS;
+  const [x, z] = [site.x, site.z];
+  b.b(x, DEPTH + 0.35, z, 1.5, 0.7, 1.1, 0x4c5a49).b(x, DEPTH + 0.72, z, 1.3, 0.06, 0.9, 0x2f3a30);
+  for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) b.limb(x + i * 0.45, DEPTH + 0.7, z + j * 0.35, x + i * 0.1, DEPTH + 4, z + j * 0.1, 0.035, 0.025, 0x59636a, 5, 0);
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.571 + 0.4;
+    b.b(x + Math.sin(a) * 0.26, DEPTH + 3.6, z + Math.cos(a) * 0.26, 0.34, 1.15, 0.07, 0xb9c2c4, 0, a);
+  }
+  b.cyl({ x, y: DEPTH + 4, z, r0: 0.04, r1: 0.02, h: 1.1, c: 0x23282d, seg: 6 });
+  // 방어포의 받침과 탄통
+  b.cyl({ x: cdef.x, y: DEPTH, z: cdef.z, r0: 0.62, r1: 0.42, h: 1.15, c: 0x4c5a49, seg: 12 }).b(cdef.x + 0.75, DEPTH + 0.24, cdef.z + 0.2, 0.5, 0.48, 0.7, 0x5c5136);
+  // 레이더의 기둥은 방어포 곁에 선다
+  b.cyl({ x: cdef.x - 2.2, y: DEPTH, z: cdef.z + 0.8, r0: 0.09, r1: 0.06, h: 2.2, c: 0x59636a, seg: 8 }).b(cdef.x - 2.2, DEPTH + 0.2, cdef.z + 0.8, 0.8, 0.4, 0.6, 0x3a4239);
+  for (const m of MOUTHS) {
+    if (!m.net) continue;
+    for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) b.limb(m.x + i * NET_HALF, 0, m.z + j * NET_HALF, m.x + i * NET_HALF, NET_Y + 0.45, m.z + j * NET_HALF, 0.05, 0.04, 0x6d5136, 5, 1);
+  }
+  return b.build();
+}
+/** 방어포 「문지기」의 도는 머리: 총열 넷과 눈 */
+function keeperGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.2);
+  b.b(0, 0, 0.1, 0.62, 0.42, 0.7, 0x55697a).b(0.42, 0.02, 0, 0.2, 0.34, 0.42, 0x3d4d5b).b(-0.4, 0.14, -0.1, 0.16, 0.2, 0.3, 0x23282d).tube(-0.4, 0.14, -0.27, 0.07, 0.05, 0xff6a3c, 10);
+  for (const [x, y] of [[-0.07, -0.07], [0.07, -0.07], [-0.07, 0.07], [0.07, 0.07]] as const) b.tube(x, y, -0.72, 0.032, 1, 0x25282b, 6);
+  return b.tube(0, 0, -0.95, 0.13, 0.06, 0x25282b, 10).build();
+}
+/** 레이더의 도는 판 */
+const dishGeo = (): THREE.BufferGeometry => new GeoBuilder(false, 0.2).b(0, 0, 0, 0.9, 0.34, 0.08, 0xb9c2c4).b(0, 0, 0.07, 0.3, 0.2, 0.1, 0x3a4239).build();
+/** 전차 위의 철망: 기둥과 살. 원점은 차체의 바닥. */
+function cageGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0);
+  const [w, l, y] = [1.75, 2.5, 3.15];
+  for (const i of [-1, 1]) for (const j of [-1, 1]) b.b(i * w, 2.15, j * l, 0.07, 2, 0.07, 0x3a4248);
+  for (let k = 0; k <= 10; k++) b.b(-w + (k * w) / 5, y, 0, 0.045, 0.05, l * 2, 0x6a747b);
+  for (let k = 0; k <= 7; k++) b.b(0, y + 0.04, -l + (k * l * 2) / 7, w * 2, 0.05, 0.045, 0x6a747b);
+  for (let k = 0; k < 4; k++) for (const j of [-1, 1]) b.b(0, 1.55 + k * 0.4, j * l, w * 2, 0.045, 0.045, 0x59636a).b(j * w, 1.55 + k * 0.4, 0, 0.045, 0.045, l * 2, 0x59636a);
+  return b.build();
+}
+/** 적 기관총좌: 반원으로 쌓은 모래주머니와 삼각대의 총 */
+function nestGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(true, 0.3);
+  const rnd = mulberry32(0x51a9);
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < 9 - row; i++) {
+      const a = -1.35 + (i + row * 0.5) * 0.337;
+      const c = [0x8a7a58, 0x7d6d4e, 0x968562][Math.floor(rnd() * 3)]!;
+      b.b(Math.sin(a) * 1.75, 0.15 + row * 0.27, Math.cos(a) * 1.75, 0.62, 0.27, 0.36, c, 0, a);
+    }
+  }
+  b.b(0, 0.92, 0.95, 0.1, 0.12, 0.9, 0x25282b).tube(0, 0.93, 1.75, 0.03, 0.8, 0x25282b, 6).b(0.16, 0.9, 0.9, 0.2, 0.2, 0.26, 0x4c5a49);
+  for (const a of [-0.7, 0.7, 3.14]) b.limb(0, 0.9, 1, Math.sin(a) * 0.6, 0, 1 + Math.cos(a) * 0.6, 0.03, 0.03, 0x3a4248, 5, 0);
+  return b.build();
+}
+/** 그물: 네 귀에 매달려 가운데가 처진다 */
+function netGeo(): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(NET_HALF * 2, NET_HALF * 2, 8, 8).rotateX(-Math.PI / 2);
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const [u, v] = [p.getX(i) / NET_HALF, p.getZ(i) / NET_HALF];
+    // 귀는 말뚝 끝에 걸리고 변과 가운데가 아래로 처진다
+    p.setY(i, 0.45 * Math.max(Math.abs(u), Math.abs(v)) ** 2 * (0.35 + 0.65 * Math.min(Math.abs(u), Math.abs(v))));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const mesh = (): THREE.CanvasTexture => {
+  const t = canvasTexture(128, 128, (c) => {
+    c.strokeStyle = '#c8cbb0';
+    c.lineWidth = 7;
+    c.beginPath();
+    for (let i = 0; i <= 128; i += 32) c.moveTo(i, 0), c.lineTo(i, 128), c.moveTo(0, i), c.lineTo(128, i);
+    c.stroke();
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(5, 5);
+  return t;
+};
 /** 부채꼴로 퍼지는 전파. 축을 따라 물결이 나아간다. */
 const waveMaterial = (time: { value: number }): THREE.ShaderMaterial => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: time },
@@ -31,17 +153,38 @@ const waveMaterial = (time: { value: number }): THREE.ShaderMaterial => new THRE
     }`,
 });
 
-/** 참호전의 드론과 전파총, 전차. 병사는 보병 화면(TroopView)의 단역으로 선다. */
+/** 화면을 그리는 데 드는, 규칙 밖의 것 */
+export interface TrenchLook {
+  camera: THREE.PerspectiveCamera;
+  tool: Tool | null;
+  /** 방금 쏜 반동 0..1 */
+  kick: number;
+  piloting: boolean;
+}
+
+/** 참호전의 드론과 전파총, 전차, 방어망. 병사는 보병 화면(TroopView)의 단역으로 선다. */
 export class TrenchView {
   readonly group = new THREE.Group();
   private readonly drones = new Fleet('quad', DRONES, new Discs(1));
+  private readonly awls: THREE.InstancedMesh;
+  private readonly nets: THREE.InstancedMesh;
+  private readonly balls: THREE.InstancedMesh;
+  private readonly nests: THREE.InstancedMesh;
+  private readonly cage: THREE.Mesh;
+  private readonly keeper: THREE.Mesh;
+  private readonly dish: THREE.Mesh;
+  private readonly striker: THREE.Mesh;
+  private readonly blades = new Discs(4);
+  private readonly cords: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private readonly tools: Record<Tool, THREE.Mesh>;
+  private readonly beam: THREE.Mesh;
   private readonly gun = new THREE.Mesh(jammerGeo(), new THREE.MeshLambertMaterial({ vertexColors: true }));
   private readonly time = { value: 0 };
   private readonly wave = new THREE.Mesh(new THREE.ConeGeometry(0.17, 1, 28, 1, true).translate(0, -0.5, 0).rotateX(Math.PI / 2), waveMaterial(this.time));
   private readonly hull: THREE.InstancedMesh;
   private readonly turret: THREE.InstancedMesh;
   private readonly tracks: THREE.InstancedMesh;
-  private readonly rolls = new THREE.InstancedBufferAttribute(new Float32Array(2), 1);
+  private readonly rolls = new THREE.InstancedBufferAttribute(new Float32Array(TANKS * 2), 1);
   private readonly char = new THREE.Color();
   private readonly to = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
@@ -49,22 +192,151 @@ export class TrenchView {
 
   constructor() {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.hull = pool(this.group, hullGeo(OURS, 2.9, 5.9, 1.3), mat, 1);
-    this.turret = pool(this.group, turretGeo(OURS, 0.82, 2.5), mat, 1);
+    this.hull = pool(this.group, hullGeo(OURS, 2.9, 5.9, 1.3), mat, TANKS);
+    this.turret = pool(this.group, turretGeo(OURS, 0.82, 2.5), mat, TANKS);
     const track = trackGeo();
     track.setAttribute('aRoll', this.rolls);
-    this.tracks = pool(this.group, track, trackMaterial(), 2, false);
+    this.tracks = pool(this.group, track, trackMaterial(), TANKS * 2, false);
     this.gun.castShadow = true;
     this.wave.renderOrder = 5;
     this.wave.frustumCulled = false;
     this.group.add(this.drones.mesh, this.gun, this.wave);
+
+    const add = (geo: THREE.BufferGeometry, material: THREE.Material = mat): THREE.Mesh => {
+      const o = new THREE.Mesh(geo, material);
+      o.castShadow = true;
+      o.frustumCulled = false;
+      this.group.add(o);
+      return o;
+    };
+    add(siteGeo());
+    this.nests = pool(this.group, nestGeo(), mat, 3);
+    this.awls = pool(this.group, awlGeo(), mat, CUAS.interceptor.count, false);
+    const web = mesh();
+    this.nets = pool(this.group, netGeo(), new THREE.MeshLambertMaterial({ map: web, alphaTest: 0.4, side: THREE.DoubleSide, emissive: 0x23251c }), MOUTHS.length);
+    this.balls = pool(this.group, new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: 0xe8ead2, wireframe: true }), CUAS.netgun.charges, false);
+    this.cage = add(cageGeo());
+    this.keeper = add(keeperGeo());
+    this.dish = add(dishGeo());
+    this.striker = add(strikerGeo());
+    const cord = new THREE.BufferGeometry();
+    cord.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CORDS * CORD * 6), 3).setUsage(THREE.DynamicDrawUsage));
+    this.cords = new THREE.LineSegments(cord, new THREE.LineBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.75 }));
+    this.cords.frustumCulled = false;
+    this.beam = new THREE.Mesh(this.wave.geometry, this.wave.material);
+    this.beam.frustumCulled = false;
+    this.beam.renderOrder = 5;
+    this.tools = { jammer: add(jammerGeo()), shotgun: add(scatterGeo()), netgun: add(netgunGeo()) };
+    for (const o of Object.values(this.tools)) o.castShadow = false;
+    this.group.add(this.cords, this.beam, this.blades.mesh);
+  }
+  /** 전차 한 대의 차체와 무한궤도, 포탑 */
+  private tank(i: number, hull: THREE.Matrix4, turret: THREE.Matrix4, color: THREE.Color, roll: number): void {
+    this.hull.setMatrixAt(i, hull);
+    this.hull.getMatrixAt(i, this.m);
+    this.turret.setMatrixAt(i, turret);
+    this.hull.setColorAt(i, color);
+    this.turret.setColorAt(i, color);
+    for (const [k, s] of [-1, 1].entries()) {
+      this.tracks.setMatrixAt(i * 2 + k, this.turn.copy(this.m).multiply(place(s * 1.16, 0, 0)));
+      this.tracks.setColorAt(i * 2 + k, color);
+      this.rolls.setX(i * 2 + k, roll);
+    }
+  }
+  /** 방어망과 다가오는 드론의 케이블, 내 드론, 손에 든 장비 */
+  private defense(m: TrenchDefense, look: TrenchLook, time: number): void {
+    const { cuas: c, fpv: q } = m;
+    MOUTHS.forEach((o, i) => this.nets.setMatrixAt(i, m.nets[i] ? place(o.x, NET_Y, o.z) : HIDE));
+    this.nets.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < CUAS.interceptor.count; i++) {
+      const d = c.interceptors.live[i];
+      this.awls.setMatrixAt(i, d ? place(d.x, d.y, d.z, Math.atan2(-d.dir.x, -d.dir.z), 1.4, Math.asin(Math.max(-1, Math.min(1, d.dir.y))), time * 9) : HIDE);
+    }
+    this.awls.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < CUAS.netgun.charges; i++) {
+      const s = c.netgun.shots[i];
+      // 날아가며 펼쳐진다
+      this.balls.setMatrixAt(i, s ? place(s.x, s.y, s.z, time * 5, 0.5 + Math.min(1, s.flown / 9) * 2.2, time * 7, 0, 0.4 + Math.min(1, s.flown / 9)) : HIDE);
+    }
+    this.balls.instanceMatrix.needsUpdate = true;
+    const { cdef } = CUAS;
+    this.keeper.position.set(cdef.x, cdef.y, cdef.z);
+    this.keeper.rotation.set(c.cdef.pitch, c.cdef.yaw, 0, 'YXZ');
+    this.dish.position.set(cdef.x - 2.2, DEPTH + 2.35, cdef.z + 0.8);
+    this.dish.rotation.y = time * 2.6;
+
+    // 케이블은 나온 곳에서 드론까지 늘어진다
+    const at = this.cords.geometry.getAttribute('position') as THREE.BufferAttribute;
+    let n = 0;
+    for (const d of m.raid) {
+      if (d.kind !== 'fiber' || d.mode === 'fall' || n >= CORDS * CORD * 2) continue;
+      const step = (k: number): void => {
+        const f = k / CORD;
+        const sag = Math.sin(f * Math.PI) * Math.min(5, Math.hypot(d.x - d.home.x, d.z - d.home.z) * 0.08);
+        at.setXYZ(n++, d.home.x + (d.x - d.home.x) * f, Math.max(DEPTH + 0.6 * (1 - f ** 9), d.home.y + (d.y - d.home.y) * f - sag), d.home.z + (d.z - d.home.z) * f);
+      };
+      for (let k = 0; k < CORD; k++) {
+        step(k);
+        step(k + 1);
+      }
+    }
+    at.needsUpdate = true;
+    this.cords.geometry.setDrawRange(0, n);
+    this.cords.visible = n > 0;
+
+    // 적의 진지
+    q.foes.filter((f) => f.kind === 'nest').forEach((f, i) => {
+      const down = f.hp <= 0;
+      this.nests.setMatrixAt(i, place(f.x, f.y - (down ? 0.1 : 0), f.z, 0, 1, 0, down ? 0.12 : 0, down ? 0.45 : 1));
+      this.nests.setColorAt(i, this.char.setHex(down ? 0x3a322b : 0xffffff));
+    });
+    this.nests.instanceMatrix.needsUpdate = this.nests.instanceColor!.needsUpdate = true;
+
+    // 내 공격 드론. 그 눈으로 볼 때는 앞의 두 로터만 화면 귀퉁이에 걸린다.
+    const { camera } = look;
+    const inside = look.piloting && q.state !== 'boom';
+    this.striker.visible = q.watching && q.state !== 'boom' && !inside;
+    this.blades.begin();
+    if (this.striker.visible) {
+      this.striker.position.set(q.x, q.y, q.z);
+      this.striker.rotation.set(-0.2, q.yaw, Math.sin(time * 3) * 0.05, 'YXZ');
+      this.striker.updateMatrix();
+      for (const [x, z] of [[-0.33, -0.33], [0.33, -0.33], [-0.33, 0.33], [0.33, 0.33]] as const) this.blade(this.striker.matrix, x, 0.13, z, 0.25, time);
+    } else if (inside) {
+      const h = Math.tan((camera.fov * Math.PI) / 360) * 0.7;
+      const w = h * camera.aspect;
+      for (const s of [-1, 1]) this.blade(camera.matrixWorld, s * w * 0.98, h * 0.98, -0.7, 0.34, q.state === 'crash' ? time * 0.2 : time);
+    }
+    this.blades.end();
+
+    // 손에 든 것
+    for (const [k, o] of Object.entries(this.tools)) {
+      o.visible = look.tool === k;
+      if (!o.visible) continue;
+      const bob = Math.sin(time * 1.7) * 0.004;
+      this.turn.makeRotationFromEuler(new THREE.Euler(look.kick * 0.16, 0.05, 0)).setPosition(0.17, -0.17 + bob, -0.52 + look.kick * 0.07).premultiply(camera.matrixWorld);
+      this.turn.decompose(o.position, o.quaternion, o.scale);
+      o.scale.setScalar(0.44);
+    }
+    this.beam.visible = c.gun.on && look.tool === 'jammer';
+    if (this.beam.visible) {
+      const far = c.gun.target !== null ? 40 : 22;
+      this.turn.makeTranslation(0.2, -0.18, -0.9).premultiply(camera.matrixWorld).decompose(this.beam.position, this.beam.quaternion, this.beam.scale);
+      this.beam.scale.set(far * 0.8, far * 0.8, far);
+    }
+  }
+  private blade(base: THREE.Matrix4, x: number, y: number, z: number, r: number, time: number): void {
+    const { mesh: discs } = this.blades;
+    this.m.makeRotationX(-Math.PI / 2).multiply(this.turn.makeRotationZ(time * 37 + x)).scale(this.to.setScalar(r)).setPosition(x, y, z).premultiply(base);
+    discs.setMatrixAt(discs.count++, this.m);
   }
 
   /** hand: 전파총을 든 손의 자리 */
-  update(m: TrenchMission, hand: Vec3 | null, target: Vec3 | null, time: number): void {
+  update(m: TrenchDefense, hand: Vec3 | null, target: Vec3 | null, time: number, look: TrenchLook): void {
     this.time.value = time;
+    this.defense(m, look, time);
     this.drones.begin();
-    for (const d of m.active) {
+    for (const d of [...m.active, ...m.raid]) {
       // 비틀거리면 몸통째 흔들리고, 떨어질 때는 뱅뱅 돈다
       const w = d.wobble;
       const p = poseOf(d);
@@ -92,19 +364,27 @@ export class TrenchView {
     // 유폭한 뒤에는 그을린 차체가 주저앉는다
     const burnt = m.cooked > 0;
     this.char.setHex(burnt ? 0x2c2724 : m.burning > 0 ? 0x8a7d74 : 0xffffff);
-    this.hull.setMatrixAt(0, place(x, DEPTH - (burnt ? 0.12 : 0) + (speed ? Math.sin(time * 21) * 0.012 : 0), z, Math.PI / 2, 1, 0, burnt ? 0.05 : 0));
-    this.hull.getMatrixAt(0, this.m);
-    const fly = turretAt(m.cooked);
-    this.turret.setMatrixAt(0, this.turn.makeTranslation(x + fly.x, DEPTH + 1.54 + fly.y, z + fly.z).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(fly.rx, Math.PI / 2 + 0.35, fly.rz, 'XYZ'))));
-    for (const [i, s] of [-1, 1].entries()) {
-      this.tracks.setMatrixAt(i, this.turn.copy(this.m).multiply(place(s * 1.16, 0, 0)));
-      this.rolls.setX(i, roll);
+    this.tank(0, place(x, DEPTH - (burnt ? 0.12 : 0) + (speed ? Math.sin(time * 21) * 0.012 : 0), z, Math.PI / 2, 1, 0, burnt ? 0.05 : 0), this.seat(turretAt(m.cooked), x, z, Math.PI / 2 + 0.35), this.char, roll);
+    // 철망을 씌운 전차. 장갑이 깎일수록 그을린다.
+    const { hp, cage } = m.tank;
+    const g = GUARD_TANK;
+    this.char.setHex(hp <= 0 ? 0x2c2724 : 0xffffff).multiplyScalar(hp <= 0 ? 1 : 0.55 + (0.45 * hp) / 100);
+    this.tank(1, place(g.x, DEPTH, g.z, g.yaw), this.seat(REST, g.x, g.z, g.yaw + 0.2), this.char, 0);
+    this.cage.visible = cage > 0;
+    this.cage.position.set(g.x, DEPTH, g.z);
+    this.cage.rotation.y = g.yaw;
+    const foe: Foe | undefined = m.fpv.foes.find((f) => f.kind === 'tank');
+    if (foe) {
+      const dead = foe.hp <= 0;
+      if (dead) this.char.setHex(0x2c2724);
+      else this.char.setRGB(1.5, 0.84, 0.55);
+      this.tank(2, place(foe.x, DEPTH - (dead ? 0.14 : 0), foe.z, Math.PI + 0.3, 1, 0, dead ? 0.06 : 0), this.seat(REST, foe.x, foe.z, Math.PI + 0.1), this.char, 0);
     }
     this.rolls.needsUpdate = true;
-    for (const mesh of [this.hull, this.turret, this.tracks]) {
-      mesh.setColorAt(0, this.char);
-      if (mesh === this.tracks) mesh.setColorAt(1, this.char);
-      mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
-    }
+    for (const o of [this.hull, this.turret, this.tracks]) o.instanceMatrix.needsUpdate = o.instanceColor!.needsUpdate = true;
+  }
+  /** 포탑의 자리. 유폭하면 날아간다. */
+  private seat(fly: typeof REST, x: number, z: number, yaw: number): THREE.Matrix4 {
+    return new THREE.Matrix4().makeTranslation(x + fly.x, DEPTH + 1.54 + fly.y, z + fly.z).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(fly.rx, yaw, fly.rz, 'XYZ')));
   }
 }

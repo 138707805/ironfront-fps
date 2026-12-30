@@ -83,8 +83,8 @@
         <p id="landing-duck-warn" data-testid="landing-duck-warn" role="alert" hidden>숙여! <kbd>C</kbd></p>
         <p id="landing-duck-fb" data-testid="landing-duck-fb" role="status"></p>
       </div>
-      <button id="t-landing-duck" data-testid="touch-landing-duck" type="button" aria-label="숙이기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9m-5-5 5 5 5-5M4 17h16M7 21h10"/></svg><span>숙이기</span></button>
-      <button id="t-landing-pump" data-testid="touch-landing-pump" type="button" aria-label="기관실 펌프"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M8 3h8M6 14h12v6H6zM18 17h3"/></svg><span>펌프</span></button>
+      <button id="t-landing-duck" data-label="숙이기" data-testid="touch-landing-duck" type="button" aria-label="숙이기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9m-5-5 5 5 5-5M4 17h16M7 21h10"/></svg><span>숙이기</span></button>
+      <button id="t-landing-pump" data-label="펌프" data-testid="touch-landing-pump" type="button" aria-label="기관실 펌프"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M8 3h8M6 14h12v6H6zM18 17h3"/></svg><span>펌프</span></button>
       <button id="landing-skip" class="btn" data-testid="landing-skip" type="button">건너뛰기 <kbd>Enter</kbd></button>
     </section>
 
@@ -130,7 +130,7 @@
       <div id="cover" data-testid="hud-cover"><span>엄폐물 <b>100%</b></span><div class="bar"><i></i></div><small></small></div>
       <div class="sys">
         <button class="icon-btn js-mute" data-testid="hud-mute" type="button" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path class="on" d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/><path class="off" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-        <button class="icon-btn" id="btn-pause" data-testid="touch-pause" type="button" aria-label="일시정지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6ZM14 4h4v16h-4Z"/></svg></button>
+        <button class="icon-btn" id="btn-pause" data-label="일시정지" data-testid="touch-pause" type="button" aria-label="일시정지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6ZM14 4h4v16h-4Z"/></svg></button>
       </div>
       <div id="markers" aria-hidden="true"></div>
       <ol id="killfeed" data-testid="killfeed" aria-label="처치 기록"></ol>
@@ -182,11 +182,14 @@
         <svg id="airdrop-aa-reticle" class="reticle" viewBox="-60 -60 120 120" aria-hidden="true"><circle r="50"/><circle r="26"/><path d="M-58 0H-12M12 0H58M0 -58V-12M0 12V58"/><circle class="dot" r="1.800"/></svg>
         <svg id="airdrop-hit" class="hit" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-15 -15L-6 -6M15 -15L6 -6M-15 15L-6 6M15 15L6 6"/></svg>
         <i id="airdrop-lead" class="lead" data-testid="airdrop-lead" aria-hidden="true"></i>
+        <div id="airdrop-marks" aria-hidden="true"></div>
+        <div id="aa-lead-marker" class="lead" data-testid="aa-lead-marker" aria-hidden="true"><i></i><b></b></div>
+        <div id="aa-target-card" class="card" data-testid="aa-target-card" role="status" hidden><p><b></b><span></span></p><dl><div><dt>거리</dt><dd></dd></div><div><dt>방위</dt><dd></dd></div><div><dt>고도</dt><dd></dd></div><div><dt>내구도</dt><dd></dd></div></dl><div class="bar"><i></i></div></div>
         <p id="airdrop-aa-prompt" data-testid="airdrop-aa-prompt" role="status" hidden><kbd>E</kbd> <span></span> <b></b></p>
         <div id="airdrop-aa-hud" data-testid="airdrop-aa-hud" hidden>
           <p><b id="airdrop-aa-kind"></b><strong id="airdrop-aa-ammo" data-testid="airdrop-aa-ammo"></strong></p>
           <div id="airdrop-aa-heat" class="heat" data-testid="airdrop-aa-heat" role="meter" aria-label="포신 과열" aria-valuemin="0" aria-valuemax="100"><span></span><div class="bar"><i></i></div></div>
-          <p><span id="airdrop-aa-kills" data-testid="airdrop-aa-kills"></span><span id="airdrop-aa-range"></span></p>
+          <p><span id="airdrop-aa-kills" data-testid="airdrop-aa-kills"></span><span id="airdrop-aa-range" data-testid="aa-range"></span></p>
         </div>
         <p id="airdrop-warn" class="warn" data-testid="airdrop-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
         <p class="msg" data-testid="airdrop-msg" role="status"></p>
@@ -249,6 +252,9 @@
         <p class="hint" data-testid="cqb-hint" role="status"><b class="door-state"></b><span></span></p>
         <div id="cqb-doors" data-testid="cqb-doors" role="group" aria-label="문 여는 방향" hidden><button id="cqb-door-push" data-testid="cqb-door-push" type="button"><kbd>E</kbd>안으로 밀기</button><button id="cqb-door-pull" data-testid="cqb-door-pull" type="button"><kbd>Q</kbd>밖으로 당기기</button></div>
         <div class="hp" data-testid="cqb-hp"><b></b><div class="bar"><i></i></div></div>
+        <p id="breach-prompt" data-testid="breach-prompt" role="status" hidden></p>
+        <div id="door-hp" data-testid="door-hp" hidden><p>문 <span data-testid="door-damage"></span><b></b></p><div class="bar"><i></i></div></div>
+        <div id="breach-window" data-testid="breach-window" role="status" hidden><p><b></b><span></span></p><div class="bar"><i></i></div></div>
         <p id="ct-blackout" data-testid="ct-blackout" role="alert" hidden></p>
         <p id="ct-nvg" class="card" data-testid="ct-nvg" role="status" hidden></p>
         <p class="msg" data-testid="cqb-msg" role="status"></p>
@@ -290,6 +296,16 @@
         <div class="hint" data-testid="special-hint" role="status"><span></span><div class="bar"><i></i></div></div>
         <div class="hp" data-testid="special-hp"><b></b><div class="bar"><i></i></div></div>
         <p class="msg" data-testid="special-msg" role="status"></p>
+        <section id="cuas-hud" class="card cuas" data-testid="cuas-hud" aria-label="안티드론 방어망" data-level="cool">
+          <svg data-testid="cuas-radar" viewBox="-50 -50 100 100" role="img" aria-label="소형 레이더 500m"><circle r="46"/><circle r="29"/><circle r="14"/><path d="M-46 0H46M0 -46V46"/><path class="sweep" d="M0 0L0 -46A46 46 0 0 0 -20 -41.400Z"/><path class="ear" data-testid="cuas-acoustic" d="M0 0L-10 -46L10 -46Z" hidden/><g><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/></g><path class="me" d="M0 -5L4 5L0 2.500L-4 5Z"/></svg>
+          <div class="air"><p data-testid="cuas-incoming" role="status"></p><ol data-testid="cuas-alerts" aria-label="접촉 목록"><li hidden></li><li hidden></li><li hidden></li></ol></div>
+          <div data-testid="cuas-jammer"><p><span></span><b></b></p><div class="bar"><i></i></div><small></small></div>
+          <p class="gear" data-testid="cuas-gear"></p>
+        </section>
+        <p id="trench-incoming" class="warn" data-testid="trench-incoming" role="alert"><i aria-hidden="true"></i><b></b></p>
+        <svg id="drone-crosshair" data-testid="drone-crosshair" viewBox="-80 -80 160 160" aria-hidden="true"><path d="M-46 -30V-46H-30M30 -46H46V-30M46 30V46H30M-30 46H-46V30M-18 0H-5M5 0H18M0 -18V-5M0 5V18"/><circle r="1.600"/><text y="68" text-anchor="middle"></text></svg>
+        <div id="fpv-feed" aria-hidden="true"><i></i><i></i></div>
+        <div id="trench-edge" aria-hidden="true"></div>
         <section class="card shield" data-testid="defense-radar" aria-label="철우산 레이더">
           <svg viewBox="-50 -50 100 100" aria-hidden="true"><circle r="48"/><circle r="32"/><circle r="16"/><path d="M-48 0H48M0 -48V48"/><path class="sweep" d="M0 0L0 -48A48 48 0 0 1 24 -41.600Z"/><g><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/><circle class="blip" r="4" hidden/></g></svg>
           <div data-testid="defense-shield"><p><span>철우산</span><b data-testid="defense-shield-auto"></b><b data-testid="defense-shield-ammo"></b></p><div class="bar"><i></i></div><small data-testid="defense-shield-hint"></small></div>
@@ -307,7 +323,7 @@
       <div id="pillwarn" data-testid="pillbox-warning" role="alert"><i aria-hidden="true"></i><b>토치카<span> 사격권</span></b><small></small></div>
       <div id="streak" data-testid="hud-killstreak" role="status"><div class="combo" aria-hidden="true"></div><b></b><div class="bar"><i></i></div></div>
       <div id="score" data-testid="kill-confirm" aria-hidden="true"></div>
-      <div id="drone-hud" data-testid="drone-hud" role="timer"><span></span><div class="bar"><i></i></div></div>
+      <div id="drone-hud" data-testid="drone-hud" role="timer"><span></span><div class="bar"><i></i></div><dl><div><dt>배터리</dt><dd></dd></div><div><dt>신호</dt><dd></dd></div><div><dt>표적</dt><dd></dd></div><div><dt>고도</dt><dd></dd></div></dl></div>
       <div id="tactics">
         <button id="hud-squad" class="js-squad" data-testid="hud-squad" type="button" aria-haspopup="true" aria-expanded="false"><kbd>X</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h2v20H5ZM8 3h12l-3.500 4.500L20 12H8Z"/></svg><span></span></button>
         <button id="hud-drone" class="js-drone" data-testid="hud-drone" type="button"><kbd>V</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4h9v2H1ZM14 4h9v2h-9ZM4.500 6h2v4h-2ZM17.500 6h2v4h-2ZM3.500 10h17L17 15.500H7ZM9.500 17h5v3.500h-5Z"/></svg><span class="pips" aria-hidden="true"><i></i><i></i><i></i></span></button>
@@ -348,20 +364,20 @@
     <div id="touch" data-testid="touch-controls">
       <div id="look" data-testid="touch-look"></div>
       <div id="stick" data-testid="touch-joystick"><i></i></div>
-      <button id="t-fire" data-testid="touch-fire" type="button" aria-label="발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2.4 2.6 3.4 5.2 3.4 8H8.6c0-2.8 1-5.4 3.4-8ZM8.6 11.5h6.8V19H8.6ZM7.8 20.4h8.4V22H7.8Z"/></svg></button>
+      <button id="t-fire" data-label="발사" data-testid="touch-fire" type="button" aria-label="발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2.4 2.6 3.4 5.2 3.4 8H8.6c0-2.8 1-5.4 3.4-8ZM8.6 11.5h6.8V19H8.6ZM7.8 20.4h8.4V22H7.8Z"/></svg></button>
       <div id="tank-stick" data-testid="tank-stick" aria-label="전차 주행"><i></i></div>
-      <button id="t-tank-fire" data-testid="touch-tank-fire" type="button" aria-label="주포 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.800 3.200 4 6.200 4 9.400V17H8v-6.600C8 7.200 9.200 4.200 12 1ZM7 18.500h10V23H7Z"/></svg></button>
-      <button id="t-tank-zoom" data-testid="touch-tank-zoom" type="button" aria-label="망원 조준" aria-pressed="false"><b></b></button>
-      <button id="t-tank-mg" data-testid="touch-tank-mg" type="button" aria-label="기관총"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9h11V6h4v3h7v3h-7v2h-3l-1.500 6H8l1-6H1Z"/></svg></button>
-      <button id="t-bomber-fire" class="big" data-testid="touch-bomber-fire" type="button" aria-label="쌍열 기관총 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
+      <button id="t-tank-fire" data-label="주포" data-testid="touch-tank-fire" type="button" aria-label="주포 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.800 3.200 4 6.200 4 9.400V17H8v-6.600C8 7.200 9.200 4.200 12 1ZM7 18.500h10V23H7Z"/></svg></button>
+      <button id="t-tank-zoom" data-label="확대" data-testid="touch-tank-zoom" type="button" aria-label="망원 조준" aria-pressed="false"><b></b></button>
+      <button id="t-tank-mg" data-label="기관총" data-testid="touch-tank-mg" type="button" aria-label="기관총"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9h11V6h4v3h7v3h-7v2h-3l-1.500 6H8l1-6H1Z"/></svg></button>
+      <button id="t-bomber-fire" data-label="기총" class="big" data-testid="touch-bomber-fire" type="button" aria-label="쌍열 기관총 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
       <button id="t-drop-jump" class="big" data-testid="touch-drop-jump" type="button" aria-label="강하"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10a10 8.500 0 0 1 20 0c-2-1.300-4.600-1.300-6.600 0-2-1.300-4.800-1.300-6.800 0C6.600 8.700 4 8.700 2 10ZM4 11.500l7 7.500M20 11.500 13 19" fill-rule="evenodd"/><path d="M3 11l8 8.500 1-1L4.500 10.500ZM21 11l-8 8.500-1-1 7.500-8ZM9.500 18.500h5V23h-5Z"/></svg><span>강하</span></button>
-      <button id="t-dogfight-fire" class="big" data-testid="touch-dogfight-fire" type="button" aria-label="기관총 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
-      <button id="t-dogfight-boost" data-testid="touch-dogfight-boost" type="button" aria-label="부스트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l9 9-9 9V15l3-3-3-3ZM12 3l9 9-9 9V15l3-3-3-3Z"/></svg></button>
-      <button id="t-modern-gun" class="big" data-testid="touch-modern-gun" type="button" aria-label="기관포 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
-      <button id="t-modern-missile" data-testid="touch-modern-missile" type="button" aria-label="공대공 미사일 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5c2.600 2.600 3.600 5.400 3.600 8.600v8.400H8.400V9.100c0-3.200 1-6 3.600-8.600ZM6.800 11 1.500 17v3.500l5.300-2.800ZM17.200 11l5.300 6v3.500l-5.300-2.800ZM9.400 19h5.200L12 24Z"/></svg></button>
-      <button id="t-modern-flare" data-testid="touch-modern-flare" type="button" aria-label="플레어 투하"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.600 5.400L19 5.800l-3 4.700 5.500 1.500L16 13.500l3 4.700-5.400-1.600L12 22l-1.600-5.400L5 18.200l3-4.700L2.500 12 8 10.500 5 5.800l5.400 1.600Z"/></svg></button>
-      <button id="t-modern-boost" data-testid="touch-modern-boost" type="button" aria-label="애프터버너 부스트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l9 9-9 9V15l3-3-3-3ZM12 3l9 9-9 9V15l3-3-3-3Z"/></svg></button>
-      <button id="t-special-fire" class="big" data-testid="touch-special-fire" type="button" aria-label="발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.600 2.600 3.600 5.200 3.600 8.200V15H8.400V9.200C8.400 6.200 9.400 3.600 12 1ZM8 12l-3 5h3.500ZM16 12l3 5h-3.500ZM9.500 16.500h5L12 23Z"/></svg></button>
+      <button id="t-dogfight-fire" data-label="기총" class="big" data-testid="touch-dogfight-fire" type="button" aria-label="기관총 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
+      <button id="t-dogfight-boost" data-label="부스트" data-testid="touch-dogfight-boost" type="button" aria-label="부스트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l9 9-9 9V15l3-3-3-3ZM12 3l9 9-9 9V15l3-3-3-3Z"/></svg></button>
+      <button id="t-modern-gun" data-label="기총" class="big" data-testid="touch-modern-gun" type="button" aria-label="기관포 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
+      <button id="t-modern-missile" data-label="미사일" data-testid="touch-modern-missile" type="button" aria-label="공대공 미사일 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5c2.600 2.600 3.600 5.400 3.600 8.600v8.400H8.400V9.100c0-3.200 1-6 3.600-8.600ZM6.800 11 1.500 17v3.500l5.300-2.800ZM17.200 11l5.300 6v3.500l-5.300-2.800ZM9.400 19h5.200L12 24Z"/></svg></button>
+      <button id="t-modern-flare" data-label="플레어" data-testid="touch-modern-flare" type="button" aria-label="플레어 투하"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.600 5.400L19 5.800l-3 4.700 5.500 1.500L16 13.500l3 4.700-5.400-1.600L12 22l-1.600-5.400L5 18.200l3-4.700L2.500 12 8 10.500 5 5.800l5.400 1.600Z"/></svg></button>
+      <button id="t-modern-boost" data-label="부스트" data-testid="touch-modern-boost" type="button" aria-label="애프터버너 부스트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l9 9-9 9V15l3-3-3-3ZM12 3l9 9-9 9V15l3-3-3-3Z"/></svg></button>
+      <button id="t-special-fire" data-label="발사" class="big" data-testid="touch-special-fire" type="button" aria-label="발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.600 2.600 3.600 5.200 3.600 8.200V15H8.400V9.200C8.400 6.200 9.400 3.600 12 1ZM8 12l-3 5h3.500ZM16 12l3 5h-3.500ZM9.500 16.500h5L12 23Z"/></svg></button>
       <button id="t-special-zoom" data-testid="touch-special-zoom" type="button" aria-label="확대" aria-pressed="false"><b>확대</b></button>
       <button id="t-special-a" data-testid="touch-special-a" type="button"></button>
       <button id="t-special-b" data-testid="touch-special-b" type="button"></button>
@@ -374,19 +390,31 @@
       <button id="t-mountain-right" class="op-key" data-testid="touch-mountain-right" type="button" aria-label="오른쪽 줄 당기기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 6 6l6 6-6 6 3 3 9-9Z"/></svg><span>오른쪽</span></button>
       <button id="t-mountain-brake" class="big op-key" data-testid="touch-mountain-brake" type="button" aria-label="줄 당겨 감속"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10a10 8.500 0 0 1 20 0c-2-1.300-4.600-1.300-6.600 0-2-1.300-4.800-1.300-6.800 0C6.600 8.700 4 8.700 2 10ZM11 12h2v5h4l-5 6-5-6h4Z"/></svg><span>감속</span></button>
       <button id="t-mountain-board" class="big op-key" data-testid="touch-mountain-board" type="button" aria-label="헬기 탑승"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v2h-9v2h3a5 5 0 0 1 5 5v3H9l-5-4H1V8h3l2 2h5V5H2ZM7 17h13v2H7ZM15 9v3h4a3 3 0 0 0-3-3Z" fill-rule="evenodd"/></svg><span>탑승</span></button>
-      <button id="t-zoom" data-testid="touch-naval-zoom" type="button" aria-label="조준경 배율" aria-pressed="false"><b></b></button>
-      <button id="t-ads" data-testid="touch-ads" type="button" aria-label="조준" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 2.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6ZM11 1h2v6h-2ZM11 17h2v6h-2ZM1 11h6v2H1ZM17 11h6v2h-6Z" fill-rule="evenodd"/></svg></button>
-      <button id="t-jump" data-testid="touch-jump" type="button" aria-label="점프"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 7-2 2-5-5-5 5-2-2ZM12 11l7 7-2 2-5-5-5 5-2-2Z"/></svg></button>
-      <button id="t-slide" data-testid="touch-slide" type="button" aria-label="숙이기, 달리는 중에는 슬라이딩" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21l-7-7 2-2 5 5 5-5 2 2ZM12 13L5 6l2-2 5 5 5-5 2 2Z"/></svg></button>
+      <button id="t-jammer-gun" class="op-key cuas-key" data-testid="touch-jammer-gun" type="button" aria-label="휴대용 재머 건" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h9V7h3v3h2V7h2v10h-2v-3h-2v3h-3v-3H8l-2 6H3l1.500-6H3ZM20.500 8c1.300 2.400 1.300 5.600 0 8l1.500 1c1.700-3 1.700-7 0-10Z"/></svg><span>재머</span></button>
+      <button id="t-adshotgun" class="op-key cuas-key" data-testid="touch-adshotgun" type="button" aria-label="대드론 산탄총" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9h15V7h2v2h5v3h-9l-2 3H8l-2 5H2l2-8H1ZM19 14l3 1-3 1ZM19 18l3 1-3 1Z"/></svg><span>산탄총</span><em></em></button>
+      <button id="t-netgun" class="op-key cuas-key" data-testid="touch-netgun" type="button" aria-label="그물포" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13l6-6 3 3-6 6H2ZM12 3h10v10h-2V9h-3v3h-2V9h-3V7h3V5h-3ZM17 5v2h3V5Z"/></svg><span>넷건</span><em></em></button>
+      <button id="t-interceptor" class="op-key cuas-key" data-testid="touch-interceptor" type="button" aria-label="요격 드론" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l3 8 7 3-7 2-1 5 3 3H7l3-3-1-5-7-2 7-3Z"/></svg><span>요격기</span><em></em></button>
+      <button id="t-cdef" class="op-key cuas-key" data-testid="touch-cdef" type="button" aria-label="근접 자동 방어포" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18v3H3ZM6 14h12l1 4H5ZM10 12 19 2l2 1.600L13 13ZM6 12 14 2.500l2 1.500L9 13Z"/></svg><span>방어포</span><em></em></button>
+      <button id="t-fpv-drone" class="op-key cuas-key" data-testid="touch-fpv-drone" type="button" aria-label="공격 드론 띄우기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 3h8v2H1ZM15 3h8v2h-8ZM4 5h2v3h3l1.500 1h3L15 8h3V5h2v5h-5l-1 4h-4l-1-4H4ZM10.500 15h3v2H16l-4 6-4-6h2.500Z"/></svg><span>드론</span><em></em></button>
+      <button id="t-fpv-detonate" class="big op-key" data-testid="touch-fpv-detonate" type="button" aria-label="공격 드론 기폭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l2.200 6L20 4l-2.600 5.600L23 12l-5.600 2.400L20 20l-5.800-3L12 23l-2.200-6L4 20l2.600-5.600L1 12l5.600-2.400L4 4l5.800 3Z"/></svg><span>기폭</span></button>
+      <button id="t-zoom" data-label="확대" data-testid="touch-naval-zoom" type="button" aria-label="조준경 배율" aria-pressed="false"><b></b></button>
+      <button id="t-ads" data-label="조준" data-testid="touch-ads" type="button" aria-label="조준" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 2.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6ZM11 1h2v6h-2ZM11 17h2v6h-2ZM1 11h6v2H1ZM17 11h6v2h-6Z" fill-rule="evenodd"/></svg></button>
+      <button id="t-jump" data-label="점프" data-testid="touch-jump" type="button" aria-label="점프"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 7-2 2-5-5-5 5-2-2ZM12 11l7 7-2 2-5-5-5 5-2-2Z"/></svg></button>
+      <button id="t-slide" data-label="숙이기" data-testid="touch-slide" type="button" aria-label="숙이기, 달리는 중에는 슬라이딩" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21l-7-7 2-2 5 5 5-5 2 2ZM12 13L5 6l2-2 5 5 5-5 2 2Z"/></svg></button>
       <button id="t-squad" class="js-squad" data-testid="touch-squad" type="button" aria-label="지원: 분대 명령과 정찰 드론" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h2v20H5ZM8 3h12l-3.500 4.500L20 12H8Z"/></svg><span aria-hidden="true">지원</span></button>
-      <button id="t-grenade" data-testid="touch-grenade" type="button" aria-label="수류탄"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z"/></svg><b data-testid="touch-grenade-count"></b></button>
+      <button id="t-grenade" data-label="투척" data-testid="touch-grenade" type="button" aria-label="수류탄"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z"/></svg><b data-testid="touch-grenade-count"></b></button>
       <button id="t-use" data-testid="touch-use" type="button" aria-label="문 여닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h11v20H5V2Zm2 2v16h7V4ZM17.500 11H23v2h-5.500ZM10.500 11h2v2.500h-2Z" fill-rule="evenodd"/></svg><span>문</span></button>
+      <button id="t-breach" class="op-key" data-testid="touch-breach" type="button" aria-label="브리칭: 문에 폭약 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2h9v20H3ZM14 5l3 3 4-2-2 4 4 2-4 2 2 4-4-2-3 3v-6l-1-1 1-1Z"/></svg><span>브리칭</span></button>
+      <button id="t-kick" class="op-key" data-testid="touch-kick" type="button" aria-label="문 걷어차기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h5v9l9 4c2 1 2 5 0 5H9l-3-6ZM2 6h3v2H2ZM1 10h4v2H1Z"/></svg><span>발차기</span></button>
       <button id="t-aa-mount" data-testid="touch-aa-mount" type="button" aria-label="대공포 탑승"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16v2H4ZM7 15h10l1 3H6ZM11 13 17.500 2l1.800 1L13 14ZM7 13l6.500-11 1.800 1L9 14Z"/></svg><span>탑승</span></button>
-      <button id="t-atk-fire" class="big" data-testid="touch-atk-fire" type="button" aria-label="로켓 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.600 2.600 3.600 5.200 3.600 8.200V15H8.400V9.200C8.400 6.200 9.400 3.600 12 1ZM8 12l-3 5h3.500ZM16 12l3 5h-3.500ZM9.500 16.500h5L12 23Z"/></svg></button>
-      <button id="t-atk-zoom" data-testid="touch-atk-zoom" type="button" aria-label="조준경 확대" aria-pressed="false"><b>×3</b></button>
+      <button id="t-atk-fire" data-label="로켓" class="big" data-testid="touch-atk-fire" type="button" aria-label="로켓 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.600 2.600 3.600 5.200 3.600 8.200V15H8.400V9.200C8.400 6.200 9.400 3.600 12 1ZM8 12l-3 5h3.500ZM16 12l3 5h-3.500ZM9.500 16.500h5L12 23Z"/></svg></button>
+      <button id="t-atk-zoom" data-label="확대" data-testid="touch-atk-zoom" type="button" aria-label="조준경 확대" aria-pressed="false"><b>×3</b></button>
       <button id="t-atk-drone" data-testid="touch-atk-drone" type="button" aria-label="자폭 드론 띄우기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 3h8v2H1ZM15 3h8v2h-8ZM4 5h2v3h3l1.500 1h3L15 8h3V5h2v5h-5l-1 4h-4l-1-4H4ZM10.500 15h3v2H16l-4 6-4-6h2.500Z"/></svg><span aria-hidden="true">드론</span></button>
       <button id="t-atk-mine" data-testid="touch-atk-mine" type="button" aria-label="대전차 지뢰 묻기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h6v3H9ZM4 10h16l2 5H2ZM2 16.500h20V20H2ZM11 1h2v4h-2ZM5 3l3 2.500-1.300 1.500-3-2.500ZM19 3l-3 2.500 1.300 1.500 3-2.500Z"/></svg><span aria-hidden="true">지뢰</span></button>
     </div>
+
+    <p id="key-guide" data-testid="key-guide" aria-label="조작 키" hidden></p>
+    <p id="timing-tip" data-testid="timing-tip" role="status" hidden></p>
 
     <div id="pause" class="screen modal" data-testid="pause" role="dialog" aria-label="일시정지">
       <h2>일시정지</h2>
@@ -402,6 +430,7 @@
         <button class="toggle js-assist" data-testid="pause-aim-assist" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg><span>조준 보조</span><i></i></button>
         <button class="toggle js-mute" data-testid="pause-mute" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>음소거</span><i></i></button>
       </div>
+      <p id="pause-key-guide" data-testid="pause-key-guide" aria-label="지금 임무의 조작 키" hidden></p>
       <ul class="keys special strike"><li><kbd>마우스</kbd><span>표적 지정</span></li><li><kbd>좌클릭 · Space</kbd><span>발사 · 일제 발사</span></li><li><kbd>우클릭</kbd><span>쌍안경</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys special defense"><li><kbd>마우스</kbd><span>대공포 조준</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>연사</span></li><li><kbd>E</kbd><span>엄폐호로 숨기 · 나오기</span></li><li><kbd>Q</kbd><span>요격탄 · 미사일과 드론</span></li><li><kbd>R</kbd><span>철우산 · 포탄 요격</span></li><li><kbd>T</kbd><span>철우산 자동 전환</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys special mountain"><li><kbd>W A S D</kbd><span>낙하산 활공</span></li><li><kbd>마우스</kbd><span>둘러보기 · 활공 방향</span></li><li><kbd>Space 누르기</kbd><span>줄 당겨 감속</span></li><li><kbd>E</kbd><span>헬기 탑승</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>

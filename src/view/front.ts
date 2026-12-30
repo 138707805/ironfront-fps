@@ -18,7 +18,7 @@ const axis = new THREE.Vector3();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const color = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
-const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
+export const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 
 const put = (x: number, y: number, z: number, ry = 0, rx = 0, rz = 0, sx = 1, sy = sx, sz = sx): THREE.Matrix4 =>
   m4.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(rx, ry, rz)), scl.set(sx, sy, sz));

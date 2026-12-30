@@ -4,7 +4,7 @@ import type { Door } from '../core/cqb';
 import { arrowOf, lampOf, leafPose, LEAF, signOf, SIGN_TEXT } from '../core/doorleaf';
 import { lerp } from '../core/math';
 import { GeoBuilder } from './build';
-import { pool } from './front';
+import { HIDE, pool } from './front';
 import { canvasTexture } from './textures';
 
 const m4 = new THREE.Matrix4();
@@ -13,14 +13,13 @@ const quat = new THREE.Quaternion();
 const euler = new THREE.Euler();
 const size = new THREE.Vector3();
 const color = new THREE.Color();
-const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 /** 바닥 화살표가 보이는 거리(m) */
 const ARROW_FAR = 9;
 const AMBER = 0xffa02e;
 const GREEN = 0x4dff8c;
 
 const put = (mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, ry: number, sx = 1): void => {
-  mesh.setMatrixAt(i, m4.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(0, ry, 0)), size.set(sx, 1, 1)));
+  mesh.setMatrixAt(i, m4.compose(pos.set(x, y, z), quat.setFromEuler(euler.set(0, ry, 0, 'XYZ')), size.set(sx, 1, 1)));
 };
 
 /** 길이 1m짜리 철문. 원점은 경첩 축, 문짝이 +x로 뻗는다. 높이는 바닥에서 문틀 밑까지다. */
@@ -114,11 +113,15 @@ export class DoorsView {
     });
   }
 
-  update(doors: readonly Door[], eye: { x: number; z: number }): void {
+  /** wear: 문짝의 상함. gone이면 문짝을 걷고, twist(라디안)만큼 기울여 비튼다. */
+  update(doors: readonly Door[], eye: { x: number; z: number }, wear?: (d: Door) => { gone: boolean; twist: number }): void {
     doors.forEach((d, i) => {
       const { def } = d;
       const p = leafPose(def, d.swings, d.t);
-      put(this.leaves, i, p.pivot.x, 0, p.pivot.z, p.ry, p.len);
+      const { gone, twist } = wear?.(d) ?? { gone: false, twist: 0 };
+      if (gone) this.leaves.setMatrixAt(i, HIDE);
+      else if (twist) this.leaves.setMatrixAt(i, m4.compose(pos.set(p.pivot.x, 0, p.pivot.z), quat.setFromEuler(euler.set(twist * 0.6, p.ry, -twist, 'YXZ')), size.set(p.len, 1, 1)));
+      else put(this.leaves, i, p.pivot.x, 0, p.pivot.z, p.ry, p.len);
       this.lamps.setColorAt(i, color.setHex(lampOf(d)));
       const sign = signOf(d);
       for (const [k, s] of [[0, 1], [1, -1]] as const) this.cells.setX(i * 2 + k, sign === 'locked' ? 0 : sign === 'closed' ? 1 : d.swings === s ? 3 : 2);
@@ -131,7 +134,7 @@ export class DoorsView {
       this.glows.setColorAt(i, color.setScalar(d.locked ? 0.25 : lerp(1.5, 0.75, p.gap / def.w)));
 
       const far = Math.hypot(eye.x - def.x, eye.z - def.z);
-      if (d.locked || far > ARROW_FAR) this.arrows.setMatrixAt(i, HIDE);
+      if (gone || d.locked || far > ARROW_FAR) this.arrows.setMatrixAt(i, HIDE);
       else {
         const way = arrowOf(d, eye);
         // 닫혀 있으면 보는 사람 앞에, 열렸으면 열려 나간 쪽에 놓는다

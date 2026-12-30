@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { AA_KINDS, AA_POSTS, AA_SPECS, type AaNo, type AaPlayer } from '../../core/aaplayer';
+import { AA_KINDS, AA_POSTS, AA_SEAT, AA_SPECS, type AaNo, type AaPlayer } from '../../core/aaplayer';
 import type { Airdrop, Jumper } from '../../core/airdrop';
 import { escortAt, escortClock, ESCORTS, HORIZON, horizonAt } from '../../core/armada';
 import { GUNS, GUN_Y, TRIO, type Battery } from '../../core/battery';
 import { clamp, smooth, type Vec3 } from '../../core/math';
-import { barrelGeo, pitGeo, yoke } from '../aa';
+import { barrelGeo, pitGeo, Tracers, yoke } from '../aa';
 import { Chutes, clothOf, Discs, farChuteGeo, farTransportGeo, Fleet, Swarm } from '../planes';
 
 /** 상륙 해변의 대공포(view/aa)를 줄여 쓴다: 크기, 총열 하나가 가운데서 벌어진 거리 */
@@ -35,6 +35,8 @@ export class AirdropView {
   /** 뒤따르는 수송기와 마을 너머로 내려오는 먼 무리: 싸움에는 끼지 않는다 */
   private readonly tail = new Swarm(farTransportGeo(), ESCORTS.length - CLOSE, { haze: 0.6, lamps: 1 });
   private readonly horizon = new Swarm(farChuteGeo(0x5a4e3c), HORIZON.count, { emissive: 0x14161a, side: THREE.DoubleSide });
+  /** 플레이어 포의 예광탄 */
+  private readonly tracers = new Tracers();
   private escortT = -1;
   private up = 0;
   private readonly chutes = new Chutes(64);
@@ -65,7 +67,7 @@ export class AirdropView {
     // shortcut: 진지는 몸과 총알을 막지 않는다, 엄폐물로 쓰게 하려면 fieldmap의 solids에 넣는다
     spots.forEach(({ x, z }, i) => this.pits.setMatrixAt(i, this.m.makeScale(PIT.scale, PIT.scale, PIT.scale).setPosition(x, 0, z)));
     this.pits.receiveShadow = true;
-    this.group.add(this.fleet.mesh, this.discs.mesh, this.tail.mesh, this.horizon.mesh, this.chutes.mesh, this.pits, this.seats, this.barrels, this.mounts);
+    this.group.add(this.fleet.mesh, this.discs.mesh, this.tail.mesh, this.horizon.mesh, this.chutes.mesh, this.pits, this.seats, this.barrels, this.mounts, this.tracers.group);
   }
 
   /** 새 판이면 땅에 남은 천부터 걷는다 */
@@ -106,20 +108,25 @@ export class AirdropView {
     this.barrels.setMatrixAt(i, this.m.compose(at.add(new THREE.Vector3(p.x, GUN_Y, p.z)), this.q, new THREE.Vector3(w, w, l)));
   }
 
-  update(drop: Airdrop, battery: Battery, aa: AaPlayer, dt: number, time: number): void {
+  update(drop: Airdrop, battery: Battery, aa: AaPlayer, dt: number, time: number, eye: THREE.Vector3): void {
+    const seat = AA_POSTS[aa.gun ?? 0]!;
+    this.tracers.update(aa.rounds, eye, { x: seat.x, y: AA_SEAT.eye, z: seat.z });
     this.discs.begin();
     this.fleet.begin();
-    if (battery.t >= 0) TRIO.forEach(([x], id) => {
+    if (battery.t >= 0) battery.slots.forEach(([x], id) => {
       const t = battery.tumble(id);
       if (t?.stage === 'gone') return;
       const p = battery.plane(id);
       this.fleet.put({ ...p, y: p.y + Math.sin(time * 0.7 + x) * 0.8, yaw: Math.PI, pitch: t?.pitch ?? 0, bank: Math.sin(time * 0.5 + x) * 0.03 + (t?.bank ?? 0) }, (time * 21 + id) * (t ? 0.35 : 1));
     });
     this.up = this.fleet.mesh.count;
-    this.escortT = escortClock(this.escortT, battery.t, dt);
+    this.escortT = escortClock(this.escortT, battery.t, dt, battery.way.life + 5);
     this.tail.begin();
+    // 표적이 되는 호위는 위에서 수송기와 함께 그렸다
+    const armed = battery.slots.length > TRIO.length;
     if (this.escortT >= 0) ESCORTS.forEach(({ near }, i) => {
-      const p = { ...escortAt(i, this.escortT, time), yaw: Math.PI };
+      if (near && armed) return;
+      const p = { ...escortAt(i, this.escortT, time, battery.way), yaw: Math.PI };
       if (near) this.fleet.put(p, time * 21 + i * 2);
       else this.tail.put(p);
     });

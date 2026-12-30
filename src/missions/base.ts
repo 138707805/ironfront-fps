@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Environment } from '../core/environment';
 import type { Dialogue } from '../core/dialogue';
 import type { Fates } from '../core/drophit';
-import type { Vec3 } from '../core/math';
+import { mulberry32, type Vec3 } from '../core/math';
 import type { Game } from '../game';
 import { veilOf } from '../render/clouds';
 import { graphics } from '../render/graphics';
@@ -32,6 +32,11 @@ const HOLD = { won: 3.4, lost: 2.6 } as const;
 
 const v = new THREE.Vector3();
 export const rnd = (a: number): number => (Math.random() * 2 - 1) * a;
+/** 연출에만 쓰는 난수. 판의 난수와 섞이지 않게 제 씨앗을 갖는다. */
+export const visual = (seed: number): { next: () => number; rnd: (a: number) => number } => {
+  const next = mulberry32(seed);
+  return { next, rnd: (a) => (next() * 2 - 1) * a };
+};
 
 /**
  * 새 네 막의 공통 틀. 규칙은 core에, 화면은 view/missions에 있고 여기서는 둘을 Game과 잇는다.
