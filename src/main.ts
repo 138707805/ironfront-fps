@@ -1,4 +1,4 @@
-import { version } from '../package.json';
+import { APP_VERSION } from './version';
 import type { Mode } from './core/mode';
 import { Game } from './game';
 import { TAGLINE } from './story';
@@ -9,7 +9,7 @@ declare global {
   }
 }
 
-document.getElementById('version')!.textContent = `v${version}`;
+document.getElementById('version')!.textContent = `v${APP_VERSION}`;
 document.getElementById('tagline')!.textContent = TAGLINE;
 try {
   const game = new Game(document.getElementById('view') as HTMLCanvasElement);

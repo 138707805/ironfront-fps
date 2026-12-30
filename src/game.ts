@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { version } from '../package.json';
+import { APP_VERSION } from './version';
 import { Briefing } from './core/briefing';
 import { Ambient } from './core/ambient';
 import { ACTS, actOf, clearAct, freshProgress, hearScene, JOURNAL, nextScene, objectives, readProgress, SCENES, unlockAll, type Progress } from './core/campaign';
@@ -1882,7 +1882,7 @@ export class Game {
     const { cut } = b.at();
     const toast = (t: Radio['current']) => t && { kind: t.kind, by: t.by, team: t.team, text: t.text };
     return {
-      version,
+      version: APP_VERSION,
       briefing: { active: this.phase === 'briefing', state: b.state, cut: cut + 1, cuts: b.cuts.length, elapsed: b.time, duration: b.sec, title: b.cuts[cut]!.title, subtitle: b.typed() },
       codex: { open: story.codexOpen, tab: story.tab },
       radio: { current: this.phase === 'playing' || this.phase === 'paused' ? toast(radio.current) : null, last: toast(radio.last), queued: radio.queue.length },
