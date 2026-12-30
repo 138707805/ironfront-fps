@@ -86,6 +86,8 @@ export interface Layout {
   points: readonly PointDef[];
   bases: Bases;
   coast: Coast | null;
+  /** 땅보다 높은 평지. 바닥 그림을 이 높이에도 깐다. 그 사이의 틈이 참호가 된다. */
+  terraces?: readonly (Rect & { y: number })[];
   solids: Solid[];
   boxes: VBox[];
   cyls: VCyl[];

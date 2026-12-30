@@ -4,6 +4,8 @@ import { HALF_X, HALF_Z, STREAM, type Layout, type PointDef, type Prop, type Rec
 import { FLANK, flankRise, SEABED } from '../core/landmap';
 import { CROSS_PLOTS, roadGap, ROUTES } from '../core/crossmap';
 import { LANES, PLOTS, RIVER } from '../core/fieldmap';
+import { CAMP_LANES, LAUNCH_TRACKS } from '../core/opsmap';
+import { DEPTH, TANK_ROAD, TRENCH_PLOTS } from '../core/trenchmap';
 import type { Sim } from '../core/sim';
 import { DEFAULT_ENV, ENVIRONMENTS, type Environment } from '../core/environment';
 import { damp, lerp, noise2, smooth } from '../core/math';
@@ -22,6 +24,10 @@ const LANDS: Partial<Record<Mode, Land>> = {
   field: { plots: PLOTS, lanes: LANES, river: RIVER },
   bunker: { plots: [], lanes: [{ x0: -66, z0: -2.6, x1: -44, z1: 2.6 }] },
   crossroads: { plots: CROSS_PLOTS, lanes: [], tracks: Object.values(ROUTES) },
+  depot: { plots: [], lanes: [{ x0: -60, z0: -2.6, x1: -40, z1: 2.6 }] },
+  trench: { plots: TRENCH_PLOTS, lanes: TANK_ROAD },
+  camp: { plots: [], lanes: CAMP_LANES },
+  launch: { plots: [], lanes: [], tracks: LAUNCH_TRACKS },
 };
 const CHUNK = 40;
 /** 남북 구획 경계를 옮겨 세 줄로 떨어지게 한다 */
@@ -349,7 +355,7 @@ export class World {
     addSurface(gmat, true, !mobile);
     const ground = new THREE.Mesh(mergeGeometries([
       floor({ x0: layout.coast ? SEABED : -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }, 0),
-      ...(layout.coast?.terraces ?? []).map((t) => floor(t, t.y)),
+      ...(layout.coast?.terraces ?? layout.terraces ?? []).map((t) => floor(t, t.y)),
       ...(layout.coast ? flankFloors() : []),
     ]), gmat);
     ground.receiveShadow = true;
@@ -357,6 +363,8 @@ export class World {
     const hillMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     if (layout.mode !== 'city' && !layout.coast) farmland(hillMat);
     this.hills = new THREE.Mesh(hills(!!layout.coast, layout.mode), hillMat);
+    // 참호 맵의 땅은 바닥보다 한 길 높다
+    if (layout.terraces) this.hills.position.y = DEPTH;
     scene.add(this.hills);
 
     this.coast = layout.coast && new CoastView(layout.coast, this.time);
@@ -426,7 +434,7 @@ export class World {
       ...layout.lamps.filter((l) => l.kind === 0).map(({ x, y, z }) => ({ x, y: y - 0.4, z, point: -1 })),
       ...points.map(({ x, y, z }, point) => ({ x, y: y + 5, z, point })),
     ];
-    this.street = Array.from({ length: mobile ? 2 : 4 }, () => new THREE.PointLight(LAMP, 0, layout.mode === 'bunker' ? 15 : 24, 1.5));
+    this.street = Array.from({ length: mobile ? 2 : 4 }, () => new THREE.PointLight(LAMP, 0, layout.mode === 'bunker' || layout.mode === 'depot' ? 15 : 24, 1.5));
     scene.add(...this.street, this.weather.mesh);
 
     this.glow = glows(layout.lamps, [0xffb65c, 0xff3a22], this.time);

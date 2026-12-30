@@ -5544,13 +5544,14 @@ body[data-view] #end {
 :is([data-sky="drop"], [data-sky="ground"]) #drop-hud,
 [data-view="dogfight"] #dogfight-hud,
 [data-sky="cqb"] #cqb-hud,
-[data-sky="antitank"] #atk-hud {
+[data-sky="antitank"] #atk-hud,
+[data-sky="special"] #special-hud {
   display: block;
 }
 /* 땅에서 싸우는 동안에는 거점 전투의 눈금을 걷는다 */
 [data-sky] #hud :is(.top, #objectives, #jam, #capture, #frontline, #lamp),
 /* 혼자 싸우는 두 막에는 분대와 드론이 없고, 체력은 막의 HUD가 보여 준다 */
-:is([data-sky="cqb"], [data-sky="antitank"]) :is(#tactics, #t-squad, #cover, [data-testid="hud-hp-panel"]),
+:is([data-sky="cqb"], [data-sky="antitank"], [data-sky="special"]) :is(#tactics, #t-squad, #cover, [data-testid="hud-hp-panel"]),
 /* 로켓 발사기를 든 동안에는 총의 화면을 걷는다 */
 [data-sky="antitank"] :is(#crosshair, .slots, .count, .nades, #t-fire, #t-ads, #t-squad),
 body:not([data-sky="antitank"]) :is(#atk-tube, #t-atk-fire, #t-atk-zoom, #t-atk-drone, #t-atk-mine, .keys.antitank, .touch-help.antitank),
@@ -5716,7 +5717,7 @@ body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.
 .sky-hud .msg.show:not(:empty) {
   opacity: 1;
 }
-:is(#airdrop-hud, #cqb-hud, #atk-hud) .msg {
+:is(#airdrop-hud, #cqb-hud, #atk-hud, #special-hud) .msg {
   top: calc(176px + var(--st));
 }
 /* 대공포: 곁에 서면 탑승 안내, 앉으면 탄약 칸 자리에 포의 형편 */
@@ -6194,7 +6195,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 .touch .sky-hud .hp .bar {
   height: 11px;
 }
-#cqb-hud .hint {
+:is(#cqb-hud, #special-hud) .hint {
   left: 50%;
   top: calc(50% + 100px);
   translate: -50% 0;
@@ -6204,8 +6205,30 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   white-space: nowrap;
   background: rgba(10, 12, 18, 0.74);
 }
-#cqb-hud .hint:empty {
+#cqb-hud .hint[hidden] {
   display: none;
+}
+.door-state {
+  --c: #ffb04a;
+  margin-right: 10px;
+  padding: 1px 8px;
+  font-weight: 900;
+  color: var(--ink);
+  background: var(--c);
+}
+.door-state:last-child,
+.door-state:has(+ .sr) {
+  margin-right: 0;
+}
+.door-state[data-state="open"] {
+  --c: #6dffa0;
+}
+.door-state[data-state="locked"] {
+  --c: #ff6a4d;
+}
+/* 두 갈래 단추 위에 상태만 얹는다 */
+#cqb-hud .hint:has(.sr) {
+  top: calc(50% + 62px);
 }
 #touch :is(#t-use, #t-aa-mount).ready {
   color: var(--ink);
@@ -6675,7 +6698,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     top: calc(190px + var(--st));
   }
   /* 처치 기록은 두 줄만: 바로 아래에 안내 문구가 선다 */
-  :is([data-sky="cqb"], [data-sky="antitank"]) #killfeed li:nth-child(n + 3) {
+  :is([data-sky="cqb"], [data-sky="antitank"], [data-sky="special"]) #killfeed li:nth-child(n + 3) {
     display: none;
   }
   .sky-hud .warn {
@@ -6687,7 +6710,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     left: calc(10px + var(--sl));
     translate: none;
   }
-  :is(#airdrop-hud, #cqb-hud, #atk-hud) .msg {
+  :is(#airdrop-hud, #cqb-hud, #atk-hud, #special-hud) .msg {
     top: calc(266px + var(--st));
     font-size: 15px;
   }
@@ -6730,15 +6753,15 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   #conceal {
     top: calc(50% - 82px);
   }
-  #cqb-hud .hint {
+  :is(#cqb-hud, #special-hud) .hint {
     top: calc(50% - 124px);
     font-size: 16px;
   }
   /* 연속 처치 표시가 떠 있는 동안에는 안내 문구가 조준선 아래로 비킨다 */
-  body:has(#streak.show) :is(#cqb-hud, #atk-hud) .msg {
+  body:has(#streak.show) :is(#cqb-hud, #atk-hud, #special-hud) .msg {
     top: calc(50% + 30px);
   }
-  body:has(#streak.show) #cqb-hud .hint,
+  body:has(#streak.show) :is(#cqb-hud, #special-hud) .hint,
   body:has(#streak.show):has(#banner.show) #conceal {
     visibility: hidden;
   }
@@ -6989,20 +7012,20 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     font-size: 15px;
   }
   #airdrop-hud .warn,
-  :is(#cqb-hud, #atk-hud) .msg {
+  :is(#cqb-hud, #atk-hud, #special-hud) .msg {
     top: calc(108px + var(--st));
   }
   /* 처치 기록 두 줄이 연막 단추 위에서 끝난다 */
-  .touch:is([data-sky="cqb"], [data-sky="antitank"]) #killfeed li {
+  .touch:is([data-sky="cqb"], [data-sky="antitank"], [data-sky="special"]) #killfeed li {
     padding-block: 0;
   }
-  .touch:is([data-sky="cqb"], [data-sky="antitank"]) #killfeed li:nth-child(n + 3) {
+  .touch:is([data-sky="cqb"], [data-sky="antitank"], [data-sky="special"]) #killfeed li:nth-child(n + 3) {
     display: none;
   }
-  #cqb-hud .hint {
+  :is(#cqb-hud, #special-hud) .hint {
     top: calc(50% - 53px);
   }
-  body:has(#banner.show) #cqb-hud .hint {
+  body:has(#banner.show) :is(#cqb-hud, #special-hud) .hint {
     visibility: hidden;
   }
   #airdrop-hud .msg {
@@ -7101,7 +7124,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 }
 /* 새 두 막은 조준선 위에 문 안내와 은폐 표시가 서므로 배너를 조준선 아래로 내린다 */
 @media (max-width: 760px) and (min-height: 700px) {
-  body:is([data-sky="cqb"], [data-sky="antitank"]):not(:has(#streak.show)) #banner {
+  body:is([data-sky="cqb"], [data-sky="antitank"], [data-sky="special"]):not(:has(#streak.show)) #banner {
     top: calc(50% + 34px);
   }
 }
@@ -7507,7 +7530,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     --y: 174px;
   }
   .touch #touch :is(#t-grenade, #t-tank-mg) {
-    --x: 104px;
+    --x: 110px;
     --y: 148px;
   }
   .touch #touch :is(#t-squad, #t-use, #t-atk-mine) {
@@ -7524,16 +7547,16 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     gap: 5px;
   }
   /* 벙커와 대전차: 임무 줄 아래로 경고, 배너, 조준선, 알림 차례 */
-  .touch:is([data-sky="cqb"], [data-sky="antitank"]) .sky-hud .warn {
+  .touch:is([data-sky="cqb"], [data-sky="antitank"], [data-sky="special"]) .sky-hud .warn {
     top: calc(72px + var(--st));
     padding-block: 0;
     font-size: 14px;
     line-height: 24px;
   }
-  body.touch:is([data-sky="cqb"], [data-sky="antitank"]):not([data-view]):has(#hud) #banner {
+  body.touch:is([data-sky="cqb"], [data-sky="antitank"], [data-sky="special"]):not([data-view]):has(#hud) #banner {
     top: calc(99px + var(--st));
   }
-  .touch:is([data-sky="cqb"], [data-sky="antitank"]) :is(#cqb-hud, #atk-hud) .msg {
+  .touch:is([data-sky="cqb"], [data-sky="antitank"], [data-sky="special"]) :is(#cqb-hud, #atk-hud, #special-hud) .msg {
     top: calc(50% + 90px);
     padding-block: 1px;
     font-size: 14px;
@@ -7547,7 +7570,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     grid-template-columns: repeat(2, 70px);
     gap: 2px;
   }
-  .touch:is([data-sky="cqb"], [data-sky="antitank"]) #throwwheel {
+  .touch:is([data-sky="cqb"], [data-sky="antitank"], [data-sky="special"]) #throwwheel {
     bottom: calc(169px + var(--sb));
   }
   .touch #throwwheel span {
@@ -7683,5 +7706,205 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   }
   [data-sky="antitank"] #killfeed {
     top: calc(204px + var(--st));
+  }
+}
+
+/* ---------- v0.15.0: 특수작전(베타) ----------
+   서서 싸우는 작전(참호·잠입·정찰)은 벙커와 같은 규칙을, 앉아서 지휘하는 작전(공습·방어)은 조종석과 같은 규칙을 따른다.
+   data-sub가 작전을 가른다: strike-1..3, defense, trench, stealth, tel */
+[data-view="special"] #hud > :not(#special-hud, .sys, #banner, #dialogue),
+[data-view="special"] #touch > :not(#look, #stick, #t-special-fire, #t-special-zoom, #t-special-a, #t-special-b),
+:is([data-sub="strike-2"], [data-sub="defense"]) #stick,
+[data-view="special"] #pause .js-score,
+[data-view="special"] #pause-autofire,
+[data-sub="strike-3"] #t-special-zoom,
+body:not([data-view="special"]) :is(#t-special-fire, #t-special-zoom),
+body:not([data-sky="special"]) :is(#t-special-a, #t-special-b),
+body:not([data-sub="defense"]) .special.defense,
+body:not([data-sub^="strike"]) .special.strike,
+[data-view="special"] #pause :is(.keys, .touch-help):not(.special),
+body:not([data-sub="stealth"], [data-sub="tel"]) .keys .quiet,
+[data-sky="special"] .keys .squad {
+  display: none !important;
+}
+#special-hud [hidden],
+#touch > [id^="t-special"][hidden] {
+  display: none;
+}
+#special-hud :is(.hint, .reticle):not(.show),
+#special-hud .hint:not(.busy) .bar {
+  display: none;
+}
+#special-hud .hint .bar {
+  height: 7px;
+  margin: 4px 0 2px;
+}
+#special-hud .hint .bar i {
+  background: var(--amber);
+}
+#special-hud .warn.siren {
+  background: rgba(178, 24, 10, 0.94);
+  outline: 2px solid rgba(255, 214, 190, 0.7);
+}
+#special-hud .aim .heat {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+#special-hud .aim .heat[hidden] {
+  display: none;
+}
+#special-hud .aim .heat .bar {
+  height: 9px;
+  margin: 0;
+}
+#special-hud [data-testid="special-cover"] {
+  padding: 0 9px;
+  color: var(--ink);
+  background: #ff7a60;
+}
+#special-hud [data-safe="true"] {
+  background: #8fe08a;
+}
+#special-hud dd {
+  white-space: nowrap;
+}
+#special-hud .lead {
+  z-index: 1;
+}
+#touch :is(#t-special-a, #t-special-b) {
+  width: 64px;
+  height: 64px;
+  font-size: 14.5px;
+  font-weight: 900;
+  line-height: 1.1;
+  word-break: keep-all;
+}
+#t-special-zoom {
+  font-weight: 900;
+}
+[data-view="special"] #t-special-zoom {
+  --x: 122px;
+  --y: 84px;
+}
+[data-view="special"] #t-special-a {
+  --x: 124px;
+  --y: 160px;
+}
+[data-view="special"] #t-special-b {
+  --x: 34px;
+  --y: 194px;
+}
+/* 두 발로 뛰는 작전에서는 왼쪽 엄지 위: 누른 채로 겨눌 수 있다 */
+[data-sky="special"]:not([data-view]) #touch #t-special-a {
+  --x: 18px;
+  --y: 222px;
+  right: auto;
+  left: calc(var(--x) + var(--sl));
+  color: var(--ink);
+  background: var(--amber);
+}
+/* 앉아서 지휘하는 작전: 안내는 조준점 아래에 */
+[data-view="special"] #special-hud .msg {
+  top: calc(50% + 146px);
+}
+#special-hud .lock-on b {
+  white-space: nowrap;
+}
+#special-hud .mute b {
+  visibility: hidden;
+}
+[data-view="special"] #dialogue {
+  bottom: calc(22px + var(--sb));
+}
+#special-result {
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+}
+.ops {
+  margin-top: 22px;
+}
+.ops p {
+  margin: 2px 0 10px;
+  color: var(--dim);
+}
+.ops .stages button {
+  min-height: 132px;
+}
+@media (min-width: 900px) {
+  .ops .stages {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+/* 자료 칸이 두 줄 더 길어서 그 아래의 문구도 내려 선다 */
+@media (min-width: 761px) and (min-height: 481px) {
+  #special-hud .warn {
+    top: calc(172px + var(--st));
+  }
+  body[data-sky="special"]:has(#hud) #banner {
+    top: calc(222px + var(--st));
+  }
+  [data-sky="special"]:not([data-view]) #special-hud .msg {
+    top: calc(292px + var(--st));
+  }
+  /* 구역을 확보한 문구는 구역 배너 아래에 선다 */
+  #cqb-hud .msg {
+    top: calc(240px + var(--st));
+  }
+}
+@media (max-width: 760px) {
+  [data-view="special"] #special-hud .aim {
+    left: calc(10px + var(--sl));
+    width: calc(100vw - 20px - var(--sl) - var(--sr));
+  }
+  [data-view="special"] #special-hud .msg {
+    top: calc(50% + 106px);
+  }
+  #special-hud .pair {
+    letter-spacing: -0.03em;
+  }
+  /* 배너가 표적의 이름표와 문 안내 자리에 뜨는 동안에는 그 둘을 접는다 */
+  body:has(#banner.show) :is(#cqb-hud, #special-hud) .lock-on b,
+  body:has(#banner.show) #cqb-hud .hint {
+    visibility: hidden;
+  }
+}
+@media (max-height: 480px) {
+  [data-sky="special"] #special-hud .warn {
+    left: calc(10px + var(--sl));
+    top: calc(140px + var(--st));
+    translate: none;
+  }
+  body.touch[data-sky="special"]:not([data-view]):has(#hud) #banner,
+  body[data-view="special"]:has(#hud) #banner {
+    top: calc(147px + var(--st));
+  }
+  [data-view="special"] #special-hud .msg {
+    top: calc(50% + 90px);
+  }
+  #special-hud .aim .heat {
+    margin-top: 2px;
+    font-size: 13px;
+  }
+  .touch[data-view="special"] #touch #t-special-zoom {
+    --x: 120px;
+    --y: 66px;
+  }
+  .touch[data-view="special"] #touch #t-special-a {
+    --x: 112px;
+    --y: 142px;
+  }
+  .touch[data-view="special"] #touch #t-special-b {
+    --x: 24px;
+    --y: 174px;
+  }
+  .touch[data-sky="special"]:not([data-view]) #touch #t-special-a {
+    --x: 150px;
+    --y: 62px;
   }
 }

@@ -37,6 +37,9 @@ export class Sound {
   private slap!: GainNode;
   /** 비상등의 웅웅거림 */
   private lamp: GainNode | null = null;
+  /** 특수작전의 이어지는 소리: 공습경보, 드론 편대, 전파총 */
+  private readonly loops = new Map<string, GainNode>();
+  private buzzPan: StereoPannerNode | null = null;
   /** 타는 바닥과 공격 드론의 모터 */
   private blaze: GainNode | null = null;
   private blades: { gain: GainNode; spin: (readonly [OscillatorNode, number])[] } | null = null;
@@ -264,6 +267,111 @@ export class Sound {
     this.hum(0);
     this.burning(0);
     this.rotor(null);
+    this.raid(false);
+    this.buzz(0);
+    this.jamming(0);
+  }
+  /** 이어지는 소리 하나를 처음 켤 때만 만든다. gain 0에서 시작한다. */
+  private voice(name: 'raid' | 'buzz' | 'jam', build: (c: AudioContext, out: GainNode) => void): GainNode {
+    let g = this.loops.get(name);
+    if (g) return g;
+    const c = this.ctx!;
+    this.loops.set(name, (g = c.createGain()));
+    g.gain.value = 0;
+    g.connect(this.bus);
+    build(c, g);
+    return g;
+  }
+  private setVoice(name: 'raid' | 'buzz' | 'jam', level: number, slew: number, build: (c: AudioContext, out: GainNode) => void): void {
+    if (!this.ctx || (!level && !this.loops.has(name))) return;
+    this.voice(name, build).gain.setTargetAtTime(level, this.ctx.currentTime, slew);
+  }
+  /** 공습경보: 느리게 오르내리는 두 대의 사이렌. 멀리 있는 듯 높은 소리를 깎고 메아리에 보낸다. */
+  raid(on: boolean, near = 1): void {
+    this.setVoice('raid', on ? 0.05 + 0.06 * near : 0, 0.7, (c, out) => {
+      const soft = c.createBiquadFilter();
+      soft.type = 'lowpass';
+      soft.frequency.value = 1500;
+      const wet = c.createGain();
+      wet.gain.value = 0.7;
+      soft.connect(out);
+      soft.connect(wet).connect(this.verb);
+      for (const [hz, rate, vol] of [[395, 0.115, 0.6], [452, 0.102, 0.42]] as const) {
+        const o = c.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = hz;
+        const sweep = c.createOscillator();
+        sweep.frequency.value = rate;
+        const deep = c.createGain();
+        deep.gain.value = hz * 0.42;
+        const v = c.createGain();
+        v.gain.value = vol;
+        sweep.connect(deep).connect(o.frequency);
+        o.connect(v).connect(soft);
+        o.start();
+        sweep.start();
+      }
+    });
+  }
+  /** 자폭 드론 편대: 조금씩 어긋난 프로펠러 여덟 개가 맥놀이를 이룬다. level 0..1은 수와 가까움. */
+  buzz(level: number, pan = 0): void {
+    this.setVoice('buzz', level ? 0.02 + 0.2 * level : 0, 0.12, (c, out) => {
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 620;
+      band.Q.value = 0.5;
+      this.buzzPan = c.createStereoPanner();
+      band.connect(this.buzzPan).connect(out);
+      for (let i = 0; i < 8; i++) {
+        const o = c.createOscillator();
+        o.type = i % 2 ? 'square' : 'sawtooth';
+        o.frequency.value = 118 + i * 3.7 + (i % 3) * 61;
+        // 저마다 조금씩 높낮이가 흔들려야 여러 대로 들린다
+        const wave = c.createOscillator();
+        wave.frequency.value = 0.7 + i * 0.43;
+        const deep = c.createGain();
+        deep.gain.value = 5 + i;
+        const v = c.createGain();
+        v.gain.value = 0.22;
+        wave.connect(deep).connect(o.frequency);
+        o.connect(v).connect(band);
+        o.start();
+        wave.start();
+      }
+    });
+    if (this.buzzPan && this.ctx) this.buzzPan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), this.ctx.currentTime, 0.1);
+  }
+  /** 전파총: 거칠게 떨리는 고주파와 지직거리는 잡음 */
+  jamming(level: number): void {
+    this.setVoice('jam', 0.16 * level, 0.04, (c, out) => {
+      const n = c.createBufferSource();
+      n.buffer = this.noise;
+      n.loop = true;
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 2600;
+      band.Q.value = 2.2;
+      const chop = c.createGain();
+      chop.gain.value = 0.55;
+      const gate = c.createOscillator();
+      gate.type = 'square';
+      gate.frequency.value = 37;
+      const deep = c.createGain();
+      deep.gain.value = 0.45;
+      gate.connect(deep).connect(chop.gain);
+      n.connect(band).connect(chop).connect(out);
+      for (const hz of [1480, 1567]) {
+        const o = c.createOscillator();
+        o.type = 'square';
+        o.frequency.value = hz;
+        const v = c.createGain();
+        v.gain.value = 0.07;
+        o.connect(v).connect(chop);
+        o.start();
+      }
+      n.start();
+      gate.start();
+    });
   }
   /** 화염 구역에서 이어지는 타닥거림. level 0..1은 가까움. */
   burning(level: number): void {

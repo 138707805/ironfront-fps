@@ -3,9 +3,12 @@ import { inZone, type Point } from '../core/conquest';
 import { ARC_TIME, bearing, HEAVY_DAMAGE, HitArcs, MAX_ARCS, STREAK_WINDOW, streakLabel } from '../core/feedback';
 import { SECTORS } from '../core/bunkermap';
 import { CROSS_PLOTS, ROUTES } from '../core/crossmap';
+import { DEPOT_PLAN } from '../core/depotmap';
 import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import { CLIFF, SHORE } from '../core/landmap';
 import { HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD, type Layout, type Rect } from '../core/layout';
+import { CAMP_LANES, LAUNCH_TRACKS } from '../core/opsmap';
+import { CUTS, DEPTH, TANK_ROAD } from '../core/trenchmap';
 import { STAGES, type Frontline, type StageStatus } from '../core/frontline';
 import { clamp, type Vec3 } from '../core/math';
 import type { Pillbox } from '../core/pillbox';
@@ -876,12 +879,31 @@ function drawMap(l: Layout): HTMLCanvasElement {
     drawSolids(c, l);
     return el;
   }
-  if (l.mode === 'bunker') {
+  if (l.mode === 'trench' || l.mode === 'camp' || l.mode === 'launch') {
+    // 특수작전의 세 전장: 흙길과 구조물만, 참호는 파인 자리를 어둡게
+    c.fillStyle = '#5f6e40';
+    c.fillRect(-HALF_X, -HALF_Z, HALF_X * 2, HALF_Z * 2);
+    c.fillStyle = '#9c8a68';
+    for (const r of l.mode === 'camp' ? CAMP_LANES : l.mode === 'trench' ? TANK_ROAD : []) c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
+    c.strokeStyle = '#a8946c';
+    c.lineWidth = 6;
+    for (const r of l.mode === 'launch' ? LAUNCH_TRACKS : []) {
+      c.beginPath();
+      for (const [x, z] of r) c.lineTo(x, z);
+      c.stroke();
+    }
+    c.fillStyle = '#33271c';
+    for (const r of l.mode === 'trench' ? CUTS : []) c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
+    drawSolids(c, l.mode === 'trench' ? { ...l, solids: l.solids.filter((q) => q.y0 > DEPTH - 0.1) } : l);
+    return el;
+  }
+  if (l.mode === 'bunker' || l.mode === 'depot') {
     // 바위 속에 방과 복도만 밝게 판다. 천장은 그리지 않는다.
     c.fillStyle = '#2e2b2a';
     c.fillRect(-HALF_X, -HALF_Z, HALF_X * 2, HALF_Z * 2);
     c.fillStyle = '#6d6a62';
-    for (const r of [{ x0: -62, z0: -7.5, x1: -46.5, z1: 7.5 }, ...SECTORS.flatMap((q) => q.rooms)]) c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
+    const yard = l.mode === 'bunker' ? { x0: -62, z0: -7.5, x1: -46.5, z1: 7.5 } : { x0: -56, z0: -8, x1: -40.5, z1: 8 };
+    for (const r of [yard, ...(l.mode === 'bunker' ? SECTORS : DEPOT_PLAN.sectors).flatMap((q) => q.rooms)]) c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
     drawSolids(c, { ...l, solids: l.solids.filter((q) => q.y0 < 1 && q.y1 < 4) });
     return el;
   }

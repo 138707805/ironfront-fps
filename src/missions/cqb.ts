@@ -1,24 +1,35 @@
 import type * as THREE from 'three';
 import { cues12 } from '../core/campaign12';
-import { CQB_TOTAL, CqbMission, freshCheckpoint, isDoorDir, NEST, type CqbEvent, type DoorDir } from '../core/cqb';
+import { BUNKER_PLAN, CqbMission, foesOf, freshCheckpoint, isDoorDir, NEST, type CqbEvent, type CqbPlan, type DoorDir } from '../core/cqb';
 import type { Dialogue } from '../core/dialogue';
-import { UNDERGROUND } from '../core/environment';
+import { doorPrompt, leafPose, signOf } from '../core/doorleaf';
+import { UNDERGROUND, type Environment } from '../core/environment';
 import type { Prop } from '../core/layout';
 import { clamp, type Vec3 } from '../core/math';
-import { CAMPAIGN12, type Scene } from '../story';
+import type { Mode } from '../core/mode';
+import { CAMPAIGN12, type Line, type Scene } from '../story';
 import { CqbUi } from '../ui/missions';
 import type { BunkerView } from '../view/missions/cqb';
 import { at2, r2, SkyMission } from './base';
 
-/** 벙커의 서쪽 문. 이 안쪽에서만 소리가 울리고 손전등을 켠다. */
-const INSIDE = -46.5;
+/** 이 근접전이 벌어지는 건물: 지도와 설계도, 서쪽 문의 x(그 안쪽에서만 소리가 울리고 손전등을 켠다), 적어 줄 말 */
+export interface CqbSite {
+  mode: Mode;
+  plan: CqbPlan;
+  inside: number;
+  title: string;
+  cleared: string;
+  lines: readonly Line[];
+}
+const BUNKER: CqbSite = { mode: 'bunker', plan: BUNKER_PLAN, inside: -46.5, title: '제9막 · 벙커 소탕', cleared: '벙커 소탕 완료!', lines: CAMPAIGN12.lines.cqb };
 /** 다가오는 적이 이만큼 가까우면 알린다(m) */
 const CLOSE = 9;
 
 /** 제9막 벙커 소탕. 총싸움은 보병 전장이, 문·소리·구역은 core/cqb가 맡는다. */
 export class CqbFront extends SkyMission<BunkerView> {
-  readonly env = UNDERGROUND;
-  private mission: CqbMission | null = null;
+  readonly env: Environment = UNDERGROUND;
+  protected readonly site: CqbSite = BUNKER;
+  protected mission: CqbMission | null = null;
   private readonly ui = new CqbUi();
   private readonly cues = cues12<CqbMission>({
     'c12-cqb-low': () => this.game.sim.player.hp < 30,
@@ -42,7 +53,7 @@ export class CqbFront extends SkyMission<BunkerView> {
     return this.cues(this.mission!, d);
   }
   protected async load(): Promise<BunkerView> {
-    return new (await import('../view/missions/cqb')).BunkerView();
+    return new (await import('../view/missions/cqb')).BunkerView(this.site.plan);
   }
 
   /** 막을 새로 시작한다. 확보한 구역은 다시 하기에서만 이어진다. */
@@ -53,9 +64,9 @@ export class CqbFront extends SkyMission<BunkerView> {
     const { game } = this;
     const last = this.mission?.saved;
     const from = last ? { ...last, retries: last.retries + 1 } : freshCheckpoint();
-    game.deploy('bunker', 0, (layout) => {
+    game.deploy(this.site.mode, 0, (layout) => {
       this.lamps = layout.lamps;
-      return (this.mission = new CqbMission(from));
+      return (this.mission = new CqbMission(from, this.site.plan));
     }, this.env);
     this.mission!.setup(game.sim);
     this.dress('cqb');
@@ -63,7 +74,7 @@ export class CqbFront extends SkyMission<BunkerView> {
     this.ui.reset();
     this.inside = false;
     game.input.lock();
-    game.hud.banner(from.secured ? `체크포인트 · 구역 ${from.secured + 1}부터` : '제9막 · 벙커 소탕', 'ally');
+    game.hud.banner(from.secured ? `체크포인트 · 구역 ${from.secured + 1}부터` : this.site.title, 'ally');
   }
 
   protected tick(): void {
@@ -78,7 +89,7 @@ export class CqbFront extends SkyMission<BunkerView> {
     }
     pressed.use = pressed.pull = false;
     const { x, y, z } = game.camera.position;
-    const inside = x > INSIDE;
+    const inside = x > this.site.inside;
     if (inside !== this.inside) game.sound.room((game.fx.roofed = this.inside = inside));
     // 가까운 등에서 전기가 운다
     game.sound.hum(clamp(1 - Math.min(...this.lamps.map((l) => Math.hypot(l.x - x, l.y - y, l.z - z))) / 6, 0, 1));
@@ -107,12 +118,12 @@ export class CqbFront extends SkyMission<BunkerView> {
       case 'secured':
         hud.banner(`구역 확보 · ${e.sector.name}`, 'ally');
         ui.say('체크포인트 저장 · 보급 완료', m.time, 3.4);
-        if (!m.done) this.chat(CAMPAIGN12.lines.cqb);
+        if (!m.done) this.chat(this.site.lines);
         return sound.captured();
       case 'crossed':
         return ui.say('연막 돌파 — 기관총을 따돌렸습니다', m.time, 3);
       case 'done':
-        hud.banner('벙커 소탕 완료!', 'ally');
+        hud.banner(this.site.cleared, 'ally');
         this.won = true;
         return this.end.won(this.record());
       case 'fail':
@@ -132,15 +143,14 @@ export class CqbFront extends SkyMission<BunkerView> {
     const { sim, camera } = game;
     const m = this.mission!;
     const p = sim.player;
-    this.view?.update(m, camera, p.alive && camera.position.x > INSIDE - 2);
+    this.view?.update(m, camera, p.alive && camera.position.x > this.site.inside - 2);
     const door = p.alive && !m.over ? m.doorNear(p) : null;
     const ways = !!m.prompt(sim);
-    const act = ways ? (game.input.touch ? '안으로 밀기 · 밖으로 당기기' : 'E 안으로 밀기 · Q 밖으로 당기기') : door && (door.locked ? '잠긴 철문' : `${game.input.touch ? '' : 'E '}문 ${door.state === 'open' || door.state === 'opening' ? '닫기' : '열기'}`);
     document.getElementById('t-use')!.classList.toggle('ready', !!door);
     this.ui.update(m, p, camera, {
       near: m.foes.some((f) => f.who.alive && f.huntT > 0 && Math.hypot(f.who.x - p.x, f.who.z - p.z) < CLOSE),
       nade: !!sim.incoming(),
-      door: act || '',
+      door: door ? { id: door.def.id, sign: signOf(door), act: doorPrompt(door, ways, game.input.touch) } : null,
       ways,
     });
   }
@@ -169,22 +179,31 @@ export class CqbFront extends SkyMission<BunkerView> {
     for (const e of this.mission!.events.splice(0)) this.on9(e);
     return true;
   }
+  /** 문마다 경첩 축과 손잡이 끝, 벌어진 각(도)과 틈(m) */
+  doorInfo() {
+    return (this.on ? this.mission!.doors : []).map((d) => {
+      const { pivot, tip, angle, gap } = leafPose(d.def, d.swings, d.t);
+      return { id: d.def.id, axis: d.def.axis, w: d.def.w, hinge: d.hinge, swings: d.swings, dir: d.dir, state: d.state, sign: signOf(d), locked: d.locked, open: r2(d.t), angleDeg: Math.round((angle * 180) / Math.PI), pivot: { x: r2(pivot.x), z: r2(pivot.z) }, tip: { x: r2(tip.x), z: r2(tip.z) }, gap: r2(gap) };
+    });
+  }
   private ask(m: CqbMission): { id: string; actions: DoorDir[] } | null {
     const door = m.prompt(this.game.sim);
     return door && { id: door.def.id, actions: ['push', 'pull'] };
   }
   state() {
     const m = this.on ? this.mission : null;
-    if (!m) return { active: false, sector: 0, name: '', sectors: 4, secured: 0, left: 0, killed: 0, total: CQB_TOTAL, hp: 0, done: false, failed: false, sec: 0, checkpoint: 0, prompt: null, exposure: 0, doors: [], foes: [] };
+    const { sectors: { length: sectors } } = this.site.plan;
+    const total = foesOf(this.site.plan);
+    if (!m) return { active: false, sector: 0, name: '', sectors, secured: 0, left: 0, killed: 0, total, hp: 0, done: false, failed: false, sec: 0, checkpoint: 0, prompt: null, exposure: 0, doors: [], foes: [] };
     const { player } = this.game.sim;
     const r = m.record();
     return {
-      active: true, sector: m.sector.no as number, name: m.sector.name, sectors: 4, secured: m.secured, left: m.left, killed: r.kills + m.foes.length - m.left, total: CQB_TOTAL,
+      active: true, sector: m.sector.no as number, name: m.sector.name, sectors, secured: m.secured, left: m.left, killed: r.kills + m.foes.length - m.left, total,
       hp: Math.max(0, Math.ceil(player.hp)), done: m.done, failed: m.failed || !player.alive, sec: r2(m.time), checkpoint: m.saved.secured, retries: r.retries, smokes: r.smokes, crossed: !!r.crossed, gunner: !!m.gunner,
       door: m.doorNear(player)?.def.id ?? null,
       prompt: this.ask(m), exposure: r2(m.exposure(player)),
       player: at2(player),
-      doors: m.doors.map((d) => ({ id: d.def.id, x: d.def.x, z: d.def.z, state: d.state as string, locked: d.locked, dir: d.dir as string, hinge: d.hinge as number, exposed: r2(d.exposed) })),
+      doors: m.doors.map((d) => ({ id: d.def.id, x: d.def.x, z: d.def.z, state: d.state as string, locked: d.locked, dir: d.dir as string, hinge: d.hinge as number, open: r2(d.t), sign: signOf(d) as string, exposed: r2(d.exposed) })),
       foes: m.foes.filter((f) => f.who.alive).map((f) => ({ ...at2(f.who as Vec3), hunting: f.huntT > 0 })),
     };
   }

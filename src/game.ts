@@ -50,7 +50,12 @@ import { LandingFront } from './landingfront';
 import { LastLight } from './campaign12';
 import { isSky, STAGES10 } from './core/campaign10';
 import { buildBunker, type DoorDir } from './core/cqb';
+import { isOp } from './core/special';
+import type { Reaction } from './core/trench';
 import { buildCrossroads, type ArmorZone } from './core/antitank';
+import { buildDepot } from './core/depotmap';
+import { buildCamp, buildLaunch } from './core/opsmap';
+import { buildTrench } from './core/trenchmap';
 import { STAGES12 } from './core/campaign12';
 import { Tide } from './multiview';
 import { installFog, makeSky, setAir, SUN } from './view/atmosphere';
@@ -62,6 +67,7 @@ import { cloudDensity, cloudRadius, SMOKE } from './core/smoke';
 import { inView, markersOf, scan, toScreen, type Dot, type Marker } from './core/threat';
 import { cycleThrowable, isThrowable, THROWABLES, WHEEL_SEC, type ThrowableId } from './core/throwables';
 import { r2 } from './missions/base';
+import type { CqbFront } from './missions/cqb';
 import { JammerView, LAMP_Y } from './view/jammers';
 import { gearColors, SoldierView } from './view/soldiers';
 import { Tactics } from './view/tactics';
@@ -71,7 +77,7 @@ import { World } from './view/world';
 export type Phase = 'title' | 'briefing' | 'playing' | 'paused' | 'ended';
 const BASE_FOV = 75;
 /** 바닥이 단단해 미끄러지면 불티가 튀는 맵 */
-const HARD: readonly Mode[] = ['city', 'bunker', 'crossroads'];
+const HARD: readonly Mode[] = ['city', 'bunker', 'crossroads', 'depot'];
 const MAX_DPR = 1.5;
 /** 해상도를 되돌려 올리는 횟수 제한: 올림↔내림이 반복되며 출렁이는 것을 막는다 */
 const MAX_RAISES = 3;
@@ -85,11 +91,11 @@ const HOLD_RESPAWN = 0.6;
 const URGENT_LEVEL = 2;
 
 const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign', multiview: 'ironfront.multiview', campaign6: 'ironfront.campaign6', campaign10: 'ironfront.campaign10', campaign12: 'ironfront.campaign12', autoFire: 'ironfront.autofire', tip: 'ironfront.rotatetip' } as const;
-const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES, bunker: FIELD_PLACES, crossroads: FIELD_PLACES };
+const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES, bunker: FIELD_PLACES, crossroads: FIELD_PLACES, depot: FIELD_PLACES, trench: FIELD_PLACES, camp: FIELD_PLACES, launch: FIELD_PLACES };
 /** 열 막, 여섯 막이던 때의 번호를 지금의 번호로 */
 const from10 = (n: number): number => STAGES12.find((s) => s.old === n)?.id ?? -1;
 const from6 = (n: number): number => from10(STAGES10.find((s) => s.old === n)?.id ?? -1);
-const MAPS: Record<Mode, () => Layout> = { city: buildLayout, landing: buildLanding, field: buildField, bunker: buildBunker, crossroads: buildCrossroads };
+const MAPS: Record<Mode, () => Layout> = { city: buildLayout, landing: buildLanding, field: buildField, bunker: buildBunker, crossroads: buildCrossroads, depot: buildDepot, trench: buildTrench, camp: buildCamp, launch: buildLaunch };
 const buildMap = (mode: Mode): Layout => MAPS[mode]();
 // 저장소가 막힌 환경(사생활 보호 모드 등)에서도 선택은 이번 접속 동안 유지된다
 const load = (key: string): string | null => {
@@ -146,7 +152,7 @@ export class Game {
   private readonly shore = new Ambient();
   private readonly rng = mulberry32(Date.now());
   readonly fx = new Fx();
-  private readonly troops = new SoldierView();
+  readonly troops = new SoldierView();
   readonly vm = new ViewModel();
   readonly hud: Hud;
   readonly input: Input;
@@ -339,7 +345,13 @@ export class Game {
 
   /** 분대 없이 혼자 싸우는 막 */
   private get alone(): boolean {
-    return this.six.cqb.on || this.six.antitank.on;
+    const { cqb, antitank, ops } = this.six;
+    return cqb.on || antitank.on || ops.on;
+  }
+  /** 지금 문을 여닫는 건물: 제9막의 벙커 또는 대테러 작전의 사무동 */
+  private get bunker(): CqbFront {
+    const { cqb, ops } = this.six;
+    return ops.ct.on ? ops.ct : cqb;
   }
   /** 두 발로 서서 싸우는 중 */
   private get onFoot(): boolean {
@@ -1006,7 +1018,7 @@ export class Game {
     this.fx.update(dt, this.camera, h);
     // 함포와 대공포에 앉은 동안에는 멈춰 선 보병들을 그리지 않는다
     this.troops.group.visible = this.tactics.mesh.visible = !manned;
-    const show = six.airdrop.on ? six.airdrop : this.beach;
+    const show = six.airdrop.on ? six.airdrop : six.ops.trench.on ? six.ops.trench : this.beach;
     this.troops.update(sim, dt, this.camera, show.cast, show.clock);
     this.tactics.update(sim);
     this.relays.update(sim.jammers);
@@ -1781,7 +1793,8 @@ export class Game {
       throwables: this.throwState(),
       flash: this.flashState(),
       antitank: this.six.antitank.state(),
-      cqb: this.six.cqb.state(),
+      cqb: this.bunker.state(),
+      special: this.six.ops.state(),
       campaign6: this.six.state6(),
       campaign10: this.six.state10(),
       campaign12: this.six.state(),
@@ -2230,13 +2243,41 @@ export class Game {
     resetCampaign12: (): void => this.six.reset(),
 
     /** 제9막. 문을 연다. id를 비우면 가장 가까운 닫힌 문이고, mode를 비우면 민다. 연 문의 id, 잠겼으면 null. */
-    cqbOpenDoor: (id?: string, mode?: DoorDir): string | null => this.six.cqb.openDoor(id, mode),
+    cqbOpenDoor: (id?: string, mode?: DoorDir): string | null => this.bunker.openDoor(id, mode),
+    /** 문마다 경첩 축·손잡이 끝·각도·문틈 */
+    cqbDoorInfo: () => this.bunker.doorInfo(),
     /** 지금 구역의 적 n명(기본 1)을 쓰러뜨린다. 쓰러뜨린 수. */
-    cqbKill: (n?: number): number => this.six.cqb.kill(n),
-    cqbDamage: (n: number): boolean => this.six.cqb.on && this.wound(n),
+    cqbKill: (n?: number): number => this.bunker.kill(n),
+    cqbDamage: (n: number): boolean => this.bunker.on && this.wound(n),
     /** 지금 구역을 바로 확보하고 다음 구역 앞에 선다 */
-    cqbNextSector: (): boolean => this.six.cqb.skip(),
-    completeCqb: (): boolean => this.six.cqb.complete(),
+    cqbNextSector: (): boolean => this.bunker.skip(),
+    completeCqb: (): boolean => this.bunker.complete(),
+    /* 특수작전(베타) */
+    specialOp: (id: string): boolean => {
+      if (!isOp(id)) return false;
+      this.six.special(id);
+      return true;
+    },
+    /** 공습 1·2·3단계 */
+    specialStage: (n: number): boolean => this.six.ops.stage(n),
+    /** 공습은 발사, 방어는 요격탄, 잠입과 정찰은 설치·유도 */
+    specialFire: (): boolean => this.six.ops.fire(),
+    /** 지금 국면을 넘긴다. 결과 카드에서는 다음 단계로. */
+    specialAdvance: (): boolean => this.six.ops.advance(),
+    specialComplete: (): boolean => this.six.ops.complete(),
+    specialRetry: (): boolean => this.six.ops.retry(),
+    specialDamage: (n: number): boolean => (this.six.ops.defense.on ? this.six.ops.defense.hurt(n) : this.six.ops.on && this.wound(n)),
+    /** 공습의 조준점을 표적에, 방어의 포구를 가장 급한 표적에, 레이저를 발사대에 */
+    specialAim: (id?: string): boolean => {
+      const { strike, defense, tel } = this.six.ops;
+      return strike.on ? strike.aimAt(id) : defense.on ? defense.aimAt() : tel.aimAt();
+    },
+    /** 방어의 엄폐 */
+    specialHide: (on?: boolean): boolean => this.six.ops.defense.hide(on),
+    /** 잠입·정찰의 경계를 그만큼 올린다 */
+    specialAlert: (n: number): boolean => this.six.ops.stealth.raise(n) || this.six.ops.tel.raise(n),
+    trenchScene: (kind: Reaction): boolean => this.six.ops.scene(kind),
+    defenseWave: (n: number): boolean => this.six.ops.wave(n),
     /** 제10막. 가장 가까운 차의 그 부위를 겨눈다. 보이지 않는 부위면 차를 돌려 세운다. */
     atkAimZone: (zone: ArmorZone): boolean => this.six.antitank.aim(zone),
     atkFire: (): boolean => this.six.antitank.fire(),

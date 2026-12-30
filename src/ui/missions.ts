@@ -6,12 +6,13 @@ import { stageOf } from '../core/atescale';
 import { MINE, mineProgress } from '../core/atmine';
 import { labelOf, ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
 import { BOMBER, type Bomber } from '../core/bomber';
-import { DOORS, sectorAt, SECTORS, type CqbMission } from '../core/cqb';
+import { sectorAt, type CqbMission } from '../core/cqb';
+import { SIGN_TEXT, type DoorSign } from '../core/doorleaf';
 import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
 import { DROP, type Drop } from '../core/drop';
 import type { PlaneHit } from '../core/drophit';
 import { gap, leadOf } from '../core/flight';
-import { dodge, edgeAt, fitMark, isPortrait, laneOf, tagSide, type Lane } from '../core/hudsafe';
+import { dodge, edgeAt, fitMark, isPortrait, laneOf, meets, tagSide, type Box, type Lane } from '../core/hudsafe';
 import { clamp, type Vec3 } from '../core/math';
 import { Solids } from './hudsafe';
 import { project } from './multiview';
@@ -31,7 +32,8 @@ abstract class SkyUi {
   protected readonly solids = new Solids(() => this.keepClear());
   /** 거리표와 화살촉이 덮지 않을 글상자 */
   protected readonly soft = new Solids(() => this.keepTags());
-  /** 표식을 마지막으로 놓은 높이(px) */
+  /** 표식을 마지막으로 놓은 자리(px) */
+  protected pinX = 0;
   protected pinY = 0;
 
   constructor(private readonly name: string) {
@@ -109,6 +111,7 @@ abstract class SkyUi {
       el.style.setProperty('--s', `${s}px`);
       el.dataset.tag = p!.on && !moved ? tagSide(x, y, s, soft, solid) : 'down';
     }
+    this.pinX = x;
     this.pinY = y;
     return p!.on;
   }
@@ -346,23 +349,27 @@ export class CqbUi extends SkyUi {
   constructor() {
     super('cqb');
   }
-  /** near: 소리를 듣고 다가오는 적, nade: 발밑의 수류탄, door: 손이 닿는 문의 안내, ways: 밀지 당길지 고르는 단추를 띄울지 */
-  update(m: CqbMission, p: Vec3 & { hp: number }, cam: THREE.PerspectiveCamera, { near, nade, door, ways }: { near: boolean; nade: boolean; door: string; ways: boolean }): void {
-    const { sector } = m;
-    text(this.q('sector'), `구역 ${sector.no}/${SECTORS.length} · ${sector.name}`);
+  /** near: 소리를 듣고 다가오는 적, nade: 발밑의 수류탄, door: 손이 닿는 문의 상태와 안내, ways: 밀지 당길지 고르는 단추를 띄울지 */
+  update(m: CqbMission, p: Vec3 & { hp: number }, cam: THREE.PerspectiveCamera, { near, nade, door, ways }: { near: boolean; nade: boolean; door: { id: string; sign: DoorSign; act: string } | null; ways: boolean }): void {
+    const { sector, plan: { doors, sectors } } = m;
+    text(this.q('sector'), `구역 ${sector.no}/${sectors.length} · ${sector.name}`);
     text(this.q('enemies'), `남은 적 ${m.left}`);
     // 아직 앞 구역에 있으면 들어갈 문부터 가리킨다
-    const gate = !m.over && (sectorAt(p)?.no ?? 0) < sector.no ? DOORS.find((d) => (sector.no === 1 ? d.id === 'entry' : d.gate === sector.no - 1))! : null;
-    text(this.q('objective'), m.done ? '벙커를 모두 비웠습니다' : m.failed ? '쓰러졌습니다' : gate ? `${sector.name}로 들어가는 철문을 여세요` : m.gunner ? '연막으로 기관총의 눈을 가리고 통로를 건너세요' : '모퉁이를 확인하며 구역을 비우세요');
+    const gate = !m.over && (sectorAt(p, sectors)?.no ?? 0) < sector.no ? doors.find((d) => (sector.no === 1 ? d.id === 'entry' : d.gate === sector.no - 1))! : null;
+    text(this.q('objective'), m.done ? '모든 구역을 비웠습니다' : m.failed ? '쓰러졌습니다' : gate ? `${sector.name}로 들어가는 철문을 여세요` : m.gunner ? '연막으로 기관총의 눈을 가리고 통로를 건너세요' : '모퉁이를 확인하며 구역을 비우세요');
     this.hud.querySelectorAll('.steps li').forEach((li, i) => (li.className = i < m.secured ? 'done' : i === m.secured ? 'on' : ''));
     const goal = this.q('goal');
     this.pin(goal, gate && !door ? { x: gate.x, y: 1.3, z: gate.z } : null, cam);
     if (gate) text(goal.lastElementChild!, `${Math.round(Math.hypot(gate.x - p.x, gate.z - p.z))}m`);
     const alarm = [near && '적 접근', nade && '수류탄!'].filter(Boolean).join(' · ');
     if (alarm) this.warn(alarm, m.time, 0.3);
-    text(this.q('hint'), door);
-    // 두 갈래 단추가 뜨면 같은 말을 적은 안내 줄은 읽어 주기만 한다
-    this.q('hint').classList.toggle('sr', ways);
+    this.q('hint').hidden = !door;
+    const sign = this.q('hint').firstElementChild as HTMLElement;
+    text(sign, door ? SIGN_TEXT[door.sign] : '');
+    if (door) Object.assign(sign.dataset, { state: door.sign, testid: `door-state-${door.id}` });
+    text(this.q('hint').lastElementChild!, door?.act ?? '');
+    // 두 갈래 단추가 뜨면 같은 말을 적은 글은 읽어 주기만 하고 상태만 남긴다
+    this.q('hint').lastElementChild!.classList.toggle('sr', ways);
     this.q('doors').hidden = !ways;
     this.vital(p.hp);
     this.clock(m.time);
@@ -499,5 +506,126 @@ export class AtkUi extends SkyUi {
       this.pin(el, b ? { x: b.x, y: b.y + 0.2, z: b.z } : null, cam, false);
       if (b) text(el.lastElementChild!, b.armed ? '지뢰' : '장전 중');
     });
+  }
+}
+
+type Tag = { at: Vec3; label: string };
+/** 특수작전 여덟 판의 HUD에 적을 것. 비워 둔 칸은 뜨지 않는다. */
+export interface SpecialHud {
+  time: number;
+  stage: string;
+  count: string;
+  goal: string;
+  cover?: { label: string; safe: boolean } | undefined;
+  /** 앉아서 하는 판의 숫자판 (최대 넷) */
+  data?: readonly (readonly [string, string])[];
+  gauge?: { label: string; k: number; level: '' | 'hot' | 'lock' } | undefined;
+  steps?: readonly ('' | 'on' | 'done')[];
+  hint?: string;
+  /** 누르고 있는 동안 차오르는 일의 진행 0..1 */
+  progress?: number | undefined;
+  /** 급한 경고. 없으면 공습경보 띠가 그 자리를 쓴다. */
+  warn?: string | null;
+  siren?: string | null;
+  hp?: number | undefined;
+  goals?: readonly Tag[];
+  foes?: readonly Tag[];
+  lead?: Vec3 | null;
+  reticle?: boolean;
+  /** 터치 단추 둘의 이름. 비우면 숨는다. */
+  a?: string | null;
+  b?: string | null;
+}
+/** 특수작전의 HUD. 판마다 다른 말을 한 틀에 채운다. */
+export class SpecialUi extends SkyUi {
+  private readonly goals = this.marks('goal');
+  private readonly foes = this.marks('foe');
+  private readonly keys = (['a', 'b'] as const).map((k) => document.getElementById(`t-special-${k}`)!);
+  constructor() {
+    super('special');
+  }
+  private marks(kind: 'goal' | 'foe'): HTMLElement[] {
+    return [...this.hud.querySelectorAll<HTMLElement>(`[data-testid="special-${kind}"]`)];
+  }
+  protected override keepClear(): (Element | null)[] {
+    return [...document.querySelectorAll('#touch > :not(#look)')];
+  }
+  protected override keepTags(): (Element | null)[] {
+    return [this.q('panel'), document.querySelector('#hud .sys')];
+  }
+  /** 이름표가 덮으면 안 되는 문구들 */
+  private readonly notes = new Solids(() => [this.q('msg'), this.q('warn'), this.q('hint'), document.getElementById('banner')].filter((el) => el!.classList.contains('show')));
+  hurt(): void {
+    this.blink('hp');
+  }
+  private pins(els: readonly HTMLElement[], list: readonly Tag[], cam: THREE.PerspectiveCamera): void {
+    els.forEach((el, i) => {
+      const tag = list[i];
+      if (tag) text(el.lastElementChild!, tag.label);
+      this.pin(el, tag?.at ?? null, cam);
+      if (!tag || !el.classList.contains('show')) return;
+      // 겹치는 이름표는 뒤의 것을 감춘다. 괄호는 그대로 남는다.
+      const w = tag.label.length * 14 + 14;
+      const box = { x: this.pinX - w / 2, y: this.pinY + 17, w, h: 28 };
+      const clash = [...this.labels, ...this.notes.get()].some((b) => meets(box, b));
+      el.classList.toggle('mute', clash);
+      if (!clash) this.labels.push(box);
+    });
+  }
+  private labels: Box[] = [];
+  update(h: SpecialHud, cam: THREE.PerspectiveCamera): void {
+    text(this.q('stage'), h.stage);
+    text(this.q('count'), h.count);
+    text(this.q('objective'), h.goal);
+    const cover = this.q('cover');
+    cover.hidden = !h.cover;
+    if (h.cover) {
+      text(cover, h.cover.label);
+      cover.dataset.safe = String(h.cover.safe);
+    }
+    const data = this.q('data');
+    data.hidden = !h.data;
+    h.data?.forEach(([k, v], i) => {
+      const cell = data.children[i]!;
+      text(cell.firstElementChild!, k);
+      text(cell.lastElementChild!, v);
+    });
+    const gauge = this.q('gauge');
+    gauge.hidden = !h.gauge;
+    if (h.gauge) {
+      text(gauge.firstElementChild!, h.gauge.label);
+      gauge.dataset.level = h.gauge.level;
+      gauge.setAttribute('aria-label', h.gauge.label);
+      gauge.setAttribute('aria-valuenow', String(Math.round(h.gauge.k * 100)));
+      bar(gauge, h.gauge.k);
+    }
+    const steps = this.q('steps');
+    steps.hidden = !h.steps;
+    [...steps.children].forEach((li, i) => {
+      (li as HTMLElement).hidden = h.steps?.[i] === undefined;
+      li.className = h.steps?.[i] ?? '';
+    });
+    const hint = this.q('hint');
+    hint.classList.toggle('show', !!h.hint);
+    hint.classList.toggle('busy', h.progress !== undefined);
+    if (h.hint) text(hint.firstElementChild!, h.hint);
+    bar(hint, h.progress ?? 0);
+    if (h.warn) this.warn(h.warn, h.time, 0.3);
+    const siren = !h.warn && !!h.siren;
+    if (siren) this.warn(h.siren!, h.time, 0.3);
+    this.q('warn').classList.toggle('siren', siren);
+    this.q('hp').hidden = h.hp === undefined;
+    if (h.hp !== undefined) this.vital(h.hp);
+    this.labels = [];
+    this.pins(this.goals, h.goals ?? [], cam);
+    this.pins(this.foes, h.foes ?? [], cam);
+    this.pin(this.q('lead'), h.lead ?? null, cam, false);
+    this.q('reticle').classList.toggle('show', !!h.reticle);
+    this.keys.forEach((el, i) => {
+      const label = (i ? h.b : h.a) ?? '';
+      el.hidden = !label;
+      text(el, label);
+    });
+    this.clock(h.time);
   }
 }
