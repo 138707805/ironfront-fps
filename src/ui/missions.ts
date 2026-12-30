@@ -548,7 +548,7 @@ export class SpecialUi extends SkyUi {
     return [...this.hud.querySelectorAll<HTMLElement>(`[data-testid="special-${kind}"]`)];
   }
   protected override keepClear(): (Element | null)[] {
-    return [...document.querySelectorAll('#touch > :not(#look)')];
+    return [...document.querySelectorAll('#touch > :not(#look), #special-hud .shield')];
   }
   protected override keepTags(): (Element | null)[] {
     return [this.q('panel'), document.querySelector('#hud .sys')];

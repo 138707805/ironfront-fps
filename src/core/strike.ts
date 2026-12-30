@@ -48,6 +48,26 @@ export const AIR = {
   craters: 36,
 } as const;
 
+/** 특수작전의 공습이 쓰는 완만한 방공망. 규칙에 넘기지 않으면 원래의 세기 그대로다. */
+export const EASY = {
+  /** 대공포 한 줄기가 맞힐 확률의 배율 */
+  gun: 0.14,
+  /** 요격탄이 곁에서 터졌을 때 정말로 떨어뜨릴 확률 */
+  sure: 0.5,
+  /** 요격탄을 다시 쏘기까지의 배율 */
+  reload: 1.2,
+  /** 이 높이까지 내려온 것도 요격탄이 쫓는다(m) */
+  floor: 4,
+  /** 요격탄이 도는 빠르기의 배율. 내리꽂히는 포탄과도 마주칠 수 있게 한다. */
+  turn: 1.7,
+  /** 요격탄이 닿는 거리의 배율 */
+  range: 1,
+  /** 우리 탄의 폭발 반경과 피해 */
+  blast: 1.4,
+  damage: 1.5,
+} as const;
+export type Easy = { readonly [K in keyof typeof EASY]: number };
+
 /** 방공망이 노리는 것 */
 export interface Threat extends Mover {
   id: number;
@@ -86,8 +106,18 @@ export type StrikeEvent =
   | { t: 'splash'; right: number; over: number }
   | { t: 'down'; at: Vec3; kind: Ordnance }
   | { t: 'say'; text: string }
+  | { t: 'salvo'; salvo: Salvo }
   | { t: 'done' | 'fail' };
 export type Ordnance = 'shell' | 'cruise' | 'ballistic' | 'drone';
+/** 한 번에 쏜 묶음의 성적. 모두 끝나면 요약해 알린다. */
+export interface Salvo {
+  /** 겨눈 표적의 이름 */
+  name: string;
+  size: number;
+  hits: number;
+  downed: number;
+  left: number;
+}
 
 /** 적 진지: 건물과 연쇄 폭발, 구덩이, 사이렌, 실시간으로 맞서는 방공망. 공습 세 단계가 함께 쓴다. */
 export class Compound {
@@ -106,7 +136,7 @@ export class Compound {
   evaded = 0;
   private serial = 0;
 
-  constructor(private readonly rng: Rng, readonly targets: readonly string[]) {
+  constructor(private readonly rng: Rng, readonly targets: readonly string[], readonly easy?: Easy) {
     this.guns = DEFENSES.map((d) => ({ ...d, alive: true, cool: rng() * AIR.gun.gap }));
   }
   get goals(): Site[] {
@@ -167,7 +197,7 @@ export class Compound {
       const near = nearest(g, threats.filter((t) => t.alive && t.seen > 0 && !down.includes(t)), AIR.gun.range);
       if (!near) continue;
       this.tracers++;
-      const hit = this.rng() < AIR.gun.hit * near.seen;
+      const hit = this.rng() < AIR.gun.hit * near.seen * (this.easy?.gun ?? 1);
       const miss = hit ? 0 : 5 + this.rng() * 9;
       const to = { x: near.x + (this.rng() - 0.5) * miss, y: near.y + (this.rng() - 0.4) * miss, z: near.z + (this.rng() - 0.5) * miss };
       this.events.push({ t: 'tracer', from: { x: g.x, y: g.y, z: g.z }, to, hit });
@@ -178,14 +208,16 @@ export class Compound {
   }
   private launch(dt: number, threats: readonly Threat[]): Threat[] {
     const { sam } = AIR;
+    const { easy } = this;
+    const floor = easy?.floor ?? sam.floor;
     const down: Threat[] = [];
     // 레이더를 잃으면 요격탄을 반밖에 못 쏜다
     const eyes = this.sites.find((s) => s.kind === 'radar')!.alive ? 1 : 2;
     for (const g of this.guns) {
       if (g.kind !== 'sam' || !g.alive || (g.cool -= dt) > 0 || this.sams.length >= AIR.max) continue;
-      const t = nearest(g, threats.filter((q) => q.alive && q.lockable && q.y > sam.floor), sam.range);
+      const t = nearest(g, threats.filter((q) => q.alive && q.lockable && q.y > floor && !(easy && this.sams.some((s) => s.target === q.id))), sam.range * (easy?.range ?? 1));
       if (!t) continue;
-      g.cool = sam.gap * eyes * (0.85 + this.rng() * 0.3);
+      g.cool = sam.gap * eyes * (easy?.reload ?? 1) * (0.85 + this.rng() * 0.3);
       const d = unit({ x: t.x - g.x, y: Math.max(60, t.y - g.y), z: t.z - g.z });
       this.sams.push({ id: this.serial++, x: g.x, y: g.y, z: g.z, vx: d.x * 90, vy: d.y * 90, vz: d.z * 90, target: t.id, left: sam.life, lost: 0 });
       this.samsFired++;
@@ -194,20 +226,27 @@ export class Compound {
     this.sams = this.sams.filter((s) => {
       const t = threats.find((q) => q.id === s.target && q.alive && !down.includes(q));
       const speed = Math.min(sam.speed, Math.hypot(s.vx, s.vy, s.vz) + 260 * dt);
-      s.lost = !t || t.y < sam.floor ? s.lost + dt : 0;
+      s.lost = !t || t.y < floor ? s.lost + dt : 0;
       let d: Vec3 = unit({ x: s.vx, y: s.vy, z: s.vz });
       if (t && s.lost < sam.lose) {
         // 표적이 갈 자리를 겨눈다
-        const lead = Math.min(1.2, gap(s, t) / speed);
-        d = turnToward(d, sub({ x: t.x + t.vx * lead, y: t.y + t.vy * lead, z: t.z + t.vz * lead }, s), sam.turn * dt);
+        const lead = easy ? Math.min(3, gap(s, t) / (speed + Math.hypot(t.vx, t.vy, t.vz) * 0.7)) : Math.min(1.2, gap(s, t) / speed);
+        d = turnToward(d, sub({ x: t.x + t.vx * lead, y: t.y + t.vy * lead, z: t.z + t.vz * lead }, s), sam.turn * (easy?.turn ?? 1) * dt);
       }
       [s.vx, s.vy, s.vz] = [d.x * speed, d.y * speed, d.z * speed];
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.z += s.vz * dt;
       s.left -= dt;
-      if (t && gap(s, t) < sam.burst + speed * dt * 0.5) {
-        down.push(t);
+      // 마주 오는 둘은 한 걸음에 서로를 지나칠 수 있다
+      const pass = easy && t ? Math.hypot(s.vx - t.vx, s.vy - t.vy, s.vz - t.vz) : speed;
+      if (t && gap(s, t) < sam.burst + pass * dt * 0.5) {
+        // 완만한 방공망은 곁에서 터뜨리고도 자주 놓친다
+        if (!easy || this.rng() < easy.sure) down.push(t);
+        else {
+          this.evaded++;
+          this.events.push({ t: 'burst', at: { x: s.x, y: s.y, z: s.z }, hit: false });
+        }
         return false;
       }
       if (s.left > 0 && s.y > 0 && s.lost < 1.6) return true;
@@ -233,6 +272,9 @@ function nearest<T extends Vec3>(from: Vec3, list: readonly T[], range: number):
   return best;
 }
 
+/** 남은 표적 가운데 가장 가까운 것 */
+export const closest = (goals: readonly Site[], at: { x: number; z: number }): Site | null => goals.filter((g) => g.alive).reduce<Site | null>((a, b) => (!a || Math.hypot(b.x - at.x, b.z - at.z) < Math.hypot(a.x - at.x, a.z - at.z) ? b : a), null);
+
 /** 공습 한 단계. 규칙은 저마다 다르고 진지와 끝나는 방식만 같다. */
 export abstract class Strike {
   abstract readonly field: Compound;
@@ -244,6 +286,36 @@ export abstract class Strike {
   }
   /** 조준점(땅 위) */
   aim: Vec3 = { x: BASE.x, y: 0, z: BASE.z };
+  /** 화면 위의 실시간 집계. downed는 intercepted와 같은 수다(떨어진 드론을 세는 이름). */
+  readonly counter = { fired: 0, intercepted: 0, hits: 0, downed: 0 };
+  /** 방금 끝난 묶음 */
+  summary: Salvo | null = null;
+  /** 조준점에 가장 가까운 남은 표적 */
+  get pick(): Site | null {
+    return closest(this.field.goals, this.aim);
+  }
+  protected muster(size: number): Salvo {
+    return { name: this.pick?.name ?? '조준점', size, hits: 0, downed: 0, left: size };
+  }
+  /** 한 발의 끝을 적는다. 묶음이 다 끝나면 요약을 알린다. */
+  protected tally(how: 'hit' | 'down' | 'miss', salvo?: Salvo): void {
+    if (how === 'hit') this.counter.hits++;
+    if (how === 'down') this.counter.downed = ++this.counter.intercepted;
+    if (!salvo) return;
+    if (how === 'hit') salvo.hits++;
+    if (how === 'down') salvo.downed++;
+    if (--salvo.left) return;
+    this.summary = salvo;
+    this.field.events.push({ t: 'salvo', salvo });
+  }
+  /** 폭발 하나. 건물을 다치게 했거나 이미 무너진 표적의 자리에 떨어졌으면 명중이다. */
+  protected strike(at: Vec3, radius: number, damage: number, big = false): boolean {
+    const { sites, goals } = this.field;
+    const sum = (): number => sites.reduce((n, s) => n + s.left, 0);
+    const before = sum();
+    this.field.blast(at, radius, damage, big);
+    return sum() < before || goals.some((g) => Math.hypot(g.x - at.x, g.z - at.z) < g.r + radius * 0.7);
+  }
   abstract step(dt: number): void;
   abstract fire(): boolean;
   /** E: 집중 사격 · 저고도 · 산개, Q: 새 표적 · 분산 */

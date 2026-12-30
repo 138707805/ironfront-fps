@@ -1,7 +1,7 @@
 import { gap, sub, turnToward, unit, type Mover } from './flight';
 import { arc } from './artillery';
 import { clamp, damp, type Rng, type Vec3 } from './math';
-import { BASE, Compound, Strike, type Threat } from './strike';
+import { BASE, Compound, Strike, type Easy, type Salvo, type Threat } from './strike';
 
 export const MSL = {
   /** 순항: 평소와 저고도의 높이·빠르기, 초당 선회, 내리꽂기 시작하는 거리 */
@@ -19,6 +19,8 @@ export const MSL = {
   decoyLife: 3.6,
   /** 이 안으로 다가온 발사가 확인되면 경보가 울린다(초) */
   detect: 1.6,
+  /** 쉬운 공습: 요격 확률을 더 낮추고 여섯 발을 더 싣는다 */
+  easy: { gun: 0.08, sure: 0.34 },
 } as const;
 /** 쏘는 차례 */
 export const RACK = ['cruise', 'cruise', 'ballistic', 'cruise', 'cruise', 'ballistic', 'cruise', 'cruise', 'ballistic'] as const;
@@ -29,6 +31,7 @@ export interface Missile extends Threat {
   /** 탄도 미사일의 떨어질 자리 */
   to: Vec3;
   from: Vec3;
+  salvo?: Salvo;
 }
 interface Decoy extends Threat {
   left: number;
@@ -47,15 +50,19 @@ export class MissileRaid extends Strike {
   private wait = 0;
   private serial = 0;
 
-  constructor(private readonly rng: Rng) {
+  private readonly rack: readonly (typeof RACK)[number][];
+
+  /** easy: 쏠 때 겨눈 표적으로 스스로 날아간다. 여섯 발을 더 싣는다. */
+  constructor(private readonly rng: Rng, private readonly easy?: Easy) {
     super();
-    this.field = new Compound(rng, ['radar', 'command', 'hangar']);
+    this.field = new Compound(rng, ['radar', 'command', 'hangar'], easy && { ...easy, ...MSL.easy });
+    this.rack = easy ? [...RACK, ...RACK.slice(0, 6)] : RACK;
   }
   get left(): number {
-    return RACK.length - this.launched;
+    return this.rack.length - this.launched;
   }
   get next(): (typeof RACK)[number] | null {
-    return RACK[this.launched] ?? null;
+    return this.rack[this.launched] ?? null;
   }
   protected get spent(): boolean {
     return !this.left && !this.missiles.length;
@@ -70,9 +77,10 @@ export class MissileRaid extends Strike {
     if (this.over || !kind || this.wait > 0 || this.missiles.length >= MSL.air) return false;
     this.wait = MSL.gap;
     this.launched++;
+    this.counter.fired++;
     const s = MSL[kind].start;
     const at = { x: (this.rng() - 0.5) * 160, y: s.y, z: s.z };
-    this.missiles.push({ id: this.serial++, ...at, vx: 0, vy: 0, vz: kind === 'cruise' ? -MSL.cruise.fast : -60, alive: true, seen: 0, lockable: true, kind, t: 0, to: { ...this.aim }, from: at });
+    this.missiles.push({ id: this.serial++, ...at, vx: 0, vy: 0, vz: kind === 'cruise' ? -MSL.cruise.fast : -60, alive: true, seen: 0, lockable: true, kind, t: 0, to: { ...this.aim }, from: at, ...(this.easy && { salvo: this.muster(1) }) });
     this.field.events.push({ t: 'launch', at, kind });
     return true;
   }
@@ -121,24 +129,27 @@ export class MissileRaid extends Strike {
       if (!m.alive) {
         this.lost++;
         this.field.events.push({ t: 'down', at: { x: m.x, y: m.y, z: m.z }, kind: m.kind });
+        this.tally('down', m.salvo);
         return false;
       }
       if (m.y > 0.5) return true;
-      const before = this.field.sites.filter((s) => s.alive).reduce((n, s) => n + s.left, 0);
-      this.field.blast({ x: m.x, y: 0, z: m.z }, MSL.blast, MSL.damage * (m.kind === 'ballistic' ? 1.5 : 1), true);
-      if (this.field.sites.filter((s) => s.alive).reduce((n, s) => n + s.left, 0) < before) this.hits++;
+      const { easy } = this;
+      const hit = this.strike({ x: m.x, y: 0, z: m.z }, MSL.blast * (easy?.blast ?? 1), MSL.damage * (m.kind === 'ballistic' ? 1.5 : 1) * (easy?.damage ?? 1), true);
+      if (hit) this.hits++;
+      this.tally(hit ? 'hit' : 'miss', m.salvo);
       return false;
     });
     this.settle();
   }
   private cruise(m: Missile, dt: number): void {
     const { cruise: c } = MSL;
-    const flat = Math.hypot(this.aim.x - m.x, this.aim.z - m.z);
+    const aim = this.easy ? m.to : this.aim;
+    const flat = Math.hypot(aim.x - m.x, aim.z - m.z);
     const speed = this.low ? c.slow : c.fast;
     // 표적 앞에서는 조준점으로 곧장 내리꽂는다
     const dive = flat < c.dive;
-    const y = dive ? this.aim.y : this.low ? c.low : c.high;
-    const want = dive ? sub(this.aim, m) : { x: ((this.aim.x - m.x) / flat) * speed, y: clamp((y - m.y) * 2.2, -70, 40), z: ((this.aim.z - m.z) / flat) * speed };
+    const y = dive ? aim.y : this.low ? c.low : c.high;
+    const want = dive ? sub(aim, m) : { x: ((aim.x - m.x) / flat) * speed, y: clamp((y - m.y) * 2.2, -70, 40), z: ((aim.z - m.z) / flat) * speed };
     const d = turnToward(unit({ x: m.vx, y: m.vy, z: m.vz }), want, (dive ? c.turn * 2.6 : c.turn) * dt);
     [m.vx, m.vy, m.vz] = [d.x * speed, d.y * speed, d.z * speed];
     m.x += m.vx * dt;
@@ -152,7 +163,7 @@ export class MissileRaid extends Strike {
   private fall(m: Missile, dt: number): void {
     const { ballistic: b } = MSL;
     // 꼭대기를 넘기 전까지만 표적 지시를 따라간다
-    if (m.t < b.flight * 0.7) for (const k of ['x', 'z'] as const) m.to[k] += (this.aim[k] - m.to[k]) * damp(1.6, dt);
+    if (!this.easy && m.t < b.flight * 0.7) for (const k of ['x', 'z'] as const) m.to[k] += (this.aim[k] - m.to[k]) * damp(1.6, dt);
     const p = arc(m.from, m.to, b.apex, Math.min(1, m.t / b.flight));
     [m.vx, m.vy, m.vz] = [(p.x - m.x) / dt, (p.y - m.y) / dt, (p.z - m.z) / dt];
     Object.assign(m, p);

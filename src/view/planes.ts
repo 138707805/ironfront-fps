@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { plated } from '../render/pbr';
 import { mulberry32, noise2 } from '../core/math';
 import { GeoBuilder, NOISE_GLSL } from './build';
+import { glow } from './searchlights';
 import { canvasTexture } from './textures';
 
 /** 새 막들에 나오는 기체. 모두 가상의 저폴리 모양이고 기수가 -z다. */
@@ -233,15 +234,20 @@ export const PROPS: Record<Hull, readonly (readonly [x: number, y: number, z: nu
   quad: [],
 };
 
+/** 자폭 드론 「말벌」을 그리는 배율. 전장 거리에서도 세모꼴이 읽히게 제 크기의 2.8배로 키운다. 맞는 판정은 규칙이 따로 정한다. */
+export const HORNET = 2.8;
 /** 자폭 드론: 세모꼴 날개, 뭉툭한 탄두, 등 뒤에서 미는 프로펠러 */
-function kamikazeGeo(): THREE.BufferGeometry {
+export function kamikazeGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder(false, 0.2);
   const [P, D] = [0x8d9086, 0x41464a];
   b.tube(0, 0, -0.1, 0.27, 2.5, P, 8, 0.22).tube(0, 0, -1.55, 0.26, 0.5, 0xa8482c, 8, 0.1).tube(0, 0.06, 1.36, 0.16, 0.42, D, 8);
   for (const s of [-1, 1]) {
     // 뒤로 크게 젖힌 날개를 세 조각으로 쌓는다
     b.b(s * 0.55, 0, 0.5, 0.9, 0.09, 1.7, P, 0, -s * 0.42).b(s * 1.2, 0, 0.9, 1, 0.07, 1, P, 0, -s * 0.5).b(s * 1.72, 0.24, 1.2, 0.07, 0.62, 0.62, D);
+    // 도장: 말벌의 노란 띠와 어두운 앞전, 배기구
+    b.b(s * 1.18, 0.045, 0.92, 0.34, 0.03, 0.9, 0xd9a52c, 0, -s * 0.5).b(s * 0.62, 0.02, -0.28, 0.94, 0.1, 0.1, D, 0, -s * 0.78).b(s * 0.2, 0.2, 0.7, 0.09, 0.1, 0.4, D);
   }
+  b.tube(0, 0, -0.72, 0.285, 0.2, 0xd9a52c, 8).tube(0, 0, -0.38, 0.285, 0.1, 0xd9a52c, 8);
   return b.build();
 }
 /** 네 날개 드론. 몸통 아래에 탄두를 매달았고 원반 넷이 돈다. */
@@ -441,6 +447,45 @@ export class Fleet {
   end(): void {
     this.mesh.visible = this.mesh.count > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** 드론마다 깜빡이는 항법등 셋(왼쪽 붉은색, 오른쪽 초록색, 꼬리 흰색). 한 번에 그린다. */
+export class Lamps {
+  readonly points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  private static readonly AT = [[-1.76, 0.5, 1.2], [1.76, 0.5, 1.2], [0, 0.34, 1.3]] as const;
+  private n = 0;
+  private time = 0;
+
+  constructor(private readonly max: number) {
+    const g = new THREE.BufferGeometry();
+    for (const k of ['position', 'color']) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(max * 9), 3).setUsage(THREE.DynamicDrawUsage));
+    this.points = new THREE.Points(g, new THREE.PointsMaterial({ map: glow(), size: 5, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 6;
+  }
+  begin(time: number): void {
+    this.n = 0;
+    this.time = time;
+  }
+  put({ x, y, z, yaw, pitch = 0, bank = 0 }: Pose, scale: number, phase: number): void {
+    if (this.n >= this.max * 3) return;
+    const { position, color } = this.points.geometry.attributes as Record<'position' | 'color', THREE.BufferAttribute>;
+    quat.setFromEuler(euler.set(pitch, yaw, bank));
+    // 초마다 짧게 두 번 반짝인다
+    const t = (this.time * 1.1 + phase) % 1;
+    const k = t < 0.09 || (t > 0.2 && t < 0.29) ? 1 : 0.16;
+    Lamps.AT.forEach(([ax, ay, az], i) => {
+      pos.set(ax, ay, az).multiplyScalar(scale).applyQuaternion(quat);
+      position.setXYZ(this.n, x + pos.x, y + pos.y, z + pos.z);
+      color.setXYZ(this.n++, i === 1 ? 0.1 * k : k, i === 0 ? 0.12 * k : k, i === 2 ? k : 0.2 * k);
+    });
+  }
+  end(): void {
+    const { position, color } = this.points.geometry.attributes as Record<'position' | 'color', THREE.BufferAttribute>;
+    position.needsUpdate = color.needsUpdate = true;
+    this.points.geometry.setDrawRange(0, this.n);
+    this.points.visible = this.n > 0;
   }
 }
 

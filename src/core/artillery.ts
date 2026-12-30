@@ -1,5 +1,5 @@
 import { clamp, type Rng, type Vec3 } from './math';
-import { Compound, Strike, type Threat } from './strike';
+import { Compound, Strike, type Easy, type Salvo, type Threat } from './strike';
 
 export const HOW = {
   /** 화면 밖 포대: 관측자의 왼쪽 뒤 */
@@ -20,6 +20,8 @@ export const HOW = {
   /** 보정: 초당 옮기는 거리와 한도(m) */
   dial: 34,
   limit: 140,
+  /** 쉬운 포격: 첫 묶음의 오차 배율, 쏠 수 있는 묶음의 수, 흩어짐의 배율, 요격탄이 닿는 거리와 뜸의 배율 */
+  easy: { bias: 0.12, volleys: 10, spread: 0.8, range: 1.35, reload: 0.8 },
 } as const;
 
 interface Shell extends Threat {
@@ -27,6 +29,7 @@ interface Shell extends Threat {
   to: Vec3;
   t: number;
   probe: boolean;
+  salvo?: Salvo;
 }
 export type GunPhase = 'aim' | 'flight' | 'adjust' | 'volley';
 
@@ -58,12 +61,16 @@ export class Artillery extends Strike {
   private queue = 0;
   private wait = 0;
   private serial = 0;
+  private salvo?: Salvo;
 
-  constructor(private readonly rng: Rng) {
+  /** easy: 표적을 겨누고 쏘기만 하면 되는 포격. 첫 묶음이 떨어지면 관측반이 오차를 스스로 고친다. */
+  constructor(private readonly rng: Rng, private readonly easy?: Easy) {
     super();
-    this.field = new Compound(rng, ['fuel-1', 'ammo', 'command']);
+    this.field = new Compound(rng, ['fuel-1', 'ammo', 'command'], easy && { ...easy, range: HOW.easy.range, reload: HOW.easy.reload });
+    if (easy) this.volleys = HOW.easy.volleys;
     const side = (): number => (rng() < 0.5 ? -1 : 1);
-    this.bias = { right: side() * (22 + rng() * 26), over: side() * (28 + rng() * 34) };
+    const k = easy ? HOW.easy.bias : 1;
+    this.bias = { right: side() * (22 + rng() * 26) * k, over: side() * (28 + rng() * 34) * k };
   }
   protected get spent(): boolean {
     return !this.volleys && !this.queue && !this.shells.length;
@@ -91,15 +98,26 @@ export class Artillery extends Strike {
   }
   private shoot(probe: boolean): void {
     const to = this.shift(this.laid, this.bias);
-    const k = probe ? 0.25 : 1;
+    const k = probe ? 0.25 : this.easy ? HOW.easy.spread : 1;
     const land = this.shift(to, { right: gauss(this.rng) * HOW.spread.right * k, over: gauss(this.rng) * HOW.spread.over * k });
-    this.shells.push({ id: this.serial++, ...HOW.battery, vx: 0, vy: 0, vz: 0, alive: true, seen: 0, lockable: false, from: HOW.battery, to: land, t: 0, probe });
+    this.shells.push({ id: this.serial++, ...HOW.battery, vx: 0, vy: 0, vz: 0, alive: true, seen: 0, lockable: false, from: HOW.battery, to: land, t: 0, probe, salvo: this.salvo });
     this.fired++;
+    this.counter.fired++;
     this.field.events.push({ t: 'launch', at: HOW.battery, kind: 'shell' });
   }
 
-  /** 시험탄 한 발. 표적이 없으면 조준점을 표적으로 잡는다. */
+  /** 시험탄 한 발. 표적이 없으면 조준점을 표적으로 잡는다. 쉬운 포격은 조준점으로 바로 집중 사격한다. */
   fire(): boolean {
+    if (this.easy) {
+      if (this.over || this.queue || !this.volleys) return false;
+      this.mark = { ...this.aim, y: 0 };
+      this.volleys--;
+      this.phase = 'volley';
+      this.queue = HOW.volley;
+      this.wait = 0;
+      this.salvo = this.muster(HOW.volley);
+      return true;
+    }
     if (this.over || this.queue || this.shells.length || !this.probes) return false;
     this.mark ??= { ...this.aim, y: 0 };
     this.probes--;
@@ -140,14 +158,23 @@ export class Artillery extends Strike {
       [s.vx, s.vy, s.vz] = [(s.x - was.x) / dt, (s.y - was.y) / dt, (s.z - was.z) / dt];
       // 내리꽂힐 때만 방공망에 걸린다. 시험탄 한 발은 눈에 띄지 않는다.
       s.seen = s.t > 0.68 && !s.probe ? 0.16 : 0;
+      // 쉬운 포격은 요격탄이 마중 나오는 것까지 보인다
+      s.lockable = !!this.easy && !s.probe && s.t > 0.5 && s.t < 0.78;
     }
     this.field.step(dt, this.shells);
     const landed = this.shells.filter((s) => s.alive && s.t >= 1);
     for (const s of landed) {
-      this.field.blast(s.to, HOW.blast, HOW.damage);
+      const { easy } = this;
+      this.tally(this.strike(s.to, HOW.blast * (easy?.blast ?? 1), HOW.damage * (easy?.damage ?? 1)) ? 'hit' : 'miss', s.salvo);
+      if (easy) this.bias.right = this.bias.over = 0;
       if (!s.probe || !this.mark) continue;
       this.last = this.offset(this.mark, s.to);
       this.field.events.push({ t: 'splash', ...this.last });
+    }
+    for (const s of this.shells) {
+      if (s.alive) continue;
+      this.field.events.push({ t: 'down', at: { x: s.x, y: s.y, z: s.z }, kind: 'shell' });
+      this.tally('down', s.salvo);
     }
     if (landed.length || this.shells.some((s) => !s.alive)) this.shells = this.shells.filter((s) => s.alive && s.t < 1);
     if (!this.shells.length && !this.queue && (this.phase === 'flight' || this.phase === 'volley')) this.phase = 'adjust';

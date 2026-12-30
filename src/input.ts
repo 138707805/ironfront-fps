@@ -21,6 +21,16 @@ export const DOOR_PULL_KEY = 'KeyQ';
 export const DRONE_KEY = 'Digit6';
 export const MINE_KEY = 'Digit7';
 
+/** 「철우산」 수동 발사, 자동 전환, 야간투시경 */
+export const SHIELD_KEY = 'KeyR';
+export const AUTO_KEY = 'KeyT';
+export const NVG_KEY = 'KeyN';
+/** 터치 단추가 대신하는 글쇠 */
+const KEYS_OF = [
+  ['t-defense-shield', SHIELD_KEY], ['t-defense-auto', AUTO_KEY], ['t-nvg', NVG_KEY],
+  ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],
+] as const;
+
 export interface InputHooks {
   playing(): boolean;
   /** 포나 조종석에 앉아 있는지 */
@@ -60,6 +70,8 @@ export class Input {
   readonly look = { x: 0, y: 0 };
   /** 누른 순간. 한 번 눌러 한 발인 함포가 쓰고 나서 지운다. */
   readonly pressed = { fire: false, ads: false, use: false, pull: false, drone: false, mine: false, flare: false };
+  /** 이번 프레임에 새로 눌린 글쇠. 그 글쇠를 대신하는 터치 단추도 같은 이름으로 넣는다. 프레임이 끝나면 지워진다. */
+  readonly taps = new Set<string>();
   touch = matchMedia('(pointer: coarse)').matches;
   private readonly keys = new Set<string>();
   private stick = { x: 0, y: 0 };
@@ -95,6 +107,7 @@ export class Input {
     const { yaw, pitch } = this.state;
     Object.assign(this.state, idleInput(), { yaw, pitch });
     this.keys.clear();
+    this.taps.clear();
     for (const k of Object.keys(this.pressed) as (keyof typeof this.pressed)[]) this.pressed[k] = false;
     this.stick = { x: 0, y: 0 };
     document.querySelectorAll('.down').forEach((b) => b.classList.remove('down'));
@@ -153,6 +166,7 @@ export class Input {
       }
       this.keys.add(e.code);
       if (!e.repeat) {
+        this.taps.add(e.code);
         if (e.code === 'Space') {
           s.jump = true;
           // 앉아서 쏘는 자리에서만 방아쇠를 겸한다. 서서 싸울 때는 뛰기만 한다.
@@ -331,6 +345,12 @@ export class Input {
     }, () => this.keys.delete(MG_KEY));
     button('t-special-b', () => (this.pressed.pull = true));
     button('t-special-fire', () => this.trigger(), () => (s.fire = false));
+    // 새 작전의 단추들: 누르는 것도 떼는 것도 그 자리의 글쇠와 같다
+    for (const [id, code] of KEYS_OF) button(id, () => {
+      this.taps.add(code);
+      this.keys.add(code);
+    }, () => this.keys.delete(code));
+    for (const id of ['t-strike-fire', 't-swarm-fire']) button(id, () => this.trigger(), () => (s.fire = false));
     button('t-atk-mine', () => (this.pressed.mine = true));
     // 문 앞의 두 갈래 안내는 마우스로도 손가락으로도 누른다
     for (const [id, key] of [['cqb-door-push', 'use'], ['cqb-door-pull', 'pull']] as const) {

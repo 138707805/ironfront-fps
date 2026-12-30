@@ -1,6 +1,7 @@
 import { arc } from './artillery';
 import { angleOf, flyRound, gap, leadOf, sub, turnToward, unit, type Mover, type Round } from './flight';
 import { clamp, damp, dirFromAngles, wrapAngle, type Rng, type Vec3 } from './math';
+import { Shield } from './shield';
 
 /** 공습 방어: 원점의 대공 진지에서 북쪽 하늘을 막는다 */
 export const DEF = {
@@ -20,10 +21,12 @@ export const DEF = {
   near: 17,
   rest: 3.2,
 } as const;
+/** 포탄이 날아오는 시간(초)과 꼭대기(m) */
+const SHELL = { flight: 6.6, apex: 260 } as const;
 export type WaveNo = 1 | 2 | 3;
 export type Foe = 'shell' | 'cruise' | 'ballistic' | 'drone';
 export const WAVES = [
-  { no: 1, name: '포탄', hint: '포탄 — 엄폐호로 숨으세요', kinds: Array.from({ length: 16 }, () => 'shell') as Foe[], gap: 0.95 },
+  { no: 1, name: '포탄', hint: '포탄 — 기관포로 못 막습니다. 철우산과 엄폐호로', kinds: Array.from({ length: 16 }, () => 'shell') as Foe[], gap: 0.95 },
   { no: 2, name: '미사일', hint: '미사일 — 앞을 겨눠 쏘고 요격탄을 보태세요', kinds: ['cruise', 'cruise', 'ballistic', 'cruise', 'ballistic', 'cruise', 'cruise', 'ballistic'] as Foe[], gap: 2.4 },
   { no: 3, name: '자폭 드론 편대', hint: '드론 편대 — 낮게 옵니다', kinds: Array.from({ length: 18 }, () => 'drone') as Foe[], gap: 0.62 },
 ] as const;
@@ -51,7 +54,9 @@ export type DefenseEvent =
   | { t: 'clear'; no: WaveNo }
   | { t: 'shot' }
   | { t: 'sam' }
-  | { t: 'down'; at: Vec3; kind: Foe; by: 'gun' | 'sam' }
+  | { t: 'shield'; auto: boolean }
+  | { t: 'shieldmiss'; at: Vec3 }
+  | { t: 'down'; at: Vec3; kind: Foe; by: 'gun' | 'sam' | 'shield' }
   | { t: 'hit'; at: Vec3 }
   | { t: 'impact'; at: Vec3; kind: Foe; near: number }
   | { t: 'hurt'; damage: number }
@@ -85,6 +90,8 @@ export class Defense {
   downed = 0;
   bySam = 0;
   leaked = 0;
+  /** 포탄을 막는 요격 미사일 방어 체계 */
+  readonly shield = new Shield((8 * SHELL.apex) / SHELL.flight ** 2);
   readonly results: ('won' | null)[] = [null, null, null];
   private queue: Foe[] = [];
   private nextT = 2.4;
@@ -131,12 +138,13 @@ export class Defense {
     this.cover = on;
     return true;
   }
-  /** 조준점에 가장 가까운 표적으로 요격탄을 보낸다 */
+  /** 조준점에 가장 가까운 표적으로 요격탄을 보낸다. 포탄은 철우산의 몫이다. */
   intercept(): boolean {
-    if (this.over || !this.sams || this.samT > 0 || !this.foes.length) return false;
+    const foes = this.foes.filter((f) => f.kind !== 'shell');
+    if (this.over || !this.sams || this.samT > 0 || !foes.length) return false;
     const look = dirFromAngles(this.yaw, this.pitch);
-    const free = this.foes.filter((f) => !this.missiles.some((m) => m.target === f.id));
-    const t = (free.length ? free : this.foes).reduce((a, b) => (angleOf(sub(a, DEF.eye), look) <= angleOf(sub(b, DEF.eye), look) ? a : b));
+    const free = foes.filter((f) => !this.missiles.some((m) => m.target === f.id));
+    const t = (free.length ? free : foes).reduce((a, b) => (angleOf(sub(a, DEF.eye), look) <= angleOf(sub(b, DEF.eye), look) ? a : b));
     this.sams--;
     this.samT = DEF.sam.gap;
     const d = unit(sub(t, DEF.eye));
@@ -144,8 +152,13 @@ export class Defense {
     this.events.push({ t: 'sam' });
     return true;
   }
-  /** 맞히려면 겨눠야 할 점 */
+  /** 가장 급한 낙탄 예상 포탄으로 철우산을 쏜다 */
+  umbrella(): boolean {
+    return !this.over && this.shield.fire();
+  }
+  /** 맞히려면 겨눠야 할 점. 포탄은 기관포로 맞힐 수 없어 겨눌 점도 없다. */
   lead(f: Attacker): (Vec3 & { t: number }) | null {
+    if (f.kind === 'shell') return null;
     const p = leadOf(DEF.eye, f, DEF.gun.speed);
     return p && p.t < DEF.gun.life ? p : null;
   }
@@ -164,12 +177,12 @@ export class Defense {
     const r = aimed ? rng() * 6 : 12 + rng() * 44;
     const b = rng() * 6.2832;
     const to = { x: Math.cos(b) * r, y: 0, z: -4 + Math.sin(b) * r * 0.7 };
-    const flight = kind === 'shell' ? 6.6 : kind === 'ballistic' ? 8.6 : gap(from, to) / (kind === 'cruise' ? 82 : 27);
+    const flight = kind === 'shell' ? SHELL.flight : kind === 'ballistic' ? 8.6 : gap(from, to) / (kind === 'cruise' ? 82 : 27);
     this.foes.push({ id: this.serial++, kind, hp: FOE[kind].hp, t: 0, ...from, vx: 0, vy: 0, vz: 0, from, to, flight, phase: rng() * 6.2832 });
   }
   private at(f: Attacker, t: number): Vec3 {
     const k = Math.min(1, t / f.flight);
-    if (f.kind === 'shell') return arc(f.from, f.to, 260, k);
+    if (f.kind === 'shell') return arc(f.from, f.to, SHELL.apex, k);
     if (f.kind === 'ballistic') return arc(f.from, f.to, 380, k);
     const flat = arc(f.from, f.to, 0, k);
     // 순항은 마지막에 솟았다 꽂히고, 드론은 비틀거리며 내려온다
@@ -194,6 +207,7 @@ export class Defense {
       [f.vx, f.vy, f.vz] = [(f.x - was.x) / dt, (f.y - was.y) / dt, (f.z - was.z) / dt];
     }
     this.fly(dt);
+    this.guard(dt);
     for (const f of this.foes.filter((q) => q.t >= q.flight)) this.land(f);
     this.foes = this.foes.filter((f) => f.hp > 0 && f.t < f.flight);
   }
@@ -245,8 +259,9 @@ export class Defense {
     this.events.push({ t: 'overheat' });
   }
   private fly(dt: number): void {
+    // 포탄은 작고 빨라 기관포탄이 그냥 스쳐 간다
     this.rounds = this.rounds.filter((r) => {
-      const f = flyRound(r, dt, this.foes.filter((q) => q.hp > 0), (q) => FOE[q.kind].r + DEF.gun.burst * 0.5);
+      const f = flyRound(r, dt, this.foes.filter((q) => q.hp > 0 && q.kind !== 'shell'), (q) => FOE[q.kind].r + DEF.gun.burst * 0.5);
       if (f) this.wound(f, DEF.gun.damage, 'gun');
       return !f && r.left > 0;
     });
@@ -271,7 +286,17 @@ export class Defense {
       return m.left > 0 && m.y > 0;
     });
   }
-  private wound(f: Attacker, n: number, by: 'gun' | 'sam'): void {
+  /** 철우산: 하늘에 있는 포탄만 본다 */
+  private guard(dt: number): void {
+    const { shield } = this;
+    shield.step(dt, this.over ? [] : this.foes.filter((f) => f.kind === 'shell' && f.hp > 0 && f.t < f.flight));
+    for (const e of shield.events.splice(0)) {
+      if (e.t === 'fire') this.events.push({ t: 'shield', auto: e.auto });
+      else if (e.t === 'miss') this.events.push({ t: 'shieldmiss', at: e.at });
+      else this.wound(this.foes.find((f) => f.id === e.id)!, 999, 'shield');
+    }
+  }
+  private wound(f: Attacker, n: number, by: 'gun' | 'sam' | 'shield'): void {
     f.hp -= n;
     if (f.hp > 0) return void this.events.push({ t: 'hit', at: { x: f.x, y: f.y, z: f.z } });
     this.downed++;

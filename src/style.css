@@ -7721,11 +7721,10 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
    서서 싸우는 작전(참호·잠입·정찰)은 벙커와 같은 규칙을, 앉아서 지휘하는 작전(공습·방어)은 조종석과 같은 규칙을 따른다.
    data-sub가 작전을 가른다: strike-1..3, defense, trench, stealth, tel */
 [data-view="special"] #hud > :not(#special-hud, .sys, #banner, #dialogue),
-[data-view="special"] #touch > :not(#look, #stick, #t-special-fire, #t-special-zoom, #t-special-a, #t-special-b),
-:is([data-sub="strike-2"], [data-sub="defense"]) #stick,
+[data-view="special"] #touch > :not(#look, #stick, #t-special-fire, #t-special-zoom, #t-special-a, #t-special-b, .op-key),
+:is([data-sub^="strike"], [data-sub="defense"]) #stick,
 [data-view="special"] #pause .js-score,
 [data-view="special"] #pause-autofire,
-[data-sub="strike-3"] #t-special-zoom,
 body:not([data-view="special"]) :is(#t-special-fire, #t-special-zoom),
 body:not([data-sky="special"]) :is(#t-special-a, #t-special-b),
 body:not([data-sub="defense"]) .special.defense,
@@ -8257,6 +8256,226 @@ body:not([data-sub="stealth"], [data-sub="tel"]) .keys .quiet,
 }
 @media (prefers-reduced-motion: reduce) {
   #modern-radio s {
+    animation: none;
+  }
+}
+
+/* ---------- v0.17.0 ---------- */
+body:not([data-sub="defense"]) :is(#t-defense-shield, #t-defense-auto, [data-testid="defense-radar"]),
+body:not([data-sub="strike-1"], [data-sub="strike-2"]) #t-strike-fire,
+body:not([data-sub="strike-3"]) #t-swarm-fire,
+[data-sub^="strike"] #t-special-fire,
+body:not([data-ct]) #t-nvg,
+body:not([data-mountain="drop"]) :is(#t-mountain-left, #t-mountain-right, #t-mountain-brake),
+body:not([data-mountain="board"]) #t-mountain-board {
+  display: none !important;
+}
+#touch .op-key {
+  width: 60px;
+  height: 60px;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+#touch .op-key span {
+  position: absolute;
+  bottom: 6px;
+  font-size: 11.5px;
+  line-height: 1;
+}
+#touch .op-key svg {
+  margin-bottom: 13px;
+}
+#touch .op-key.ready {
+  color: var(--ink);
+  background: var(--amber);
+}
+/* 「철우산」: 앉은 자리의 왼쪽 아래는 비어 있다 */
+#special-hud .shield {
+  top: auto;
+  left: calc(16px + var(--sl));
+  bottom: calc(100px + var(--sb));
+  display: grid;
+  grid-template-columns: 82px 1fr;
+  gap: 2px 12px;
+  align-items: center;
+  width: 268px;
+  padding: 9px 13px 10px;
+}
+.shield svg {
+  width: 82px;
+  height: 82px;
+  fill: none;
+  stroke: rgba(125, 255, 176, 0.45);
+  stroke-width: 1.4;
+}
+.shield .sweep {
+  fill: rgba(125, 255, 176, 0.3);
+  stroke: none;
+  animation: sweep 2.6s linear infinite;
+}
+@keyframes sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.shield .blip {
+  fill: #ff5a3c;
+  stroke: #ffd2c4;
+}
+.shield .blip[hidden] {
+  display: none;
+}
+#special-hud .shield p {
+  gap: 6px;
+  font-size: 16px;
+}
+#special-hud .shield p b {
+  font-size: 16px;
+}
+.shield [data-testid="defense-shield-auto"] {
+  padding: 0 7px;
+  color: var(--ink);
+  background: #c9c2b2;
+}
+.shield [data-on="true"] {
+  background: #7dffb0;
+}
+.shield .bar i {
+  background: #7dffb0;
+}
+.shield small {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.shield ol {
+  grid-column: 1 / -1;
+  display: grid;
+}
+.shield li {
+  height: 0;
+  overflow: hidden;
+  font: 800 14.5px/21px var(--num);
+  white-space: nowrap;
+}
+.shield li.show {
+  height: 21px;
+}
+.shield li.close {
+  color: #ff7a60;
+}
+.shield li.held {
+  color: #7dffb0;
+}
+#t-defense-shield {
+  --x: 188px;
+  --y: 84px;
+}
+#t-defense-auto {
+  --x: 188px;
+  --y: 154px;
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  #t-defense-shield {
+    --x: 118px;
+    --y: 224px;
+  }
+  #t-defense-auto {
+    --y: 224px;
+  }
+}
+@media (max-width: 760px), (max-height: 480px) {
+  #special-hud .shield {
+    left: calc(10px + var(--sl));
+    bottom: calc(58px + var(--sb));
+    grid-template-columns: 50px 1fr;
+    gap: 2px 8px;
+    width: 188px;
+    padding: 6px 8px;
+  }
+  .shield svg {
+    width: 50px;
+    height: 50px;
+  }
+  #special-hud .shield p,
+  #special-hud .shield p b {
+    font-size: 13px;
+  }
+  .shield small {
+    font-size: 11.5px;
+  }
+  .shield li {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .shield li.show {
+    height: 18px;
+  }
+}
+/* 공습: 실시간 집계와 세 걸음 안내 */
+body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
+  display: none;
+}
+#strike-counter {
+  font: 800 22px/1.35 var(--num);
+  text-align: center;
+  white-space: nowrap;
+}
+[data-sub^="strike"] #special-hud .goal {
+  font-size: 19px;
+  font-weight: 900;
+  color: var(--amber);
+  opacity: 1;
+}
+.guide {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-top: 5px;
+}
+.guide li {
+  padding: 2px 4px;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--dim);
+  background: rgba(255, 255, 255, 0.1);
+}
+.guide .on {
+  color: var(--ink);
+  background: var(--amber);
+}
+.guide .done {
+  color: #8fe08a;
+}
+#touch .op-key.big {
+  --x: 14px;
+  --y: 84px;
+  width: 104px;
+  height: 104px;
+  font-size: 17px;
+  color: #fff;
+  background: rgba(214, 72, 40, 0.86);
+}
+#touch .op-key.big span {
+  bottom: 17px;
+  font-size: 16px;
+}
+#touch .op-key.big svg {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 24px;
+}
+#touch .op-key.big.ready {
+  outline: 4px solid var(--amber);
+}
+@media (prefers-reduced-motion: reduce) {
+  .shield .sweep {
     animation: none;
   }
 }

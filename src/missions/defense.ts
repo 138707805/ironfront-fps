@@ -3,9 +3,12 @@ import { DEF, Defense, WAVES, type DefenseEvent, type Foe, type WaveNo } from '.
 import { DAWNLIGHT, type Environment } from '../core/environment';
 import { angleOf, anglesTo, gap, sub } from '../core/flight';
 import { damp, dirFromAngles, lerp, mulberry32, smooth, wrapAngle, type Vec3 } from '../core/math';
+import { SHIELD } from '../core/shield';
 import { buzz } from '../core/swarm';
+import { AUTO_KEY, SHIELD_KEY } from '../input';
 import type { Scene } from '../story';
 import { SpecialUi, type SpecialHud } from '../ui/missions';
+import { ShieldUi } from '../ui/opshud';
 import { setAir } from '../view/atmosphere';
 import type { DefenseView } from '../view/missions/defense';
 import { at2, r2, rnd, SkyMission } from './base';
@@ -24,6 +27,7 @@ export class DefenseFront extends SkyMission<DefenseView> {
   /** 이 파도부터 시작한다 */
   from: WaveNo = 1;
   private readonly ui = new SpecialUi();
+  private readonly radar = new ShieldUi();
   private was = false;
   private smoke = 0;
   private hitT = 0;
@@ -96,6 +100,8 @@ export class DefenseFront extends SkyMission<DefenseView> {
     if (pressed.fire && (d.overheated || d.cover)) this.game.sound.dry();
     if (pressed.use) this.hide();
     if (pressed.pull) this.intercept();
+    if (input.taps.has(SHIELD_KEY)) this.umbrella();
+    if (input.taps.has(AUTO_KEY)) this.autoShield();
     pressed.fire = pressed.use = pressed.pull = false;
   }
   /** 조준점에서 가장 가까운 표적 */
@@ -112,6 +118,23 @@ export class DefenseFront extends SkyMission<DefenseView> {
     if (this.on && this.rules!.intercept()) return true;
     if (this.on) this.game.sound.dry();
     return false;
+  }
+
+  /** 철우산 수동 발사: 가장 급한 낙탄 예상 포탄으로 */
+  umbrella(): boolean {
+    if (!this.on) return false;
+    const d = this.rules!;
+    if (d.umbrella()) return true;
+    this.game.sound.dry();
+    if (!d.over) this.ui.say(!d.shield.ammo ? '철우산 재장전 중' : d.shield.next ? '철우산 교전 중 — 잠시 뒤에' : '막을 포탄이 없습니다', d.time, 1.6);
+    return false;
+  }
+  autoShield(on?: boolean): boolean {
+    if (!this.on || this.rules!.over) return false;
+    const auto = this.rules!.shield.toggle(on);
+    this.game.sound.ui();
+    this.ui.say(auto ? '철우산 자동 — 급한 포탄부터 스스로 쏩니다' : '철우산 수동 — 직접 쏘세요', this.rules!.time, 2.4);
+    return true;
   }
 
   private onDefense(e: DefenseEvent, d: Defense): void {
@@ -137,11 +160,21 @@ export class DefenseFront extends SkyMission<DefenseView> {
       case 'sam':
         for (let i = 0; i < 8; i++) this.puff({ x: 5.6 + rnd(1.4), y: 1, z: 4 + rnd(1.4) }, 2.4, false, i < 3, 0, 2.6);
         return sound.rocket();
+      case 'shield': {
+        const { x, y, z } = SHIELD.at;
+        for (let i = 0; i < 10; i++) this.puff({ x: x + rnd(1.6), y: y - 1.6 + rnd(0.6), z: z + rnd(1.6) }, 2.8, false, i < 4, 0, 3);
+        this.jolt(0.12);
+        return sound.interceptor(4, 0.35);
+      }
+      case 'shieldmiss':
+        ui.say('철우산 빗나감 — 엄폐하세요', d.time, 1.6);
+        return void this.flak(e.at, 0.9);
       case 'hit':
         this.sparks(e.at, 6);
         ui.hit(false);
         return sound.hit(false);
       case 'down': {
+        if (e.by === 'shield') return this.burst(e.at, d);
         this.blast(e.at, e.kind === 'drone' ? 1 : 1.7);
         ui.hit(true);
         ui.say(`${FOE_NAME[e.kind]} ${e.by === 'sam' ? '요격' : '격추'}`, d.time, 1.4);
@@ -177,6 +210,18 @@ export class DefenseFront extends SkyMission<DefenseView> {
         return this.fail();
     }
   }
+  /** 요격 미사일과 포탄이 만난다: 섬광, 파편, 남는 연기 */
+  private burst(at: Vec3, d: Defense): void {
+    const { game, ui } = this;
+    this.blast(at, 1.5);
+    this.sparks(at, 16);
+    game.fx.muzzle(at as THREE.Vector3, 26, 0);
+    game.fx.debris(at.x, at.y, at.z, 0, 0.2, 0, 0x5a5348, 10, 0.55, 22, 3, 0, [1, 0.3, 1.6]);
+    ui.hit(true);
+    ui.say('철우산 요격 성공', d.time, 1.6);
+    const [r, pan] = game.distPan(at.x, at.y, at.z);
+    game.sound.proximity(r * 0.5, pan);
+  }
   private trails(d: Defense, dt: number): void {
     if ((this.smoke -= dt) > 0) return;
     this.smoke = 0.04;
@@ -191,6 +236,7 @@ export class DefenseFront extends SkyMission<DefenseView> {
       else if (f.kind === 'shell' && f.t > f.flight * 0.45) tail(f, 1.2, 0x9a958c, 0.7);
     }
     for (const m of d.missiles) tail(m, 1.6, 0xf0e8d8, 1.8);
+    for (const m of d.shield.up) tail(m, 1.9, 0xf6f2ea, 3.4);
     this.fires = this.fires.filter((f) => (f.left -= 0.04) > 0);
     for (const f of this.fires) if (Math.random() < 0.3) this.puff({ x: f.x + rnd(1.5), y: 0.8 + Math.random(), z: f.z + rnd(1.5) }, 2.6, true, true, 0, 3.4);
     // 진지가 상하면 뒤쪽 천막에서 불이 난다
@@ -211,13 +257,14 @@ export class DefenseFront extends SkyMission<DefenseView> {
       steps: [0, 1, 2].map((i) => (d.results[i] ? 'done' : i === d.wave - 1 && !d.over ? 'on' : '')),
       hint: this.game.input.touch ? undefined : d.cover ? 'E 나오기 · Q 요격탄' : 'E 엄폐 · Q 요격탄',
       siren: d.siren && !d.over ? '공습경보' : null, hp: d.hp, reticle: !d.over && !d.cover, lead: d.over ? null : lead,
+      goals: d.over ? [] : d.shield.incoming.slice(0, 2).map((i) => ({ at: { x: i.x, y: 0.4, z: i.z }, label: `낙탄 ${i.eta.toFixed(1)}초` })),
       foes: d.over ? [] : [...d.foes].sort((a, b) => a.flight - a.t - (b.flight - b.t)).slice(0, 3).map((q) => ({ at: q, label: FOE_NAME[q.kind] })),
       a: d.cover ? '나오기' : '엄폐', b: `요격 ${d.sams}`,
     } as SpecialHud;
   }
   override record(): object {
     const d = this.rules!;
-    return { sec: r2(d.time), waves: d.results.filter(Boolean).length, downed: d.downed, bySam: d.bySam, leaked: d.leaked, hp: Math.ceil(d.hp), base: Math.ceil(d.base) };
+    return { sec: r2(d.time), waves: d.results.filter(Boolean).length, downed: d.downed, bySam: d.bySam, byShield: d.shield.kills, leaked: d.leaked, hp: Math.ceil(d.hp), base: Math.ceil(d.base) };
   }
   /** 남은 파도를 모두 막아 낸다 (자동 검증용) */
   complete(): boolean {
@@ -271,7 +318,9 @@ export class DefenseFront extends SkyMission<DefenseView> {
     if (!this.view) return;
     setAir(ENV, 'all');
     this.view.update(this.rules!, dt, NIGHT);
-    if (playing) this.ui.update(this.hud(this.rules!), this.game.camera);
+    if (!playing) return;
+    this.ui.update(this.hud(this.rules!), this.game.camera);
+    this.radar.update(this.rules!.shield, this.game.input.touch);
   }
   state() {
     const d = this.on ? this.rules : null;
@@ -279,6 +328,7 @@ export class DefenseFront extends SkyMission<DefenseView> {
     return {
       state: d.state === 'won' ? 'won' : d.state === 'lost' ? 'lost' : 'playing', sec: r2(d.time), phase: d.state, wave: d.wave, waveName: d.wave ? WAVES[d.wave - 1]!.name : '', results: d.results, siren: d.siren,
       hp: Math.ceil(d.hp), base: Math.ceil(d.base), cover: d.cover, covered: d.covered, yaw: r2(d.yaw), pitch: r2(d.pitch), heat: Math.round(d.heat), overheated: d.overheated, interceptors: d.sams, interceptorsUp: d.missiles.length,
+      shield: { ammo: d.shield.ammo, max: SHIELD.max, auto: d.shield.auto, cooldown: r2(d.shield.cooldown), fired: d.shield.fired, kills: d.shield.kills, up: d.shield.up.length, incoming: d.shield.incoming.map((i) => ({ eta: r2(i.eta), dist: r2(i.dist), x: r2(i.x), z: r2(i.z) })), active: d.shield.active },
       left: d.left, shots: d.shots, downed: d.downed, bySam: d.bySam, leaked: d.leaked, craters: d.craters.length, foes: d.foes.map((f) => ({ id: f.id, kind: f.kind, eta: r2(f.flight - f.t), ...at2(f) })),
     };
   }

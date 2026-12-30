@@ -3,11 +3,12 @@ import { Artillery } from '../../core/artillery';
 import { mulberry32, type Vec3 } from '../../core/math';
 import { MissileRaid, MSL } from '../../core/missile';
 import { AIR, BASE, EYE, SITES, type SiteKind, type Strike } from '../../core/strike';
-import { SWARM, SwarmRaid } from '../../core/swarm';
+import { SWARM } from '../../core/swarm';
+import { SwarmAuto } from '../../core/swarmauto';
 import { GeoBuilder } from '../build';
 import { pool } from '../front';
 import { ballisticGeo, cruiseGeo, flakGeo, launcherGeo, place, poseOf, samGeo, shellGeo, Terrain } from '../ordnance';
-import { Discs, Fleet, Swarm } from '../planes';
+import { Discs, Fleet, HORNET, Lamps, Swarm } from '../planes';
 import { beamMaterial, glow } from '../searchlights';
 
 const [WALL, ROOF, DARK, RUST, SAND] = [0x8b8472, 0x5a5f50, 0x3b3f42, 0x8a4a34, 0x9d855a];
@@ -73,6 +74,7 @@ function rubbleGeo(): THREE.BufferGeometry {
   return b.build();
 }
 const BEAMS = 4;
+const FLARES = 64;
 
 /** 공습 세 단계의 화면: 관측 고지, 적 진지, 날아가는 탄과 방공망 */
 export class StrikeView {
@@ -89,6 +91,7 @@ export class StrikeView {
   private readonly sams = new Swarm(samGeo(), AIR.max, { haze: 0.4, emissive: 0x2c2620 });
   private readonly discs = new Discs(SWARM.count);
   private readonly drones = new Fleet('kamikaze', SWARM.count, this.discs);
+  private readonly lamps = new Lamps(SWARM.count);
   /** 조준한 자리와 표적으로 잡은 자리의 고리 */
   private readonly rings: THREE.InstancedMesh;
   private readonly beams = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.03, 0.004, 1, 20, 1, true).translate(0, 0.5, 0), beamMaterial(), BEAMS);
@@ -121,16 +124,16 @@ export class StrikeView {
     this.beams.frustumCulled = false;
     this.beams.renderOrder = 5;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(32 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(FLARES * 3), 3).setUsage(THREE.DynamicDrawUsage));
     this.flares = new THREE.Points(g, new THREE.PointsMaterial({ map: glow(), color: 0xffb45a, size: 9, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
     this.flares.frustumCulled = false;
     this.flares.renderOrder = 6;
-    this.group.add(this.terrain.group, ground, this.hill, this.beams, this.flares, this.shells.mesh, this.cruises.mesh, this.ballistics.mesh, this.sams.mesh, this.drones.mesh, this.discs.mesh);
+    this.group.add(this.lamps.points, this.terrain.group, ground, this.hill, this.beams, this.flares, this.shells.mesh, this.cruises.mesh, this.ballistics.mesh, this.sams.mesh, this.drones.mesh, this.discs.mesh);
   }
 
   private flare(list: readonly Vec3[]): void {
     const at = this.flares.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const n = Math.min(32, list.length);
+    const n = Math.min(FLARES, list.length);
     for (let i = 0; i < n; i++) at.setXYZ(i, list[i]!.x, list[i]!.y, list[i]!.z);
     at.needsUpdate = true;
     this.flares.geometry.setDrawRange(0, n);
@@ -141,7 +144,6 @@ export class StrikeView {
     const { field } = s;
     this.spin += dt * 34;
     this.terrain.update(night, field.craters);
-    this.hill.visible = !(s instanceof SwarmRaid);
     let k = 0;
     for (const q of field.sites) {
       this.sites.get(q.id)!.visible = q.alive;
@@ -160,7 +162,7 @@ export class StrikeView {
 
     const missiles = s instanceof MissileRaid ? s.missiles : [];
     this.shells.begin();
-    if (s instanceof Artillery) for (const p of s.shells) this.shells.put(poseOf(p));
+    if (s instanceof Artillery) for (const p of s.shells) this.shells.put(poseOf(p), 3, 3);
     this.shells.end();
     this.cruises.begin();
     this.ballistics.begin();
@@ -168,21 +170,27 @@ export class StrikeView {
     this.cruises.end();
     this.ballistics.end();
     this.sams.begin();
-    for (const m of field.sams) this.sams.put(poseOf(m));
+    for (const m of field.sams) this.sams.put(poseOf(m), 1.8, 1.8);
     this.sams.end();
     this.discs.begin();
     this.drones.begin();
-    if (s instanceof SwarmRaid) for (const d of s.drones) if (d.state !== 'gone') this.drones.put(poseOf(d, Math.sin(s.time * 1.7 + d.phase) * 0.16), this.spin + d.phase);
+    this.lamps.begin(s.time);
+    if (s instanceof SwarmAuto) for (const d of s.drones) {
+      const pose = poseOf(d, Math.sin(d.t * 2.3 + d.phase) * 0.3);
+      this.drones.put(pose, this.spin + d.phase, HORNET);
+      this.lamps.put(pose, HORNET, d.phase);
+    }
     this.drones.end();
+    this.lamps.end();
     this.discs.end();
-    this.flare([...missiles, ...field.sams, ...(s instanceof MissileRaid ? s.decoys : [])].map((m) => {
+    this.flare([...missiles, ...field.sams, ...(s instanceof MissileRaid ? s.decoys : s instanceof Artillery ? s.shells : [])].map((m) => {
       const v = Math.hypot(m.vx, m.vy, m.vz) || 1;
       return { x: m.x - (m.vx / v) * 3, y: m.y - (m.vy / v) * 3, z: m.z - (m.vz / v) * 3 };
     }));
 
     const pulse = 1 + Math.sin(s.time * 5) * 0.06;
-    this.rings.setMatrixAt(0, place(s.aim.x, 0.6, s.aim.z, 0, (s instanceof SwarmRaid ? 6 : 9) * pulse));
-    const mark = s instanceof Artillery && s.mark ? s.laid : null;
+    this.rings.setMatrixAt(0, place(s.aim.x, 0.6, s.aim.z, 0, 9 * pulse));
+    const mark = s instanceof Artillery && s.mark && s.shells.length ? s.laid : null;
     this.rings.setMatrixAt(1, mark ? place(mark.x, 0.7, mark.z, 0, 15) : place(0, -99, 0, 0, 0));
     this.rings.visible = !s.over;
     this.rings.instanceMatrix.needsUpdate = true;

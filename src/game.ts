@@ -521,6 +521,7 @@ export class Game {
     this.setAutoFire(this.autoFire);
     // 어떤 입력이든 첫 사용자 동작에서 오디오를 깨운다
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => this.sound.start(), { once: true });
+    document.addEventListener('visibilitychange', () => this.sound.sleep(document.hidden));
   }
 
   private toggleMute(): void {
@@ -659,6 +660,7 @@ export class Game {
     this.showBoard(false);
     this.showWheel(false);
     this.input.clear();
+    this.sound.hush(p !== 'playing');
     if (p !== 'playing') {
       this.sound.quiet();
       if (document.pointerLockElement) document.exitPointerLock();
@@ -958,6 +960,7 @@ export class Game {
     if (this.phase === 'playing' && landing.active) this.stepLanding(step);
     if (dt) tide.step(dt);
     if (dt) this.six.step(dt);
+    this.input.taps.clear();
     const { sim, six, manned } = this;
     document.body.classList.toggle('landing', landing.active);
     this.renderer.info.reset();
@@ -1802,6 +1805,8 @@ export class Game {
       antitank: this.six.antitank.state(),
       cqb: this.bunker.state(),
       special: this.six.ops.state(),
+      strike: this.six.ops.strike.state(),
+      defense: this.six.ops.defense.state(),
       modern: this.six.modern.state(),
       graphics: graphics.state(),
       campaign6: this.six.state6(),
@@ -2324,6 +2329,16 @@ export class Game {
     specialAlert: (n: number): boolean => this.six.ops.stealth.raise(n) || this.six.ops.tel.raise(n),
     trenchScene: (kind: Reaction): boolean => this.six.ops.scene(kind),
     defenseWave: (n: number): boolean => this.six.ops.wave(n),
+    /** 공습: 지금 조준점으로 쏜다(3단계는 한 편대 일제 발사) */
+    strikeFire: (): boolean => this.six.ops.strike.fire(),
+    /** 공습의 조준점을 땅 위의 그 자리로 옮긴다 */
+    strikeAim: (x: number, z: number): boolean => this.six.ops.strike.aimTo(x, z),
+    /** 공습의 조준점을 그 표적으로 옮긴다. 비우면 남은 첫 표적. */
+    strikeSetTarget: (id?: string): boolean => this.six.ops.strike.aimAt(id),
+    /** 방어의 「철우산」을 가장 급한 포탄으로 쏜다. 못 쏘면 false. */
+    defenseShield: (): boolean => this.six.ops.defense.umbrella(),
+    /** 「철우산」 자동 요격을 켜고(true) 끈다(false). 비우면 뒤집는다. */
+    defenseShieldAuto: (on?: boolean): boolean => this.six.ops.defense.autoShield(on),
     /** 제10막. 가장 가까운 차의 그 부위를 겨눈다. 보이지 않는 부위면 차를 돌려 세운다. */
     atkAimZone: (zone: ArmorZone): boolean => this.six.antitank.aim(zone),
     atkFire: (): boolean => this.six.antitank.fire(),
