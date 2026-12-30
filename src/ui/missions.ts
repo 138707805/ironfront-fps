@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
-import { AA_KINDS, AA_SPECS, rangeOf, type AaNo, type AaPlayer, type AaTarget } from '../core/aaplayer';
+import { compassText, farText, FAR_SLOTS, hullMax, PLANE_TEXT, rangeText, type AaLead, type FarContact } from '../core/aafar';
+import { AA_KINDS, AA_SPECS, rangeOf, type AaNo, type AaPlayer, type AaSpec } from '../core/aaplayer';
 import type { Airdrop } from '../core/airdrop';
 import { DRONE, SPOT_TEXT } from '../core/atdrone';
 import { stageOf } from '../core/atescale';
@@ -11,7 +12,7 @@ import { SIGN_TEXT, type DoorSign } from '../core/doorleaf';
 import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
 import { DROP, type Drop } from '../core/drop';
 import type { PlaneHit } from '../core/drophit';
-import { gap, leadOf } from '../core/flight';
+import { gap } from '../core/flight';
 import { dodge, edgeAt, fitMark, isPortrait, laneOf, meets, tagSide, type Box, type Lane } from '../core/hudsafe';
 import { clamp, type Vec3 } from '../core/math';
 import { Solids } from './hudsafe';
@@ -119,8 +120,49 @@ export abstract class SkyUi {
 
 /** 제5막: 보병 HUD 위에 얹는 방어선의 형편 */
 export class AirdropUi extends SkyUi {
+  private readonly marks: HTMLElement[];
+  protected override keepClear(): (Element | null)[] {
+    return ['stick', 't-fire', 't-aa-mount'].map((id) => document.getElementById(id));
+  }
+  protected override keepTags(): (Element | null)[] {
+    return [this.hud.querySelector('.aim'), this.q('aa-hud'), document.getElementById('aa-target-card'), document.querySelector('#hud .sys')];
+  }
   constructor() {
     super('airdrop');
+    const box = document.getElementById('airdrop-marks')!;
+    box.innerHTML = '<div class="foe plane"><i></i><b></b></div>'.repeat(FAR_SLOTS.length);
+    this.marks = [...box.children] as HTMLElement[];
+  }
+  /** 먼 하늘의 적기: 붉은 세모와 거리, 앉은 동안에는 예상 요격점의 링과 표적 카드 */
+  sky(list: readonly FarContact[], lead: AaLead | null, spec: AaSpec | null, live: boolean, cam: THREE.PerspectiveCamera, at: (id: number) => Vec3): void {
+    const main = lead?.target.id ?? list[0]?.id;
+    this.marks.forEach((el, i) => {
+      const c = live ? list[i] : undefined;
+      // 화면 밖의 것은 하나만 가장자리에 붙인다
+      this.pin(el, c ? at(c.id) : null, cam, c?.id === main);
+      if (!c) return;
+      el.classList.toggle('main', c.id === main);
+      el.dataset.kind = c.kind;
+      text(el.lastElementChild!, `${PLANE_TEXT[c.kind]} ${farText(c.dist)}`);
+    });
+    const ring = document.getElementById('aa-lead-marker')!;
+    const on = this.pin(ring, live ? lead : null, cam, false);
+    const card = document.getElementById('aa-target-card')!;
+    card.hidden = !live || !lead;
+    if (!lead || !spec) return;
+    ring.dataset.range = lead.inRange ? 'in' : 'out';
+    if (on) text(ring.lastElementChild!, lead.inRange ? `${lead.eta.toFixed(1)}s` : '사거리 밖');
+    const { target: t } = lead;
+    const c = list.find((q) => q.id === t.id);
+    card.dataset.range = ring.dataset.range;
+    text(card.querySelector('b')!, PLANE_TEXT[t.kind]);
+    text(card.querySelector('span')!, rangeText({ inRange: lead.inRange, dist: t.dist }));
+    const [far, dir, alt, hp] = card.querySelectorAll('dd');
+    text(far!, farText(t.dist));
+    text(dir!, c ? compassText(c.bearing) : '');
+    text(alt!, c ? `${Math.round(c.alt)}m` : '');
+    text(hp!, `${Math.ceil((t.hp / hullMax(t.id)) * 100)}%`);
+    bar(card, t.hp / hullMax(t.id));
   }
   alert(msg: string, time: number): void {
     this.warn(msg, time, 3);
@@ -128,8 +170,9 @@ export class AirdropUi extends SkyUi {
   pulse(): void {
     this.blink('line');
   }
-  update(drop: Airdrop): void {
-    text(this.q('objective'), drop.done ? '방어선 사수' : drop.failed ? '방어선 돌파' : drop.falling.length ? '낙하산이 땅에 닿기 전에 떨어뜨리세요' : drop.grounded.length ? '착지한 적을 소탕하세요' : '동쪽 하늘을 살피세요');
+  /** far: 가장 가까운 적기까지의 거리. 하늘이 비었으면 null. */
+  update(drop: Airdrop, far: number | null = null): void {
+    text(this.q('objective'), drop.done ? '방어선 사수' : drop.failed ? '방어선 돌파' : drop.falling.length ? '낙하산이 땅에 닿기 전에 떨어뜨리세요' : drop.grounded.length ? '착지한 적을 소탕하세요' : far !== null && far > 260 ? `북쪽 하늘 · 수송기 편대 ${farText(far)}` : '동쪽 하늘을 살피세요');
     text(this.q('wave'), `${drop.wave}/${drop.waves}파`);
     text(this.q('inbound'), String(drop.inbound));
     text(this.q('downed'), String(drop.downed));
@@ -142,7 +185,7 @@ export class AirdropUi extends SkyUi {
     this.clock(drop.time);
   }
   /** 대공포: 곁에 서면 탑승 안내, 앉으면 탄·과열·격추 수와 수송기의 앞선 조준점 */
-  gun(aa: AaPlayer, near: AaNo | null, plane: AaTarget | null, cam: THREE.PerspectiveCamera): void {
+  gun(aa: AaPlayer, near: AaNo | null, lead: AaLead | null, cam: THREE.PerspectiveCamera): void {
     const { spec, rack, gun } = aa;
     const seated = gun !== null;
     const prompt = this.q('aa-prompt');
@@ -158,7 +201,7 @@ export class AirdropUi extends SkyUi {
     const box = this.q('aa-hud');
     box.hidden = !seated;
     this.q('aa-reticle').classList.toggle('show', seated);
-    this.pin(this.q('lead'), seated && plane ? leadOf(aa.eye, plane, spec!.speed) : null, cam, false);
+    this.pin(this.q('lead'), seated && lead?.inRange ? lead : null, cam, false);
     if (!spec || !rack) return;
     text(this.q('aa-kind'), spec.name);
     text(this.q('aa-ammo'), rack.reload > 0 ? `장전 ${rack.reload.toFixed(1)}초` : `${rack.ammo}/${spec.mag}`);
@@ -575,13 +618,13 @@ export class SpecialUi extends SkyUi {
     return [...this.hud.querySelectorAll<HTMLElement>(`[data-testid="special-${kind}"]`)];
   }
   protected override keepClear(): (Element | null)[] {
-    return [...document.querySelectorAll('#touch > :not(#look), #special-hud .shield')];
+    return [...document.querySelectorAll('#touch > :not(#look), #special-hud :is(.shield, .cuas)')];
   }
   protected override keepTags(): (Element | null)[] {
     return [this.q('panel'), document.querySelector('#hud .sys')];
   }
   /** 이름표가 덮으면 안 되는 문구들 */
-  private readonly notes = new Solids(() => [this.q('msg'), this.q('warn'), this.q('hint'), document.getElementById('banner')].filter((el) => el!.classList.contains('show')));
+  private readonly notes = new Solids(() => [this.q('msg'), this.q('warn'), this.q('hint'), document.getElementById('banner'), document.getElementById('trench-incoming')].filter((el) => el!.classList.contains('show')));
   hurt(): void {
     this.blink('hp');
   }
@@ -594,7 +637,7 @@ export class SpecialUi extends SkyUi {
       // 겹치는 이름표는 뒤의 것을 감춘다. 괄호는 그대로 남는다.
       const w = tag.label.length * 14 + 14;
       const box = { x: this.pinX - w / 2, y: this.pinY + 17, w, h: 28 };
-      const clash = [...this.labels, ...this.notes.get()].some((b) => meets(box, b));
+      const clash = [...this.labels, ...this.notes.get(), ...this.solids.get()].some((b) => meets(box, b));
       el.classList.toggle('mute', clash);
       if (!clash) this.labels.push(box);
     });

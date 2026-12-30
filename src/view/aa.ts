@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { AA, PLANES, type AntiAir, type PlaneKind } from '../core/aa';
+import { TRACE_FAR, traceWidth } from '../core/aafar';
+import { AA_SPECS, type AaRound } from '../core/aaplayer';
 import { clamp } from '../core/math';
 import { GeoBuilder } from './build';
 
@@ -193,6 +195,66 @@ export class AaView {
     for (const m of [...KINDS.map((k) => this.planes[k]), this.props, this.shots, this.bombs, this.marks]) {
       m.visible = m.count > 0;
       m.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
+
+const TRACES = 64;
+const ahead = new THREE.Vector3(0, 0, 1);
+const paint = new THREE.Color();
+const tail = new THREE.Vector3();
+/**
+ * 플레이어 포의 예광탄. 날아가는 탄의 실제 자리에 밝은 심과 바깥 광채를 겹쳐 그린다.
+ * 멀어질수록 굵혀서 1km 밖에서도 줄기가 끊기지 않는다. 드로우콜은 둘이고, 탄이 없으면 내지 않는다.
+ */
+export class Tracers {
+  readonly group = new THREE.Group();
+  private readonly core: THREE.InstancedMesh;
+  private readonly glow: THREE.InstancedMesh;
+
+  constructor() {
+    // 꼬리로 갈수록 가늘어지는 줄기. 머리가 +z다.
+    const geo = new THREE.CylinderGeometry(0.5, 0.12, 1, 6, 1).rotateX(Math.PI / 2).translate(0, 0, -0.5);
+    // 노을 진 하늘은 밝아서 더하기 합성이면 묻힌다. 심도 광채도 제 색으로 덮어 그린다.
+    const make = (opacity: number): THREE.InstancedMesh => {
+      const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity, depthWrite: false, toneMapped: false, fog: false }), TRACES);
+      m.frustumCulled = false;
+      m.count = 0;
+      m.visible = false;
+      m.renderOrder = 5;
+      this.group.add(m);
+      return m;
+    };
+    [this.glow, this.core] = [make(0.5), make(1)];
+  }
+  update(rounds: readonly AaRound[], eye: THREE.Vector3, from: { x: number; y: number; z: number }): void {
+    let n = 0;
+    for (const r of rounds) {
+      if (n >= TRACES) break;
+      const t = TRACE_FAR[r.kind];
+      const flown = Math.hypot(r.x - from.x, r.y - from.y, r.z - from.z);
+      if (flown < 3) continue;
+      // 탄은 눈에서 떠나지만 줄기는 총구에서 뻗어, 멀어지며 조준선으로 모인다
+      dir.set(r.vx, r.vy, r.vz).normalize();
+      const [bx, by] = AA_SPECS[r.kind].barrels[r.barrel]!;
+      up.set(-dir.z, 0, dir.x).normalize().multiplyScalar(bx * 1.6).setY(by - 0.8);
+      const at = (out: THREE.Vector3, d: number): THREE.Vector3 => out.set(from.x, from.y, from.z).addScaledVector(dir, d).addScaledVector(up, Math.max(0, 1 - d / 620));
+      const far = at(pos, flown).distanceTo(eye);
+      const long = Math.min(flown - 2, t.length + far * 0.08);
+      quat.setFromUnitVectors(ahead, side.copy(pos).sub(at(tail, flown - long)).normalize());
+      for (const [mesh, base, color] of [[this.core, t.core, t.color], [this.glow, t.glow, t.halo]] as const) {
+        const w = traceWidth(base, far);
+        mesh.setMatrixAt(n, m4.compose(pos, quat, side.set(w, w, long)));
+        mesh.setColorAt(n, paint.setHex(color, THREE.LinearSRGBColorSpace));
+      }
+      n++;
+    }
+    for (const m of [this.core, this.glow]) {
+      m.count = n;
+      m.visible = n > 0;
+      if (!n) continue;
+      m.instanceMatrix.needsUpdate = true;
+      m.instanceColor!.needsUpdate = true;
     }
   }
 }

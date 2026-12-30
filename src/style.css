@@ -8713,3 +8713,599 @@ body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
     --y: 78px;
   }
 }
+
+/* ---------- v0.18.0: 원거리 방공 ---------- */
+#airdrop-marks {
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+/* 적기의 실루엣 표식: 붉은 세모. 호위기는 비운 세모다. */
+.sky-hud .foe.plane i {
+  --s: 20px;
+  background: rgba(255, 74, 46, 0.95);
+  clip-path: polygon(0 12%, 100% 12%, 50% 92%);
+  translate: -50% -140%;
+}
+.sky-hud .foe.plane[data-kind="escort"] i {
+  background: rgba(255, 150, 96, 0.9);
+  scale: 0.74;
+}
+.sky-hud .foe.plane:not(.main) i {
+  opacity: 0.8;
+}
+.sky-hud .foe.plane b {
+  top: auto;
+  bottom: 34px;
+  white-space: nowrap;
+}
+.sky-hud .foe.plane.off i {
+  background: rgba(255, 74, 46, 0.95);
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%);
+  translate: -50% -50%;
+}
+/* 앉은 동안에는 이름을 표적 카드가 보인다 */
+[data-view="aagun"] .foe.plane:not(.off) b {
+  display: none;
+}
+/* 예상 요격점: 사거리 안이면 청록, 밖이면 회색 */
+#airdrop-lead::before {
+  display: none;
+}
+#aa-lead-marker {
+  --c: #6ff2ff;
+}
+#aa-lead-marker[data-range="out"] {
+  --c: #b9bec6;
+}
+#aa-lead-marker::before {
+  width: 46px;
+  height: 46px;
+  margin: -23px;
+  border-color: var(--c);
+}
+#aa-lead-marker::after {
+  background: #ffd23a;
+}
+#aa-lead-marker[data-range="out"]::after {
+  background: var(--c);
+}
+#aa-lead-marker i {
+  position: absolute;
+  width: 66px;
+  height: 66px;
+  margin: -33px;
+  background:
+    linear-gradient(var(--c) 0 0) 0 50% / 18px 2px, linear-gradient(var(--c) 0 0) 100% 50% / 18px 2px,
+    linear-gradient(var(--c) 0 0) 50% 0 / 2px 18px, linear-gradient(var(--c) 0 0) 50% 100% / 2px 18px;
+  background-repeat: no-repeat;
+}
+#aa-lead-marker b {
+  position: absolute;
+  top: 36px;
+  translate: -50% 0;
+  padding: 0 6px;
+  font: 800 14px/1.5 var(--num);
+  white-space: nowrap;
+  color: #10242a;
+  background: var(--c);
+}
+#aa-target-card {
+  left: calc(16px + var(--sl));
+  bottom: calc(152px + var(--sb));
+  width: 232px;
+  border-left: 3px solid #b9bec6;
+}
+#aa-target-card[data-range="in"] {
+  border-left-color: #6ff2ff;
+}
+#aa-target-card[hidden] {
+  display: none;
+}
+#aa-target-card b {
+  font-size: 17px;
+}
+#aa-target-card p span {
+  font-weight: 800;
+  color: #d3d7de;
+}
+#aa-target-card[data-range="in"] p span {
+  color: #6ff2ff;
+}
+#aa-target-card dl {
+  grid-template-columns: 1fr 1.5fr;
+  gap: 0 12px;
+  margin: 2px 0 4px;
+}
+#aa-target-card dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+#aa-target-card dt {
+  font-size: 13px;
+}
+#aa-target-card dd {
+  font-size: 15px;
+  white-space: nowrap;
+}
+#aa-target-card .bar i {
+  background: #ff7a60;
+}
+.touch #aa-target-card {
+  top: auto;
+  left: calc(10px + var(--sl));
+  bottom: calc(82px + var(--sb));
+  width: 226px;
+  padding: 4px 10px 6px;
+}
+.touch #aa-target-card b {
+  font-size: 15px;
+}
+.touch #aa-target-card p span {
+  font-size: 13px;
+}
+.touch #aa-target-card dl {
+  margin: 0 0 3px;
+}
+.touch #aa-target-card dt {
+  font-size: 12px;
+}
+.touch #aa-target-card dd {
+  font-size: 13.5px;
+}
+@media (max-height: 480px) {
+  .touch #aa-target-card {
+    bottom: calc(52px + var(--sb));
+    width: 212px;
+    padding: 2px 9px 5px;
+  }
+}
+/* ---------- v0.18.0: 참호의 안티드론 방어망 ----------
+   미니맵 아래로 왼쪽에 계기판 하나가 서고, 장비 단추는 그 곁의 빈 가장자리에 줄을 선다 */
+body:not([data-sub="trench"]) :is(#cuas-hud, #trench-incoming, #trench-edge, .cuas-key),
+body:not([data-view="fpv"]) :is(#drone-crosshair, #fpv-feed, #t-fpv-detonate),
+[data-view="fpv"] #hud > :not(#special-hud, #drone-hud, .sys, #banner, #dialogue),
+[data-view="fpv"] #special-hud > :not(.aim, .msg, .warn, #drone-crosshair, #fpv-feed, .foe, #trench-edge),
+[data-view="fpv"] #touch > :not(#look, #stick, #t-fpv-detonate),
+/* 3과 4는 넷건과 산탄총이 쓴다 */
+[data-sub="trench"] .slots > :nth-child(n + 3),
+#drone-hud:not([data-fpv]) dl {
+  display: none !important;
+}
+#special-hud .cuas {
+  top: calc(212px + var(--st));
+  bottom: auto;
+  left: calc(16px + var(--sl));
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: 4px 11px;
+  align-items: center;
+  width: 312px;
+  padding: 8px 12px 9px;
+}
+#special-hud .cuas p {
+  display: block;
+}
+.cuas svg {
+  width: 104px;
+  height: 104px;
+  fill: none;
+  stroke: rgba(125, 255, 176, 0.42);
+  stroke-width: 1.2;
+}
+.cuas .sweep {
+  stroke: none;
+  fill: rgba(125, 255, 176, 0.24);
+}
+.cuas .ear {
+  stroke: none;
+  fill: #ffb13c;
+}
+.cuas .me {
+  stroke: none;
+  fill: #eafff2;
+}
+.cuas .blip {
+  stroke: none;
+  fill: #ff5a3c;
+}
+.cuas .blip[data-kind="fiber"] {
+  fill: #ffd84a;
+}
+.cuas .air {
+  min-width: 0;
+}
+.cuas ol {
+  display: grid;
+  gap: 1px;
+  min-height: 57px;
+  align-content: start;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cuas li {
+  padding-left: 7px;
+  font: 700 12px/18px var(--num);
+  white-space: nowrap;
+  color: #ffc0b0;
+  border-left: 3px solid #ff5a3c;
+}
+.cuas li[data-kind="fiber"] {
+  color: #ffe9a0;
+  border-color: #ffd84a;
+}
+#special-hud .cuas [data-testid="cuas-incoming"] {
+  font-size: 15px;
+  color: #9fe8b6;
+}
+.cuas[data-level="warm"] [data-testid="cuas-incoming"] {
+  color: #ffc46a !important;
+}
+.cuas[data-level="hot"] [data-testid="cuas-incoming"] {
+  color: #ff7a60 !important;
+}
+.cuas [data-testid="cuas-jammer"],
+.cuas .gear {
+  grid-column: 1 / -1;
+}
+#special-hud .cuas [data-testid="cuas-jammer"] p {
+  display: flex;
+  font-size: 13.5px;
+}
+#special-hud .cuas b {
+  font-size: 14px;
+}
+.cuas .bar i {
+  background: #4cd8ff;
+}
+.cuas .low .bar i {
+  background: var(--enemy);
+}
+.cuas small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #b9d6e2;
+}
+.cuas small[data-immune="true"] {
+  color: #ffd84a;
+}
+#special-hud .cuas .gear {
+  overflow: hidden;
+  font: 700 12.5px/1.3 var(--num);
+  text-overflow: ellipsis;
+  color: #e4e0d2;
+}
+/* 닿기 직전의 경보 */
+#special-hud #trench-incoming {
+  top: calc(50% + 62px);
+  z-index: 3;
+  font: 800 18px/1.35 var(--num);
+  background: rgba(150, 92, 12, 0.9);
+}
+#special-hud #trench-incoming[data-hot="true"] {
+  background: rgba(190, 26, 10, 0.94);
+}
+#special-hud #trench-incoming i {
+  rotate: var(--turn, 0deg);
+}
+#trench-edge {
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(214, 24, 8, 0.62) 100%);
+}
+/* 공격 드론의 눈 */
+body #hud #drone-hud[data-fpv] {
+  left: 50%;
+  right: auto;
+  translate: -50% 0;
+  top: auto;
+  bottom: calc(24px + var(--sb));
+  display: grid !important;
+  width: 330px;
+  padding: 6px 14px 9px;
+  color: #9fe4ff;
+}
+#drone-hud[data-fpv="weak"] {
+  color: #ffc46a;
+}
+#drone-hud[data-fpv="lost"] {
+  color: #ff7a60;
+}
+#drone-hud[data-fpv] .bar i {
+  background: currentColor;
+}
+#drone-hud dl {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 3px 0 0;
+}
+#drone-hud dt {
+  font-size: 12px;
+  font-weight: 700;
+  color: #b9c6cc;
+}
+#drone-hud dd {
+  margin: 0;
+  font: 800 17px/1.2 var(--num);
+  color: #fff;
+}
+#drone-crosshair {
+  left: 50%;
+  top: 50%;
+  width: 190px;
+  height: 190px;
+  translate: -50% -50%;
+  overflow: visible;
+  fill: none;
+  stroke: #9fe4ff;
+  stroke-width: 1.8;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8));
+}
+#drone-crosshair text {
+  fill: currentColor;
+  stroke: none;
+  font: 800 12px var(--num);
+}
+#drone-crosshair {
+  color: #9fe4ff;
+}
+#drone-crosshair[data-state="lock"] {
+  color: #ffd84a;
+  stroke: #ffd84a;
+}
+#drone-crosshair[data-state="near"] {
+  color: #ff6a4d;
+  stroke: #ff6a4d;
+  stroke-width: 2.8;
+}
+#drone-crosshair[data-state="lost"] {
+  opacity: 0.3;
+}
+#fpv-feed {
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(4, 10, 16, 0.72) 100%), repeating-linear-gradient(0deg, rgba(190, 230, 255, 0.05) 0 1px, transparent 1px 4px);
+}
+#fpv-feed i {
+  position: absolute;
+  inset: -50%;
+  opacity: calc(var(--noise, 0.12) * 0.7);
+  background: repeating-conic-gradient(rgba(255, 255, 255, 0.5) 0 0.00016%, transparent 0 0.00041%) 60% 60% / 3100px 2900px;
+  mix-blend-mode: screen;
+}
+#fpv-feed i + i {
+  inset: auto 0;
+  top: 30%;
+  height: 34px;
+  background: linear-gradient(rgba(220, 240, 255, 0), rgba(220, 240, 255, 0.5), rgba(220, 240, 255, 0));
+  animation: fpv-roll 2.6s linear infinite;
+}
+@keyframes fpv-roll {
+  from {
+    top: -10%;
+  }
+  to {
+    top: 110%;
+  }
+}
+/* 장비 단추 */
+#touch .cuas-key {
+  width: 52px;
+  height: 52px;
+}
+#touch .cuas-key span {
+  bottom: 5px;
+  font-size: 11px;
+}
+#touch .cuas-key svg {
+  width: 22px;
+  height: 22px;
+  margin-bottom: 14px;
+}
+#touch .cuas-key em {
+  position: absolute;
+  top: 2px;
+  right: 5px;
+  font: 800 11px/1.2 var(--num);
+  font-style: normal;
+  color: var(--amber);
+}
+#touch .cuas-key.ready em {
+  color: var(--ink);
+}
+#touch .cuas-key.spent {
+  opacity: 0.55;
+}
+#touch #t-jammer-gun {
+  --x: 10px;
+  --y: 452px;
+}
+#touch #t-adshotgun {
+  --x: 10px;
+  --y: 394px;
+}
+#touch #t-netgun {
+  --x: 10px;
+  --y: 336px;
+}
+#touch #t-interceptor {
+  --x: 68px;
+  --y: 452px;
+}
+#touch #t-cdef {
+  --x: 68px;
+  --y: 394px;
+}
+#touch #t-fpv-drone {
+  --x: 68px;
+  --y: 336px;
+}
+#touch #t-fpv-detonate {
+  --x: 16px;
+  --y: 96px;
+}
+@media (max-width: 760px) {
+  #special-hud .cuas {
+    top: calc(186px + var(--st));
+    left: calc(10px + var(--sl));
+    grid-template-columns: 78px 1fr 1fr;
+    width: calc(100vw - 20px - var(--sl) - var(--sr));
+    padding: 6px 10px 7px;
+  }
+  .cuas svg {
+    width: 78px;
+    height: 78px;
+  }
+  #special-hud .cuas [data-testid="cuas-jammer"] {
+    grid-column: auto;
+  }
+  #special-hud .cuas .gear {
+    display: none;
+  }
+  .cuas li {
+    letter-spacing: -0.04em;
+  }
+  body #hud #drone-hud[data-fpv] {
+    top: calc(118px + var(--st));
+    bottom: auto;
+    width: calc(100vw - 20px);
+  }
+  body[data-view="fpv"] #dialogue {
+    top: auto;
+    bottom: calc(8px + var(--sb));
+  }
+  body[data-sub="trench"] #special-hud .warn {
+    top: calc(285px + var(--st));
+    padding-block: 0;
+    font-size: 14.5px;
+    line-height: 25px;
+  }
+  body[data-sub="trench"] #special-hud .msg {
+    top: calc(312px + var(--st));
+    padding-block: 1px;
+    font-size: 14.5px;
+  }
+  body[data-sub="trench"] #special-hud #trench-incoming {
+    top: calc(50% + 26px);
+    left: calc((100vw - 116px) / 2);
+    font-size: 16px;
+    line-height: 30px;
+  }
+  body[data-view="fpv"] #special-hud .warn {
+    top: calc(210px + var(--st));
+  }
+  body[data-view="fpv"] #special-hud .msg {
+    top: calc(240px + var(--st));
+  }
+  body[data-view="fpv"] #special-hud #trench-incoming {
+    top: calc(50% + 116px);
+    left: 50%;
+  }
+}
+@media (max-height: 480px) {
+  #special-hud .cuas {
+    top: calc(117px + var(--st));
+    left: calc(10px + var(--sl));
+    grid-template-columns: 68px 1fr;
+    gap: 0 9px;
+    width: 216px;
+    padding: 4px 9px 5px;
+  }
+  .cuas svg {
+    grid-row: 1 / 3;
+    width: 68px;
+    height: 68px;
+  }
+  .cuas ol {
+    min-height: 16px;
+  }
+  .cuas li {
+    line-height: 16px;
+    letter-spacing: -0.04em;
+  }
+  .cuas li + li,
+  #special-hud .cuas .gear {
+    display: none;
+  }
+  #special-hud .cuas [data-testid="cuas-incoming"] {
+    font-size: 13.5px;
+    line-height: 17px;
+  }
+  #special-hud .cuas [data-testid="cuas-jammer"] {
+    grid-column: auto;
+  }
+  #special-hud .cuas [data-testid="cuas-jammer"] p {
+    font-size: 12px;
+    line-height: 15px;
+  }
+  .cuas small {
+    margin-top: 1px;
+    font-size: 12px;
+    line-height: 13px;
+    letter-spacing: -0.04em;
+  }
+  body #hud #drone-hud[data-fpv] {
+    top: calc(62px + var(--st));
+    bottom: auto;
+    padding-block: 2px 5px;
+  }
+  body[data-view="fpv"] #special-hud .warn {
+    left: calc(10px + var(--sl));
+    top: calc(12px + var(--st));
+    translate: none;
+  }
+  body[data-sub="trench"]:not([data-view]) #special-hud .warn {
+    left: 50%;
+    top: calc(114px + var(--st));
+    translate: -50% 0;
+  }
+  body[data-sub="trench"] #special-hud #trench-incoming {
+    left: 50%;
+    top: calc(50% + 36px);
+    translate: -50% 0;
+    padding-block: 0;
+    font-size: 15px;
+    line-height: 26px;
+  }
+  body[data-sub="trench"] #special-hud .msg {
+    top: calc(50% + 66px);
+  }
+  #touch .cuas-key {
+    width: 48px;
+    height: 48px;
+  }
+  #touch :is(#t-interceptor, #t-cdef, #t-fpv-drone) {
+    --y: 334px;
+  }
+  #touch :is(#t-jammer-gun, #t-adshotgun, #t-netgun) {
+    --y: 279px;
+  }
+  #touch :is(#t-interceptor, #t-jammer-gun) {
+    --x: 64px;
+  }
+  #touch :is(#t-cdef, #t-adshotgun) {
+    --x: 118px;
+  }
+  #touch :is(#t-fpv-drone, #t-netgun) {
+    --x: 172px;
+  }
+}
+@media (min-width: 761px) and (min-height: 481px) {
+  body[data-view="fpv"] #special-hud .warn {
+    top: calc(136px + var(--st));
+  }
+  body[data-view="fpv"] #special-hud .msg {
+    top: calc(182px + var(--st));
+  }
+  body[data-view="fpv"] #special-hud #trench-incoming {
+    top: calc(50% + 116px);
+  }
+}

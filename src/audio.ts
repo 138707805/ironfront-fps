@@ -5,7 +5,7 @@ import type { WeaponId } from './core/weapons';
 
 type Curve = [time: number, value: number][];
 /** 끊기지 않고 이어지는 소리들. 모두 LoopBank가 만들고 없앤다. */
-type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | 'chopper' | `props-${PropKind}`;
+type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | 'chopper' | 'fpv' | 'mine' | 'jamgun' | `props-${PropKind}`;
 /** 프로펠러가 달린 것들. 넷이 어긋나 도는 폭격기, 둘인 수송기, 하나인 전투기. */
 export type PropKind = 'bomber' | 'transport' | 'fighter';
 const PROPS: Record<PropKind, { notes: readonly number[]; beat: number; cut: number; vol: number }> = {
@@ -1185,7 +1185,7 @@ export class Sound {
       this.hiss(o, t + 0.12, 2, 'lowpass', [[0, 420], [2, 60]], 0.55, 0.5, 0.15);
       // 튀어나온 탄피가 바닥에 떨어진다
       for (const [d, f] of [[0.5, 1320], [0.62, 1640], [0.7, 1180]] as const) this.tone(o, t + d, 0.24, 'triangle', [[0, f], [0.24, f * 0.9]], 0.12);
-      return;
+      return this.farShot();
     }
     const quad = kind === 'quad';
     const o = this.out(quad ? 0.5 : 0.66, side * 0.24, quad ? 0.24 : 0.36);
@@ -1622,5 +1622,251 @@ export class Sound {
     const o = this.out(0.26, 0, 0.12);
     this.tone(o, t, 0.08, 'square', [[0, 330], [0.08, 660]], 0.35);
     this.tone(o, t, 0.2, 'sine', [[0, 110], [0.2, 55]], 1);
+  }
+  /* ---------- 원거리 방공 ---------- */
+  /** 멀리서 편대가 잡혔다: 낮고 높은 두 음이 두 번 */
+  farAlert(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.3, 0, 0.5);
+    for (const [at, f] of [[0, 392], [0.22, 587], [0.6, 392], [0.82, 587]] as const) this.tone(o, t + at, 0.2, 'triangle', [[0, f], [0.18, f * 1.01]], 0.8, 0.012);
+  }
+  /** 88mm가 떠난 뒤 들판을 구르는 메아리 */
+  farShot(): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.7, 0, 1);
+    for (const [at, v] of [[0.34, 0.8], [0.71, 0.5], [1.2, 0.3]] as const) {
+      this.hiss(o, t + at, 1.1, 'lowpass', [[0, 360], [1.1, 70]], v, 0.6, 0.08);
+      this.tone(o, t + at, 0.6, 'sine', [[0, 66], [0.6, 30]], v, 0.03);
+    }
+  }
+  /** 먼 하늘의 파열: 소리가 늦게 닿고, 멀수록 갈라지는 소리 없이 낮게 울린다 */
+  farBurst(dist: number, pan: number): void {
+    const now = this.now();
+    if (now < 0) return;
+    const t = now + Math.min(1.6, dist / 700);
+    const near = Math.max(0, 1 - dist / 700);
+    const o = this.out(0.4 + 0.8 * near, pan, 0.9);
+    if (near) this.hiss(o, t, 0.12, 'highpass', [[0, 3600], [0.12, 1200]], near);
+    this.tone(o, t, 0.9, 'sine', [[0, 104], [0.12, 52], [0.9, 24]], 1.5, 0.004);
+    this.hiss(o, t, 1.7, 'lowpass', [[0, 700 + 1900 * near], [0.3, 420], [1.7, 60]], 1, 0.7, 0.006);
+  }
+  /* ---------- 참호의 드론과 대드론 장비 ---------- */
+  /** 침투 드론의 프로펠러. near 0..1이 커질수록 크고 높고 날카롭다. null이면 끈다. */
+  fpvProp(near: number | null, pan = 0): void {
+    this.motor('fpv', near === null ? 0 : 0.03 + 0.34 * near * near, 180 + 190 * (near ?? 0), 700 + 2600 * (near ?? 0), pan);
+  }
+  /** 내가 모는 드론. k 0..1은 빠르기, null이면 끈다. */
+  fpvMotor(k: number | null): void {
+    this.motor('mine', k === null ? 0 : 0.12 + 0.07 * k, 210 + 150 * (k ?? 0), 1500 + 1700 * (k ?? 0), 0);
+  }
+  /** 로터 넷이 어긋나 도는 쿼드콥터 */
+  private motor(name: 'fpv' | 'mine', level: number, hz: number, cut: number, pan: number): void {
+    const v = this.setVoice(name, level, 0.08, (c, out) => {
+      const low = c.createBiquadFilter();
+      low.type = 'lowpass';
+      low.Q.value = 1.4;
+      const at = c.createStereoPanner();
+      low.connect(at).connect(out);
+      const rotors = [1, 1.021, 0.985, 1.043].map((m, i) => {
+        const o = c.createOscillator();
+        o.type = i % 2 ? 'square' : 'sawtooth';
+        const g = c.createGain();
+        g.gain.value = 0.26;
+        o.connect(g).connect(low);
+        o.start();
+        return { o, m };
+      });
+      // 날개가 공기를 가르는 바람
+      const wind = c.createBiquadFilter();
+      wind.type = 'bandpass';
+      wind.frequency.value = 2400;
+      const g = c.createGain();
+      g.gain.value = 0.16;
+      this.bed(c).connect(wind).connect(g).connect(at);
+      return { rotors, low, at };
+    });
+    if (!v || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const { o, m } of v.rotors) o.frequency.setTargetAtTime(hz * m, t, 0.06);
+    v.low.frequency.setTargetAtTime(cut, t, 0.08);
+    v.at.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.08);
+  }
+  /** 충돌 경보 한 번. k 0..1이 커질수록 높아지고 짧아진다. */
+  droneAlarm(k: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const f = 720 + 980 * k;
+    this.tone(this.out(0.32, 0, 0.06), t, 0.13 - 0.06 * k, 'square', [[0, f], [0.1, f * 1.12]], 0.5, 0.004);
+  }
+  /** 맞은 드론: 회전수가 무너지며 비틀거린다 */
+  droneDown(dist: number, pan: number): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.5 / (1 + dist * 0.04), pan, 0.25);
+    this.tone(o, t, 0.9, 'sawtooth', [[0, 420], [0.2, 260], [0.35, 330], [0.6, 150], [0.9, 60]], 0.5, 0.01);
+    this.hiss(o, t, 0.12, 'bandpass', [[0, 3200], [0.12, 900]], 0.8, 1.4);
+    this.hiss(o, t + 0.5, 0.18, 'lowpass', [[0, 1400], [0.18, 200]], 0.9);
+  }
+  /** 드론 한 대만큼의 작은 폭발 */
+  droneBlast(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1.25 / (1 + dist * 0.05), pan, 0.55);
+    this.hiss(o, t, 0.05, 'highpass', [[0, 5200], [0.05, 1800]], 0.9);
+    this.tone(o, t, 0.6, 'sine', [[0, 168], [0.1, 58], [0.6, 28]], 1.6, 0.002);
+    this.hiss(o, t, 0.9, 'lowpass', [[0, 4200], [0.12, 760], [0.9, 90]], 1.3);
+  }
+  /** 재머 건: 방아쇠를 당기는 동안 지지직거린다. level 0..1은 신호를 끊어 가는 정도. */
+  jammerGun(level: number): void {
+    const f = this.setVoice('jamgun', level ? 0.1 + 0.14 * level : 0, 0.03, (c, out) => {
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.Q.value = 3;
+      const chop = c.createGain();
+      chop.gain.value = 0.5;
+      const gate = c.createOscillator();
+      gate.type = 'square';
+      gate.frequency.value = 61;
+      const deep = c.createGain();
+      deep.gain.value = 0.5;
+      gate.connect(deep).connect(chop.gain);
+      gate.start();
+      this.bed(c, 1.3).connect(band).connect(chop).connect(out);
+      return band.frequency;
+    });
+    if (f && this.ctx) f.setTargetAtTime(1400 + 2600 * level, this.ctx.currentTime, 0.05);
+  }
+  /** 전파가 끊겼다: 잡음이 뚝 끊기고 낮은 음이 미끄러진다 */
+  linkCut(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.5 / (1 + dist * 0.01), pan, 0.2);
+    for (let i = 0; i < 5; i++) this.hiss(o, t + i * 0.05, 0.03, 'bandpass', [[0, 3600 - i * 420], [0.03, 1200]], 0.7, 3);
+    this.tone(o, t + 0.26, 0.4, 'square', [[0, 880], [0.38, 110]], 0.26, 0.01);
+  }
+  /** 거점 재머의 교란이 드론의 길을 비튼다 */
+  spoofed(pan: number): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.22, pan, 0.4);
+    this.tone(o, t, 0.7, 'sine', [[0, 640], [0.2, 910], [0.45, 520], [0.7, 760]], 0.6, 0.03);
+    this.hiss(o, t, 0.7, 'bandpass', [[0, 1800], [0.7, 2900]], 0.4, 5, 0.05);
+  }
+  /** 넷건: 둔한 압축 공기와 풀려 나가는 그물 */
+  netShot(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.9, 0, 0.2);
+    this.tone(o, t, 0.16, 'sine', [[0, 190], [0.14, 48]], 1.5);
+    this.hiss(o, t, 0.22, 'lowpass', [[0, 2600], [0.2, 260]], 1);
+    this.hiss(o, t + 0.05, 0.4, 'highpass', [[0, 2200], [0.4, 5200]], 0.3, 0.7, 0.04);
+  }
+  /** 그물이 드론을 감아 로터를 멎게 한다 */
+  netCatch(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.7 / (1 + dist * 0.03), pan, 0.2);
+    for (let i = 0; i < 6; i++) this.hiss(o, t + i * 0.045, 0.04, 'bandpass', [[0, 2600 - i * 260], [0.04, 700]], 0.8, 2);
+    this.tone(o, t, 0.34, 'sawtooth', [[0, 380], [0.34, 70]], 0.4);
+  }
+  /** 대드론 산탄총: 넓게 퍼지는 한 발과 펌프 */
+  scatter(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1.2, 0, 0.35);
+    this.tone(o, t, 0.2, 'sine', [[0, 210], [0.05, 82], [0.2, 38]], 1.8);
+    this.hiss(o, t, 0.34, 'lowpass', [[0, 7200], [0.06, 1900], [0.34, 160]], 1.5);
+    this.hiss(o, t, 0.05, 'highpass', [[0, 4600], [0.05, 2400]], 0.7);
+    for (const at of [0.34, 0.48]) this.hiss(o, t + at, 0.05, 'bandpass', [[0, 2400], [0.05, 1100]], 0.55, 2.5);
+  }
+  /** 요격 드론이 솟는다 */
+  interceptorUp(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.5, 0, 0.25);
+    this.tone(o, t, 1.3, 'sawtooth', [[0, 120], [0.25, 460], [1.3, 720]], 0.4, 0.05);
+    this.hiss(o, t, 1.1, 'bandpass', [[0, 900], [1.1, 3400]], 0.5, 1, 0.06);
+  }
+  /** 근접 방어포의 점사: 여섯 발이 한 덩이로 끊긴다 */
+  cdefBurst(dist: number, pan: number): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.9 / (1 + dist * 0.03), pan, 0.35);
+    for (let i = 0; i < 6; i++) {
+      this.tone(o, t + i * 0.034, 0.05, 'triangle', [[0, 260], [0.05, 74]], 1.1);
+      this.hiss(o, t + i * 0.034, 0.045, 'lowpass', [[0, 5600], [0.045, 700]], 0.9);
+    }
+  }
+  /** 레이더가 접촉을 훑었다. fiber면 두 번 울려 유선임을 알린다. */
+  radarPing(fiber: boolean): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.13, 0, 0.5);
+    for (const at of fiber ? [0, 0.13] : [0]) this.tone(o, t + at, 0.24, 'sine', [[0, fiber ? 1180 : 1560], [0.24, fiber ? 1120 : 1540]], 0.9, 0.004);
+  }
+  /** 음향 탐지기가 프로펠러 소리를 잡았다 */
+  acousticAlert(pan: number): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.2, pan, 0.3);
+    for (let i = 0; i < 3; i++) this.tone(o, t + i * 0.11, 0.08, 'triangle', [[0, 520 + i * 130], [0.08, 560 + i * 130]], 0.8, 0.008);
+  }
+  /* ---------- 문 ---------- */
+  /** 문짝에 박히는 탄. k 0..1은 문이 상한 정도, 상할수록 헐겁게 울린다. */
+  doorHit(dist: number, pan: number, k: number): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.7 / (1 + dist * 0.06), pan, 0.3);
+    const f = 420 - 200 * k;
+    this.tone(o, t, 0.16 + 0.14 * k, 'square', [[0, f], [0.2, f * 0.7]], 0.22);
+    this.tone(o, t, 0.1, 'sine', [[0, 150], [0.1, 62]], 0.9);
+    this.hiss(o, t, 0.07, 'bandpass', [[0, 3300], [0.07, 1000]], 0.9, 1.6);
+  }
+  /** 문짝이 갈라지고 손잡이가 떨어진다 */
+  doorCrack(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.8 / (1 + dist * 0.05), pan, 0.3);
+    for (const [at, f] of [[0, 1500], [0.05, 900], [0.13, 1900]] as const) this.hiss(o, t + at, 0.07, 'bandpass', [[0, f], [0.07, f * 0.4]], 1, 2);
+    this.tone(o, t + 0.24, 0.12, 'triangle', [[0, 1240], [0.12, 1120]], 0.3);
+  }
+  /** 문이 박살 나 조각이 바닥에 쏟아진다 */
+  doorSmash(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1.2 / (1 + dist * 0.04), pan, 0.45);
+    this.tone(o, t, 0.4, 'sine', [[0, 130], [0.4, 34]], 1.6);
+    this.hiss(o, t, 0.5, 'lowpass', [[0, 5200], [0.5, 240]], 1.3);
+    for (let i = 0; i < 6; i++) this.tone(o, t + 0.12 + i * 0.07 + Math.random() * 0.03, 0.12, 'square', [[0, 300 + Math.random() * 700], [0.12, 180]], 0.16);
+  }
+  /** 문틀에 폭약을 붙인다: 달라붙는 소리와 세 번의 신호음 */
+  chargeSet(sec: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.5, 0, 0.15);
+    this.hiss(o, t, 0.07, 'bandpass', [[0, 1800], [0.07, 700]], 1, 2);
+    for (const k of [0.35, 0.6, 0.78, 0.9]) this.tone(o, t + sec * k, 0.05, 'square', [[0, 1400 + 500 * k], [0.05, 1400 + 500 * k]], 0.3);
+  }
+  /** 브리칭 폭음: 좁은 방을 때리는 충격파와 이명 */
+  breachBlast(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1.7, 0, 0.9);
+    this.hiss(o, t, 0.06, 'highpass', [[0, 6200], [0.06, 2200]], 1.2);
+    this.tone(o, t, 0.9, 'sine', [[0, 230], [0.08, 62], [0.9, 24]], 2.2, 0.002);
+    this.hiss(o, t, 1.4, 'lowpass', [[0, 6200], [0.14, 980], [1.4, 70]], 1.8);
+    // 충격파가 지나간 뒤 귀에 남는 소리
+    this.tone(o, t + 0.12, 2, 'sine', [[0, 3300], [2, 3180]], 0.07, 0.1);
+  }
+  /** 발차기: 군화가 문짝을 밀어낸다 */
+  doorKick(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.9, 0, 0.3);
+    this.tone(o, t, 0.2, 'sine', [[0, 140], [0.2, 46]], 1.5);
+    this.hiss(o, t, 0.09, 'lowpass', [[0, 1700], [0.09, 260]], 1);
+    this.hiss(o, t + 0.09, 0.22, 'bandpass', [[0, 900], [0.22, 420]], 0.5, 4);
   }
 }

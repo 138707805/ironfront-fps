@@ -64,9 +64,13 @@ const BATCH = 6;
 export interface AaTarget extends Mover {
   readonly id: number;
   readonly plane: boolean;
+  /** 이 기체가 버티는 피해. 비우면 AA_HULL. */
+  readonly hull?: number;
 }
 export interface AaRound extends Round {
   readonly kind: AaKind;
+  /** 쏜 총열의 번호. 화면이 예광탄을 그 총구에서 뽑아낼 때만 쓴다. */
+  readonly barrel: number;
 }
 export type AaEvent =
   | { t: 'shot'; gun: AaNo; barrel: number; to: Vec3 }
@@ -97,11 +101,14 @@ export class AaPlayer {
   private readonly hull = new Map<number, number>();
   private readonly rng = mulberry32(88);
 
+  /** specs: 세 문의 제원. 비우면 가까운 하늘을 지키는 기본값이다. */
+  constructor(readonly specs: Readonly<Record<AaKind, AaSpec>> = AA_SPECS) {}
+
   get kind(): AaKind | null {
     return this.gun === null ? null : AA_KINDS[this.gun]!;
   }
   get spec(): AaSpec | null {
-    return this.kind && AA_SPECS[this.kind];
+    return this.kind && this.specs[this.kind];
   }
   get rack() {
     return this.gun === null ? null : this.racks[this.gun]!;
@@ -169,7 +176,7 @@ export class AaPlayer {
     for (const id of this.hull.keys()) if (!targets.some((t) => t.plane && t.id === id)) this.hull.delete(id);
   }
   private tend(r: (typeof this.racks)[number], gun: AaNo, dt: number): void {
-    const s = AA_SPECS[AA_KINDS[gun]!];
+    const s = this.specs[AA_KINDS[gun]!];
     // 쏘는 동안에는 식지 않는다
     if ((r.rest += dt) > AA_SEAT.rest || r.jam > 0) r.heat = Math.max(0, r.heat - s.cool * dt);
     r.cool = Math.max(r.cool - dt, -dt);
@@ -188,7 +195,7 @@ export class AaPlayer {
       r.rest = 0;
       const off = (): number => (this.rng() * 2 - 1) * s.spread;
       const d = dirFromAngles(this.yaw + off(), this.pitch + off());
-      this.rounds.push({ kind, ...eye, vx: d.x * s.speed, vy: d.y * s.speed, vz: d.z * s.speed, left: s.fuse ? this.fuse(targets) : s.life });
+      this.rounds.push({ kind, barrel, ...eye, vx: d.x * s.speed, vy: d.y * s.speed, vz: d.z * s.speed, left: s.fuse ? this.fuse(targets) : s.life });
       const k = rangeOf(s) * 0.6;
       this.events.push({ t: 'shot', gun, barrel, to: { x: eye.x + d.x * k, y: eye.y + d.y * k, z: eye.z + d.z * k } });
       if (--r.ammo <= 0) {
@@ -203,7 +210,7 @@ export class AaPlayer {
   }
   /** 한 발을 옮긴다. 아직 날고 있으면 true. */
   private fly(s: AaRound, dt: number, targets: readonly AaTarget[], solids: readonly Solid[]): boolean {
-    const spec = AA_SPECS[s.kind];
+    const spec = this.specs[s.kind];
     const from = { x: s.x, y: s.y, z: s.z };
     // 신관은 정한 때에 정확히 터진다: 한 걸음이 길면 그만큼만 간다
     const k = Math.min(dt, s.left);
@@ -218,11 +225,15 @@ export class AaPlayer {
     else if (wall) this.events.push({ t: 'ground', at });
     return false;
   }
+  /** 표적에 남은 몸. 맞은 적이 없으면 온전하다. */
+  hullOf(t: AaTarget): number {
+    return Math.max(0, this.hull.get(t.id) ?? t.hull ?? AA_HULL);
+  }
   private hurt(who: AaTarget, damage: number, at: Vec3): void {
     if (!damage) return;
     let down = false;
     if (who.plane) {
-      const left = this.hull.get(who.id) ?? AA_HULL;
+      const left = this.hull.get(who.id) ?? who.hull ?? AA_HULL;
       this.hull.set(who.id, left - damage);
       down = left > 0 && left <= damage;
       if (down) this.planes++;

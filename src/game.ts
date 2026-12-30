@@ -315,7 +315,7 @@ export class Game {
 
     this.input = new Input(canvas, {
       playing: () => this.phase === 'playing' && !this.panels.equipping && !this.landing.active && !this.cut,
-      seated: () => this.manned || this.six.airdrop.mounted,
+      seated: () => this.manned || this.six.airdrop.mounted || this.six.ops.trench.piloting,
       zoom: () => Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((fitFov(BASE_FOV, this.camera.aspect) * Math.PI) / 360),
       pause: () => this.pause(),
       mute: () => this.toggleMute(),
@@ -1059,7 +1059,7 @@ export class Game {
       const s = this.input.state;
       this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && s.mz > 0.3 && !s.fire && !s.ads && !this.shooting);
       this.input.look.x = this.input.look.y = 0;
-      if (!landing.active && !manned && !this.piloting) {
+      if (!landing.active && !manned && !this.piloting && !six.ops.trench.holding) {
         r.clearDepth();
         r.render(this.vm.scene, this.vm.camera);
       }
@@ -1816,6 +1816,8 @@ export class Game {
       strike: this.six.ops.strike.state(),
       defense: this.six.ops.defense.state(),
       modern: this.six.modern.state(),
+      trench: this.six.ops.trench.defense(),
+      cuas: this.six.ops.trench.cuasState(),
       graphics: graphics.state(),
       campaign6: this.six.state6(),
       campaign10: this.six.state10(),
@@ -2411,6 +2413,26 @@ export class Game {
     airdropPlayerFire: (on: boolean): boolean => this.six.airdrop.trigger(on),
     /** 앉은 대공포를 그 점에 겨눈다. 시한신관도 그 거리에 맞는다. 마우스를 움직이면 풀린다. */
     airdropPlayerAim: (x: number, y: number, z: number): boolean => this.six.airdrop.pointAt(x, y, z),
+    /** 앉은 포의 예상 요격점과 표적. 앉지 않았거나 하늘이 비면 null. */
+    aaLead: () => this.six.airdrop.aaLead(),
+    /* 참호전 (special-op-trench). 다른 판에서는 null이나 false, 빈 배열이다. */
+    /** 침투 드론을 띄운다. near면 가까운 참호 입구 앞에서 시작한다. 드론의 id를 돌려준다. */
+    trenchSpawnDrone: (kind?: 'wireless' | 'fiber', near = false) => this.six.ops.trench.spawnDrone(kind, near),
+    /** 나를 노리는 드론: 거리와 닿기까지 남은 시간이 가까운 차례 */
+    trenchIncoming: () => this.six.ops.trench.incoming(),
+    fpvLaunch: () => this.six.ops.trench.launch(),
+    fpvDetonate: () => this.six.ops.trench.detonate(),
+    fpvState: () => this.six.ops.trench.fpvState(),
+    /** 공격 드론을 그 자리(기본은 가장 가까운 적 진지의 6m 앞)로 옮긴다 */
+    fpvJump: (x?: number, y?: number, z?: number) => this.six.ops.trench.jumpDrone(x, y, z),
+    cuasState: () => this.six.ops.trench.cuasState(),
+    cuasSpawn: (kind: 'wireless' | 'fiber' = 'wireless') => this.six.ops.trench.spawnDrone(kind),
+    /** 재머 건의 방아쇠를 당긴 채로 두거나 놓는다 */
+    cuasJam: (on: boolean) => this.six.ops.trench.jam(on),
+    cuasShotgun: () => !!this.six.ops.trench.live && this.six.ops.trench.shotgun(),
+    cuasNet: () => !!this.six.ops.trench.live && this.six.ops.trench.netgun(),
+    cuasInterceptor: () => !!this.six.ops.trench.live && this.six.ops.trench.interceptor(),
+    cuasCdef: (on?: boolean) => !!this.six.ops.trench.live && this.six.ops.trench.cdef(on),
     /** 하늘 임무 HUD의 칸과 터치 단추가 지금 놓인 자리, 서로 겹친 짝 */
     hudReport: () => hudReport(),
     /** 제6막. 터렛을 그 각(라디안)으로 바로 돌린다. 비우면 가까운 적기의 예측 조준점이다. */

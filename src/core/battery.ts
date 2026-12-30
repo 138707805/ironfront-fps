@@ -6,6 +6,20 @@ import { damp, lerp, mulberry32, wrapAngle, type Vec3 } from './math';
 
 /** 적 수송기 편대가 지나는 길: 북(-z)에서 남(+z)으로. life는 하늘에 떠 있는 시간. */
 export const PASS = { y: 96, speed: 64, from: -230, life: 11, lead: 3.4 } as const;
+/** 편대의 비행로. glide: 멀리서는 이 기울기만큼 높이 떠 있다가 내려온다. reach: 아군 포대가 노리는 거리. */
+export interface Pass {
+  readonly y: number;
+  readonly speed: number;
+  readonly from: number;
+  readonly life: number;
+  readonly lead: number;
+  readonly glide?: number;
+  readonly reach?: number;
+}
+/** 내려오기 시작하는 곳: 전장에서 이만큼 앞에서 강하 고도에 닿는다 */
+const LEVEL = -260;
+/** 비행로의 z에서 강하 고도보다 얼마나 높이 떠 있는지 */
+export const climbOf = (way: Pass, z: number): number => Math.max(0, LEVEL - z) * (way.glide ?? 0);
 /** 나란히 나는 세 대의 자리 */
 export const TRIO = [[-2, 0, 0], [-26, 5, -30], [24, 3, -34]] as const;
 /** 아군 대공포 진지. 참호 앞에 둘, 길가 뒤에 둘. tracer는 예광탄의 색. */
@@ -46,6 +60,9 @@ export class Battery {
   private before = 0;
   private readonly rng = mulberry32(505);
 
+  /** way: 비행로, slots: 함께 나는 기체의 자리. 비우면 가까이 나타나는 세 대다. */
+  constructor(readonly way: Pass = PASS, readonly slots: readonly (readonly [number, number, number])[] = TRIO) {}
+
   /** 대공포가 떨어뜨린 수송기 수 */
   get downed(): number {
     return this.before + this.losses.lost;
@@ -60,7 +77,9 @@ export class Battery {
   private raid(kills: Readonly<Record<number, number>>, from = 0): void {
     this.t = from;
     this.before += this.losses.lost;
-    this.losses = new Losses(TRIO.map(([, y], id): LossPlan => ({ id, at: kills[id] ?? Infinity, side: 1, burn: 0.8, depth: PASS.y + y })));
+    // 먼 길을 오는 편대는 그만큼 늦게, 같은 자리에서 맞는다
+    const late = this.way.lead - PASS.lead;
+    this.losses = new Losses(this.slots.map(([, y], id): LossPlan => ({ id, at: (kills[id] ?? Infinity) + late, side: 1, burn: 0.8, depth: this.way.y + y })));
   }
   /** 다음 무리의 편대. 이미 하늘에 있으면 그대로 둔다. */
   pass(): void {
@@ -68,7 +87,7 @@ export class Battery {
   }
   /** 수송기 n대를 지금 맞힌다. 하늘이 비었으면 한 편대를 불러온다. 맞힌 수를 돌려준다. */
   strike(n = 1): number {
-    if (this.t < 0) this.raid({}, 2);
+    if (this.t < 0) this.raid({}, this.way.lead - 1.4);
     let hit = 0;
     while (hit < n && this.losses.strike() !== null) hit++;
     return hit;
@@ -79,20 +98,28 @@ export class Battery {
   }
   /** 수송기의 자리. 맞은 기체는 기운 쪽(동쪽)으로 미끄러지며 떨어진다. */
   plane(id: number): Vec3 {
-    const [x, y, back] = TRIO[id]!;
+    const { way } = this;
+    const [x, y, back] = this.slots[id]!;
     const t = this.losses.tumble(id);
-    return { x: x - (t?.x ?? 0), y: PASS.y + y + (t?.y ?? 0), z: PASS.from + this.t * PASS.speed + back - (t?.z ?? 0) };
+    const z = way.from + this.t * way.speed + back - (t?.z ?? 0);
+    // 높은 데서 맞은 기체도 땅에 닿을 때 터진다
+    return { x: x - (t?.x ?? 0), y: way.y + y + (t?.y ?? 0) + climbOf(way, z) * (1 + (t?.y ?? 0) / (way.y + y)), z };
+  }
+  /** 성한 기체의 속도 */
+  flow(id: number): { vx: number; vy: number; vz: number } {
+    const { way } = this;
+    return { vx: 0, vy: climbOf(way, this.plane(id).z) > 0 ? -(way.glide ?? 0) * way.speed : 0, vz: way.speed };
   }
 
   step(dt: number, drop: Airdrop): BatteryEvent[] {
     this.clock += dt;
     // 무리가 뛰어내릴 즈음 머리 위에 오도록 미리 나타난다
-    if (this.t < 0 && drop.wave < drop.waves && drop.next < PASS.lead && !drop.over) this.pass();
+    if (this.t < 0 && drop.wave < drop.waves && drop.next < this.way.lead && !drop.over) this.pass();
     const out: BatteryEvent[] = [];
     if (this.t >= 0) {
       this.t += dt;
       out.push(...this.losses.step(dt));
-      if (this.t > PASS.life && !TRIO.some((_, id) => this.losses.hit(id) && !this.losses.down(id))) this.t = -1;
+      if (this.t > this.way.life && !this.slots.some((_, id) => this.losses.hit(id) && !this.losses.down(id))) this.t = -1;
     }
     this.guns.forEach((g, i) => this.aim(g, i, dt, drop.over, out));
     return out;
@@ -101,9 +128,9 @@ export class Battery {
   private target(g: Gun, i: number): { at: Vec3; plane: boolean } {
     let at: Vec3 | null = null;
     if (this.t >= 0) {
-      for (let id = 0; id < TRIO.length; id++) {
+      for (let id = 0; id < this.slots.length; id++) {
         const p = this.plane(id);
-        if (this.losses.down(id) || Math.abs(p.z) > 210 || (at && Math.abs(at.z - g.z) <= Math.abs(p.z - g.z))) continue;
+        if (this.losses.down(id) || Math.abs(p.z) > (this.way.reach ?? 210) || (at && Math.abs(at.z - g.z) <= Math.abs(p.z - g.z))) continue;
         at = p;
       }
     }

@@ -25,8 +25,14 @@ export const MINE_KEY = 'Digit7';
 export const SHIELD_KEY = 'KeyR';
 export const AUTO_KEY = 'KeyT';
 export const NVG_KEY = 'KeyN';
+/** 참호의 안티드론 장비와 공격 드론 */
+export const CUAS_KEYS = { jammer: 'KeyJ', netgun: 'Digit3', shotgun: 'Digit4', interceptor: 'KeyT', cdef: 'KeyK', drone: 'KeyV', detonate: 'Space' } as const;
+/** 닫힌 문의 브리칭: 폭약과 발차기 */
+export const BREACH_KEY = 'KeyF';
+export const KICK_KEY = 'KeyB';
 /** 터치 단추가 대신하는 글쇠 */
 const KEYS_OF = [
+  ['t-jammer-gun', CUAS_KEYS.jammer], ['t-netgun', CUAS_KEYS.netgun], ['t-adshotgun', CUAS_KEYS.shotgun], ['t-interceptor', CUAS_KEYS.interceptor], ['t-cdef', CUAS_KEYS.cdef], ['t-fpv-drone', CUAS_KEYS.drone], ['t-fpv-detonate', CUAS_KEYS.detonate],
   ['t-defense-shield', SHIELD_KEY], ['t-defense-auto', AUTO_KEY], ['t-nvg', NVG_KEY],
   ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],
 ] as const;

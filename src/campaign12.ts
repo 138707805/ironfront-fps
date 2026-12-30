@@ -10,6 +10,7 @@ import type { Vec3 } from './core/math';
 import type { Game } from './game';
 import { AirdropFront } from './missions/airdrop';
 import { AntitankFront } from './missions/antitank';
+import type { TrenchFront } from './missions/trench';
 import type { MissionEnd, Seat, SkyMission } from './missions/base';
 import { BomberFront } from './missions/bomber';
 import { CqbFront } from './missions/cqb';
@@ -118,8 +119,8 @@ export class LastLight {
     return this.antitank.watcher;
   }
   /** 몸은 들판에 둔 채 다른 눈으로 보는 막: 자폭 드론과 직접 앉은 대공포 */
-  get eyes(): AntitankFront | AirdropFront | null {
-    return this.antitank.piloting ? this.antitank : this.airdrop.mounted ? this.airdrop : null;
+  get eyes(): AntitankFront | AirdropFront | TrenchFront | null {
+    return this.antitank.piloting ? this.antitank : this.airdrop.mounted ? this.airdrop : this.ops.trench.piloting ? this.ops.trench : null;
   }
   get cut(): boolean {
     return this.flow.phase === 'tank-intro';
