@@ -8705,4 +8705,11 @@ body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
   body[data-mountain][data-sky] #special-hud .warn {
     top: calc(126px + var(--st));
   }
+  /* 낮은 가로 화면: 감속 단추가 좌우 줄 단추와 겹치지 않도록 위로 올리고 줄 단추는 아래로 내린다 */
+  .touch #touch :is(#t-mountain-left, #t-mountain-right) {
+    --y: 8px;
+  }
+  .touch #touch #t-mountain-brake {
+    --y: 78px;
+  }
 }
