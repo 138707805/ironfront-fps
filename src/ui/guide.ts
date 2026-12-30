@@ -10,6 +10,10 @@ export class GuideUi {
   private readonly banner = $('banner');
   /** 이것들이 떠 있는 동안에는 팁이 기다린다 */
   private readonly urgent = ['trench-incoming', 'breach-prompt', 'breach-window'].map($);
+  /** 요소가 실제로 떠 있는지: trench-incoming은 show 클래스로, 나머지 둘은 hidden 속성으로 숨긴다 */
+  private static up(el: HTMLElement): boolean {
+    return el.classList.contains('warn') ? el.classList.contains('show') : !el.hidden;
+  }
   id: GuideId | null = null;
   /** 지금 떠 있는 팁 */
   private showing: GuideId | null = null;
@@ -31,7 +35,7 @@ export class GuideUi {
     }
     this.line.hidden = !live || !id;
     const css = getComputedStyle(this.banner);
-    const busy = !live || classList.contains('dead') || +css.opacity > 0.05 || this.urgent.some((el) => !el.hidden);
+    const busy = !live || classList.contains('dead') || +css.opacity > 0.05 || this.urgent.some(GuideUi.up);
     const on = this.clock.step(dt, live ? id : this.clock.id, busy);
     if (on && this.showing !== this.clock.id) {
       // 배너가 비워 둔 자리를 물려받는다. 그 자리는 어느 막에서도 다른 것과 겹치지 않는다.
