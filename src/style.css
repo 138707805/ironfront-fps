@@ -7033,7 +7033,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   :is(#cqb-hud, #special-hud) .hint {
     top: calc(50% - 53px);
   }
-  body:has(#banner.show) :is(#cqb-hud, #special-hud) .hint {
+  body:has(#banner.show, #timing-tip:not([hidden])) :is(#cqb-hud, #special-hud) .hint {
     visibility: hidden;
   }
   #airdrop-hud .msg {
@@ -7877,8 +7877,8 @@ body:not([data-sub="stealth"], [data-sub="tel"]) .keys .quiet,
     letter-spacing: -0.03em;
   }
   /* 배너가 표적의 이름표와 문 안내 자리에 뜨는 동안에는 그 둘을 접는다 */
-  body:has(#banner.show) :is(#cqb-hud, #special-hud) .lock-on b,
-  body:has(#banner.show) #cqb-hud .hint {
+  body:has(#banner.show, #timing-tip:not([hidden])) :is(#cqb-hud, #special-hud) .lock-on b,
+  body:has(#banner.show, #timing-tip:not([hidden])) #cqb-hud .hint {
     visibility: hidden;
   }
 }
@@ -9434,5 +9434,126 @@ body:not(.touch):has(#dialogue.show) #door-hp {
   #touch #t-kick {
     --x: 92px;
     --y: 256px;
+  }
+}
+/* ---------- v0.18.0: 단추의 한글 라벨, 한 줄 키 안내, 첫 진입 팁 ---------- */
+:is(#touch, #landing, .sys) button[data-label] {
+  align-content: center;
+}
+:is(#touch, #landing, .sys) button[data-label]::after {
+  content: attr(data-label);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 7px;
+  font: 800 11px/1 var(--num);
+  letter-spacing: -0.02em;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+:is(#touch, #landing) button[data-label] > :is(svg, b:only-child) {
+  margin-bottom: 13px;
+}
+#touch :is(#t-fire, #t-tank-fire, .big)[data-label]::after {
+  bottom: 14px;
+  font-size: 13px;
+}
+#touch :is(#t-fire, #t-tank-fire, .big)[data-label] > svg {
+  margin-bottom: 17px;
+}
+.sys #btn-pause[data-label]::after {
+  bottom: 3px;
+  font-size: 10px;
+}
+.sys #btn-pause svg {
+  margin-bottom: 9px;
+}
+body:not(.touch) .sys button[data-label]::after,
+.touch :is(#key-guide, #pause-key-guide),
+:is(#key-guide, #pause-key-guide, #timing-tip)[hidden] {
+  display: none;
+}
+#key-guide {
+  position: fixed;
+  z-index: 2;
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
+  max-width: calc(100vw - 12px);
+  padding: 1px 14px;
+  overflow: hidden;
+  font: 600 12px/1.35 var(--num);
+  color: #f6ecd8;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: rgba(10, 12, 18, 0.62);
+  pointer-events: none;
+}
+#pause-key-guide {
+  max-width: calc(100vw - 48px);
+  margin: 4px auto 0;
+  padding: 7px 16px;
+  font: 700 13.5px/1.5 var(--num);
+  color: var(--ink);
+  word-break: keep-all;
+  background: var(--amber);
+}
+#timing-tip {
+  position: fixed;
+  z-index: 2;
+  left: 50%;
+  translate: -50% -50%;
+  max-width: calc(100vw - 20px);
+  padding: 6px 18px;
+  font: 800 16px/1.4 var(--num);
+  color: var(--ink);
+  white-space: nowrap;
+  background: rgba(255, 190, 92, 0.95);
+  pointer-events: none;
+}
+@media (max-width: 760px), (max-height: 480px) {
+  #timing-tip {
+    padding: 4px 12px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 760px) {
+  /* 오른쪽의 공격 드론 단추를 비킨다 */
+  [data-sub="trench"] :is(#timing-tip, #banner) {
+    margin-left: -50px;
+  }
+  [data-view="dogfight"] #rotate-tip {
+    top: calc(244px + var(--st));
+  }
+  [data-view="dogfight"] #banner {
+    margin-top: 9px;
+  }
+  /* 두 줄짜리 자막과 맞닿지 않게 */
+  [data-sky="antitank"] #banner {
+    margin-top: -6px;
+  }
+}
+@media (max-height: 480px) {
+  :is([data-view="bomber"], [data-view="modern"]) #timing-tip {
+    margin-top: 11px;
+  }
+  /* 드론 시점은 위가 계기로 찼으므로 조준점 아래에 띄운다 */
+  [data-view="fpv"] #timing-tip {
+    top: calc(50% + 55px) !important;
+  }
+  [data-mountain="drop"] #banner {
+    margin-top: 10px;
+  }
+  [data-mountain="drop"] #timing-tip {
+    margin-top: 6px;
+  }
+}
+@media (min-width: 761px) and (min-height: 481px) {
+  [data-view="drop"] #timing-tip {
+    margin-top: 24px;
+  }
+  [data-sky="airdrop"] #banner {
+    margin-top: 46px;
   }
 }

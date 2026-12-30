@@ -16,7 +16,9 @@ import { CuasUi } from '../ui/cuas';
 import { SpecialUi, type SpecialHud } from '../ui/missions';
 import type { Figure } from '../view/soldiers';
 import type { TrenchView } from '../view/missions/trench';
-import { at2, r2, rnd, SkyMission } from './base';
+import { at2, r2, visual, SkyMission } from './base';
+
+const { next, rnd } = visual(0x7d0e);
 
 const ENV: Environment = { ...ENVIRONMENTS.overcast, label: '흐린 전선', rain: 0, fog: 0.0052, lowFog: 0.004, mist: 0.4 };
 const SAY: Record<Reaction, { line: string; shout: string }> = {
@@ -409,8 +411,8 @@ export class TrenchFront extends SkyMission<TrenchView> {
     for (const d of m.raid) if (!d.hot) this.puff(d, 0.45, true, d.mode === 'fall' || d.mode === 'lost', 0, 1.1);
     const q = m.fpv;
     if (q.state === 'crash') this.puff(q.at, 0.5, true, true, 0, 1.2);
-    for (const f of q.foes) if (f.hp <= 0 && f.kind !== 'squad' && Math.random() < 0.35) this.puff({ x: f.x, y: f.y + 1, z: f.z }, 1.7, true, Math.random() < 0.3, 0, 4);
-    if (m.tank.hp <= 0 && Math.random() < 0.4) this.puff({ x: -42, y: DEPTH + 1.8, z: 17 }, 1.6, true, false, 0, 4);
+    for (const f of q.foes) if (f.hp <= 0 && f.kind !== 'squad' && next() < 0.35) this.puff({ x: f.x, y: f.y + 1, z: f.z }, 1.7, true, next() < 0.3, 0, 4);
+    if (m.tank.hp <= 0 && next() < 0.4) this.puff({ x: -42, y: DEPTH + 1.8, z: 17 }, 1.6, true, false, 0, 4);
   }
   private drone(role: Reaction): TrenchDrone | null {
     return this.mission!.drones.find((d) => d.role === role && d.mode !== 'gone') ?? null;
@@ -442,9 +444,9 @@ export class TrenchFront extends SkyMission<TrenchView> {
     this.smoke = 0.05;
     const at = { x: TANK.to, y: DEPTH + 1.8, z: TANK.z };
     const hot = m.cooked < 0 || m.cooked < 9;
-    if (Math.random() < 0.8) this.puff({ x: at.x + rnd(0.7), y: at.y, z: at.z + rnd(0.7) }, m.cooked > 0 ? 2.6 : 1.5, true, hot, 0, 4);
+    if (next() < 0.8) this.puff({ x: at.x + rnd(0.7), y: at.y, z: at.z + rnd(0.7) }, m.cooked > 0 ? 2.6 : 1.5, true, hot, 0, 4);
     // 해치에서 뿜는 불기둥: 유폭 직전부터 몇 초
-    if (m.cooked > -0.8 && m.cooked < 2.4) for (let i = 0; i < 3; i++) this.game.fx.emit({ x: at.x + rnd(0.3), y: at.y + 0.3, z: at.z + rnd(0.3), vx: rnd(1.4), vy: 9 + Math.random() * 7, vz: rnd(1.4), life: 0.45, size: 1.4, grow: 1.6, color: i ? 0xff8a2c : 0xffe08a, add: 1 });
+    if (m.cooked > -0.8 && m.cooked < 2.4) for (let i = 0; i < 3; i++) this.game.fx.emit({ x: at.x + rnd(0.3), y: at.y + 0.3, z: at.z + rnd(0.3), vx: rnd(1.4), vy: 9 + next() * 7, vz: rnd(1.4), life: 0.45, size: 1.4, grow: 1.6, color: i ? 0xff8a2c : 0xffe08a, add: 1 });
   }
 
   private onTrench(e: TrenchEvent, m: TrenchDefense): void {

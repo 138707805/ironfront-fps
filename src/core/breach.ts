@@ -194,7 +194,6 @@ export class BreachMission extends CqbMission {
       this.finish(sim, d, 'shotgun', side);
       return;
     }
-    // 경첩을 노린 첫 발에 문이 먼저 부서지지는 않게 두 발째까지 버틴다
     this.harm(sim, d, hits.length * bulletDamage(weapon, dist), hits[0]!, side);
   }
   /** 문에 피해를 준다. 다 닳으면 부서져 열린다. */

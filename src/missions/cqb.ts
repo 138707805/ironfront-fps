@@ -12,7 +12,9 @@ import type { Mode } from '../core/mode';
 import { CAMPAIGN12, type Line, type Scene } from '../story';
 import { CqbUi } from '../ui/missions';
 import type { BunkerView } from '../view/missions/cqb';
-import { at2, r2, rnd, SkyMission } from './base';
+import { at2, r2, visual, SkyMission } from './base';
+
+const { rnd } = visual(0xb0c4);
 
 /** 이 근접전이 벌어지는 건물: 지도와 설계도, 서쪽 문의 x(그 안쪽에서만 소리가 울리고 손전등을 켠다), 적어 줄 말 */
 export interface CqbSite {

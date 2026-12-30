@@ -35,7 +35,7 @@ export class BunkerView {
 
   update(m: BreachMission, cam: THREE.PerspectiveCamera, lit: boolean, time: number): void {
     // 금이 간 문짝은 경첩에서 살짝 비틀린다
-    this.doors.update(m.doors, cam.position, (d) => ({ gone: m.wearOf(d).destroyed, twist: m.wearOf(d).stage === 2 ? 0.022 : 0 }));
+    this.doors.update(m.doors, cam.position, (d) => ({ gone: m.wearOf(d).destroyed, twist: m.wearOf(d).stage === 2 ? 0.035 : 0 }));
     this.breach.update(m, time);
     this.torch.visible = lit;
     this.torch.position.copy(cam.position);

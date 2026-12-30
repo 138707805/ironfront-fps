@@ -15,7 +15,9 @@ import { CAMPAIGN10, type Line, type Scene } from '../story';
 import { AirdropUi } from '../ui/missions';
 import type { AirdropView } from '../view/missions/airdrop';
 import type { Figure } from '../view/soldiers';
-import { at2, r2, rnd, SkyMission } from './base';
+import { at2, r2, visual, SkyMission } from './base';
+
+const { next, rnd } = visual(0xa1fa);
 
 /** 플레이어와 분대가 서는 참호 자리 */
 const POSTS = [[-7, 0], [-13, 1], [-20, 1], [9, 1], [15, 1], [22, 1], [28, 1], [-28, 1]] as const;
@@ -118,12 +120,12 @@ export class AirdropFront extends SkyMission<AirdropView> {
     game.sound.props(near === null ? null : 'transport', near ?? 0);
     // 머리 위 천이 바람에 펄럭이고 먼 데서 총성이 이어진다
     if ((this.windT -= dt) <= 0) {
-      this.windT = 0.5 + Math.random() * 0.7;
-      const j = drop.falling[Math.floor(Math.random() * drop.falling.length)];
+      this.windT = 0.5 + next() * 0.7;
+      const j = drop.falling[Math.floor(next() * drop.falling.length)];
       if (j) game.sound.flap(...game.distPan(j.x, j.y + 6, j.z));
     }
     if ((this.gunT -= dt) <= 0) {
-      this.gunT = 2.5 + Math.random() * 4;
+      this.gunT = 2.5 + next() * 4;
       game.sound.farGun(rnd(0.8));
     }
   }
@@ -232,7 +234,7 @@ export class AirdropFront extends SkyMission<AirdropView> {
         // 총구 앞으로 뿜는 불길. 예광탄은 화면 모듈이 탄의 실제 자리에 그린다.
         const far = Math.hypot(e.to.x - muzzle.x, e.to.y - muzzle.y, e.to.z - muzzle.z);
         const out = (kind === 'flak88' ? 34 : 13) / far;
-        for (let i = 0; i < (kind === 'flak88' ? 9 : 2); i++) fx.emit({ x: muzzle.x, y: muzzle.y, z: muzzle.z, vx: (e.to.x - muzzle.x) * out + rnd(2), vy: (e.to.y - muzzle.y) * out + rnd(2), vz: (e.to.z - muzzle.z) * out + rnd(2), life: 0.09 + Math.random() * 0.08, size: kind === 'flak88' ? 1.5 : 0.5, grow: 1.2, color: i % 2 ? 0xff8a2c : 0xffd27a, alpha: 0.95, add: 0.9, drag: 5 });
+        for (let i = 0; i < (kind === 'flak88' ? 9 : 2); i++) fx.emit({ x: muzzle.x, y: muzzle.y, z: muzzle.z, vx: (e.to.x - muzzle.x) * out + rnd(2), vy: (e.to.y - muzzle.y) * out + rnd(2), vz: (e.to.z - muzzle.z) * out + rnd(2), life: 0.09 + next() * 0.08, size: kind === 'flak88' ? 1.5 : 0.5, grow: 1.2, color: i % 2 ? 0xff8a2c : 0xffd27a, alpha: 0.95, add: 0.9, drag: 5 });
         if (kind === 'flak88') for (let i = 0; i < 10; i++) this.puff({ x: muzzle.x + rnd(0.5), y: muzzle.y + rnd(0.4), z: muzzle.z + rnd(0.5) }, 0.9, false, false, 0, 0.9);
         this.jolt(jolt);
         return sound.aagun(kind, e.barrel % 2 ? 1 : -1);
@@ -258,7 +260,7 @@ export class AirdropFront extends SkyMission<AirdropView> {
         return this.cloud(e.at);
       case 'ground':
         // 흙먼지와 김이 기둥으로 솟는다. 먼 착탄도 보이게 거리만큼 키운다.
-        for (let i = 0; i < 5; i++) fx.emit({ x: e.at.x + rnd(0.4), y: e.at.y + 0.1, z: e.at.z + rnd(0.4), vx: rnd(1), vy: 2 + i * 1.4, vz: rnd(1), life: 0.9 + Math.random() * 0.6, size: 0.6 + gap(e.at, aa.eye) * 0.004, grow: 1.6, color: i % 2 ? 0xb39c72 : 0xd8dcdc, alpha: 0.55, drag: 1.4 });
+        for (let i = 0; i < 5; i++) fx.emit({ x: e.at.x + rnd(0.4), y: e.at.y + 0.1, z: e.at.z + rnd(0.4), vx: rnd(1), vy: 2 + i * 1.4, vz: rnd(1), life: 0.9 + next() * 0.6, size: 0.6 + gap(e.at, aa.eye) * 0.004, grow: 1.6, color: i % 2 ? 0xb39c72 : 0xd8dcdc, alpha: 0.55, drag: 1.4 });
         return;
       case 'jam':
         return sound.overheat();
@@ -273,9 +275,9 @@ export class AirdropFront extends SkyMission<AirdropView> {
     const far = gap(at, this.aa.eye);
     const k = burstSize(far);
     fx.muzzle(muzzle.set(at.x, at.y, at.z), 13 * k, 0, 0.11);
-    for (let i = 0; i < 16; i++) fx.emit({ x: at.x + rnd(2.4 * k), y: at.y + rnd(1.8 * k), z: at.z + rnd(2.4 * k), vx: rnd(2.4 * k), vy: rnd(2 * k), vz: rnd(2.4 * k), life: 3.4 + Math.random() * 2, size: 3.4 * k, grow: 1.5, color: i % 3 ? 0x17171a : 0x34302e, alpha: 0.8, drag: 1.1 });
-    for (let i = 0; i < 8; i++) fx.emit({ x: at.x + rnd(k), y: at.y + rnd(k), z: at.z + rnd(k), vx: rnd(7 * k), vy: rnd(6 * k), vz: rnd(7 * k), life: 0.26 + Math.random() * 0.24, size: 2.6 * k, grow: 1.4, color: i % 2 ? 0xff7a22 : 0xffc05a, alpha: 0.95, add: 0.9, drag: 3 });
-    for (let i = 0; i < 14; i++) fx.emit({ x: at.x, y: at.y, z: at.z, vx: rnd(30 * k), vy: rnd(26 * k), vz: rnd(30 * k), life: 0.5 + Math.random() * 0.5, size: 0.4 * k, color: 0xffcf7a, add: 1, gravity: 12 });
+    for (let i = 0; i < 16; i++) fx.emit({ x: at.x + rnd(2.4 * k), y: at.y + rnd(1.8 * k), z: at.z + rnd(2.4 * k), vx: rnd(2.4 * k), vy: rnd(2 * k), vz: rnd(2.4 * k), life: 3.4 + next() * 2, size: 3.4 * k, grow: 1.5, color: i % 3 ? 0x17171a : 0x34302e, alpha: 0.8, drag: 1.1 });
+    for (let i = 0; i < 8; i++) fx.emit({ x: at.x + rnd(k), y: at.y + rnd(k), z: at.z + rnd(k), vx: rnd(7 * k), vy: rnd(6 * k), vz: rnd(7 * k), life: 0.26 + next() * 0.24, size: 2.6 * k, grow: 1.4, color: i % 2 ? 0xff7a22 : 0xffc05a, alpha: 0.95, add: 0.9, drag: 3 });
+    for (let i = 0; i < 14; i++) fx.emit({ x: at.x, y: at.y, z: at.z, vx: rnd(30 * k), vy: rnd(26 * k), vz: rnd(30 * k), life: 0.5 + next() * 0.5, size: 0.4 * k, color: 0xffcf7a, add: 1, gravity: 12 });
     const [d, pan] = this.game.distPan(at.x, at.y, at.z);
     sound.farBurst(d, pan);
   }
@@ -322,7 +324,7 @@ export class AirdropFront extends SkyMission<AirdropView> {
       case 'land':
       case 'crash': {
         const { x, z } = e.who;
-        for (let i = 0; i < 9; i++) fx.emit({ x: x + rnd(0.7), y: 0.2, z: z + rnd(0.7), vx: rnd(1.8), vy: 0.9 + Math.random(), vz: rnd(1.8), life: 1.2, size: 0.6, grow: 1.5, color: 0xb39c72, alpha: 0.42, drag: 1.8 });
+        for (let i = 0; i < 9; i++) fx.emit({ x: x + rnd(0.7), y: 0.2, z: z + rnd(0.7), vx: rnd(1.8), vy: 0.9 + next(), vz: rnd(1.8), life: 1.2, size: 0.6, grow: 1.5, color: 0xb39c72, alpha: 0.42, drag: 1.8 });
         sound.thud(...game.distPan(x, 0, z));
         if (e.t === 'land') ui.say('적 착지 — 방어선으로 다가온다', drop.time, 1.8);
         return;

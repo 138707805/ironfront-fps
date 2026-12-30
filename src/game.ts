@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { BreachMethod } from './core/breach';
+import { readTips, TipClock, TIPS_KEY } from './core/guide';
+import { GuideUi } from './ui/guide';
 import { APP_VERSION } from './version';
 import { Briefing } from './core/briefing';
 import { Ambient } from './core/ambient';
@@ -178,6 +180,7 @@ export class Game {
   private debriefing = false;
   private dinT = 0;
   private readonly panels: Panels;
+  private readonly guide = new GuideUi(new TipClock(readTips(load(TIPS_KEY)), (raw) => save(TIPS_KEY, raw)));
   private readonly tip = new RotateTip(load(KEY.tip) === 'off', () => save(KEY.tip, 'off'));
   private readonly tactics: Tactics;
   /** 고른 부착물. Sim과 함께 보므로 바꾸면 다음 스폰부터 달린다. */
@@ -1005,6 +1008,7 @@ export class Game {
     tide.draw(dt);
     (six.seat ?? six.sky)?.draw(dt, this.phase === 'playing' && !six.cut);
     this.tip.update(dt, this.phase === 'playing' && !six.cut);
+    this.guide.update(dt, this.phase === 'playing' && !six.cut, landing.active);
     if (this.phase === 'briefing') {
       const { cut, key } = this.story.briefing(this.briefing, this.layout.points, this.camera);
       if (cut) this.sound.radio();
@@ -1733,6 +1737,8 @@ export class Game {
       // 대본이 흐르는 동안 craft는 실제 뱃전의 자리다
       landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT },
       landingAct: this.boat.act.state(),
+      /** 화면 아래의 키 안내와 첫 진입 팁 */
+      guide: this.guide.state(),
       // campaign12 아래의 것과 같다. 하늘 막의 상태를 바로 읽는 검증 도구를 위한 지름길이다.
       airdrop: this.six.airdrop.state(),
       bomber: this.six.bomber.state(),
