@@ -102,7 +102,7 @@ export class Input {
   }
   setAds(on: boolean): void {
     this.state.ads = on;
-    for (const id of ['t-ads', 't-atk-zoom']) document.getElementById(id)!.setAttribute('aria-pressed', String(on));
+    for (const id of ['t-ads', 't-atk-zoom', 't-special-zoom']) document.getElementById(id)!.setAttribute('aria-pressed', String(on));
   }
 
   /** 배치 화면에서 커서를 쓰도록 잠금을 푼다. 일시정지로 이어지지 않게 먼저 표시를 지운다. */
@@ -318,9 +318,16 @@ export class Input {
       });
     };
     button('t-fire', () => this.trigger(), () => (s.fire = false));
-    for (const id of ['t-ads', 't-atk-zoom']) button(id, () => this.setAds(!s.ads));
+    for (const id of ['t-ads', 't-atk-zoom', 't-special-zoom']) button(id, () => this.setAds(!s.ads));
     for (const id of ['t-use', 't-aa-mount']) button(id, () => (this.pressed.use = true));
     button('t-atk-drone', () => (this.pressed.drone = true));
+    // 특수작전의 두 단추는 E·Q와 같다. E는 누르고 있는 일(설치, 레이저)에도 쓴다.
+    button('t-special-a', () => {
+      this.pressed.use = true;
+      this.keys.add(MG_KEY);
+    }, () => this.keys.delete(MG_KEY));
+    button('t-special-b', () => (this.pressed.pull = true));
+    button('t-special-fire', () => this.trigger(), () => (s.fire = false));
     button('t-atk-mine', () => (this.pressed.mine = true));
     // 문 앞의 두 갈래 안내는 마우스로도 손가락으로도 누른다
     for (const [id, key] of [['cqb-door-push', 'use'], ['cqb-door-pull', 'pull']] as const) {

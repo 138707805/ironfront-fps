@@ -18,7 +18,7 @@ const at = (m: THREE.Matrix4, x: number, y: number, z: number, rx = 0, ry = 0, r
 
 /** 색 넷: 차체, 어두운 차체, 밝은 차체, 식별 띠 */
 export type Paint = readonly [body: number, dark: number, light: number, mark: number];
-const OURS: Paint = [0x55697a, 0x3d4d5b, 0x6c8294, 0x3c9dff];
+export const OURS: Paint = [0x55697a, 0x3d4d5b, 0x6c8294, 0x3c9dff];
 export const THEIRS: Paint = [0x7a5a48, 0x563d31, 0x94705a, 0xff4c38];
 const STEEL = 0x25282b;
 

@@ -1,5 +1,5 @@
 import { makeBrain } from './ai';
-import { DOOR_H, DOORS, HALL, NEST, SECTORS, type DoorDef, type FoeDef, type SectorDef } from './bunkermap';
+import { BUNKER_PLAN, DOOR_H, foesOf, SECTORS, type CqbPlan, type DoorDef, type FoeDef, type SectorDef } from './bunkermap';
 import type { Point } from './conquest';
 import type { Rect } from './layout';
 import { clamp, yawTo, type Team, type Vec3 } from './math';
@@ -10,7 +10,7 @@ import { SMOKE } from './smoke';
 import { blocked, rayWorld, type Solid } from './solids';
 import { scatter } from './weapons';
 
-export { buildBunker, DOORS, NEST, SECTORS, type DoorDef, type SectorNo } from './bunkermap';
+export { BUNKER_PLAN, buildBunker, DOORS, foesOf, NEST, SECTORS, type CqbPlan, type DoorDef, type SectorNo } from './bunkermap';
 
 export const CQB = {
   /** 문이 다 열리거나 닫히는 시간, 이만큼 열려야 지나가고 내다본다 */
@@ -33,7 +33,7 @@ export const CQB = {
   mg: { gap: 0.085, burst: 14, rest: 1.25, damage: 22, spread: 1.5, blind: 7, range: 34, lag: 0.55 },
   outro: 3.4,
 } as const;
-export const CQB_TOTAL = SECTORS.reduce((n, s) => n + s.foes.length, 0);
+export const CQB_TOTAL = foesOf(BUNKER_PLAN);
 
 /* ---------- 문 ---------- */
 export type DoorState = 'closed' | 'opening' | 'open' | 'closing';
@@ -47,8 +47,7 @@ export class Door {
   t = 0;
   locked: boolean;
   dir: DoorDir = 'push';
-  /** 경첩이 달린 끝(벽을 따라 -쪽/+쪽)과 문짝이 돌아 나가는 쪽(벽의 -쪽/+쪽) */
-  hinge: 1 | -1 = -1;
+  /** 문짝이 돌아 나가는 쪽(벽의 -쪽/+쪽). 경첩은 문틀에 박혀 있어 바뀌지 않는다. */
   swings: 1 | -1 = 1;
   readonly solid: Solid;
 
@@ -57,6 +56,10 @@ export class Door {
     const { x, z, w, axis } = def;
     const [hx, hz] = axis === 'x' ? [w / 2, 0.07] : [0.07, w / 2];
     this.solid = { x0: x - hx, y0: 0, z0: z - hz, x1: x + hx, y1: DOOR_H, z1: z + hz, mat: 'metal' };
+  }
+  /** 경첩이 달린 끝(벽을 따라 -쪽/+쪽) */
+  get hinge(): 1 | -1 {
+    return this.def.hinge;
   }
   /** 지나갈 수 있고 너머가 보이는지 */
   get passable(): boolean {
@@ -77,10 +80,9 @@ export class Door {
     if (this.locked || open === (this.state === 'open' || this.state === 'opening')) return false;
     // 닫히던 문을 도로 열 때는 돌던 방향을 지킨다
     if (this.state === 'closed') {
-      const { across, along } = by ? this.sideOf(by) : { across: -1, along: 1 } as const;
+      const across = by ? this.sideOf(by).across : -1;
       this.dir = dir;
-      // 밀면 먼 쪽 경첩으로 저쪽에, 당기면 가까운 쪽 경첩으로 이쪽에 열린다
-      this.hinge = dir === 'push' ? (-along as 1 | -1) : along;
+      // 밀면 저쪽으로, 당기면 이쪽으로 열린다
       this.swings = dir === 'push' ? (-across as 1 | -1) : across;
     }
     this.state = open ? 'opening' : 'closing';
@@ -97,7 +99,7 @@ export class Door {
 /* ---------- 구역과 체크포인트 ---------- */
 const inside = (r: Rect, p: { x: number; z: number }): boolean => p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1;
 /** 그 자리가 속한 구역. 벙커 밖이면 null. */
-export const sectorAt = (p: { x: number; z: number }): SectorDef | null => SECTORS.find((s) => s.rooms.some((r) => inside(r, p))) ?? null;
+export const sectorAt = (p: { x: number; z: number }, sectors: readonly SectorDef[] = SECTORS): SectorDef | null => sectors.find((s) => s.rooms.some((r) => inside(r, p))) ?? null;
 
 /** 확보한 구역까지의 기록. 쓰러진 뒤 다시 하면 여기서 이어진다. */
 export interface Checkpoint {
@@ -135,7 +137,7 @@ interface Foe {
 
 /** 네 구역을 차례로 비우는 근접전. 적의 총싸움은 보병 전장(Sim)이 맡고, 여기서는 문·소리·구역만 다룬다. */
 export class CqbMission implements Mission {
-  readonly doors = DOORS.map((d) => new Door(d));
+  readonly doors: Door[];
   events: CqbEvent[] = [];
   /** 마지막으로 남긴 체크포인트 */
   saved: Checkpoint;
@@ -157,7 +159,8 @@ export class CqbMission implements Mission {
   /** 연막 뒤에 숨어 중앙 통로에 들어섰다 */
   private veiled = false;
 
-  constructor(from: Checkpoint = freshCheckpoint()) {
+  constructor(from: Checkpoint = freshCheckpoint(), readonly plan: CqbPlan = BUNKER_PLAN) {
+    this.doors = plan.doors.map((d) => new Door(d));
     this.saved = { ...from };
     this.run = { ...from };
     this.time = from.sec;
@@ -166,7 +169,8 @@ export class CqbMission implements Mission {
 
   /** 지금 비우는 구역. 다 끝냈으면 마지막 구역. */
   get sector(): SectorDef {
-    return SECTORS[Math.min(this.run.secured, SECTORS.length - 1)]!;
+    const { sectors } = this.plan;
+    return sectors[Math.min(this.run.secured, sectors.length - 1)]!;
   }
   get secured(): number {
     return this.run.secured;
@@ -266,7 +270,7 @@ export class CqbMission implements Mission {
     this.smokes = sim.smokeCount;
     for (const d of this.doors) if (d.def.gate === sector.no) d.locked = false;
     this.foes = [];
-    if (run.secured < SECTORS.length) return this.post(sim);
+    if (run.secured < this.plan.sectors.length) return this.post(sim);
     this.done = true;
     this.events.push({ t: 'done' });
   }
@@ -406,9 +410,9 @@ export class CqbMission implements Mission {
   /* ---------- 기관총 진지 ---------- */
   /** 중앙 통로를 훑는다. 연기 너머는 보지 못해 마지막으로 본 자리에 흩뿌린다. */
   private gun(sim: Sim, dt: number): void {
-    const { mg } = this;
+    const { mg, plan: { nest: NEST } } = this;
     const who = this.gunner;
-    if (!who) return;
+    if (!who || !NEST) return;
     // 사수는 자기 총 대신 거치된 총을 쏘고, 자리를 뜨지 않는다
     who.loadout.slot.mag = who.loadout.slot.reserve = 0;
     Object.assign(who, { x: NEST.x + 1.2, z: NEST.z, vx: 0, vz: 0, ads: 1 });
@@ -443,7 +447,8 @@ export class CqbMission implements Mission {
   /** 사수가 살아 있는 동안 연기에 가려 통로를 건넜는지 */
   private cross(sim: Sim): void {
     const p = sim.player;
-    if (this.run.crossed || this.sector.no !== 3) return;
+    const { hall: HALL, nest: NEST } = this.plan;
+    if (!HALL || !NEST || this.run.crossed || this.sector.no !== 3) return;
     if (!inside(HALL, p)) {
       this.veiled = false;
       return;

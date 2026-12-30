@@ -52,13 +52,13 @@ describe('여는 방향', () => {
       expect(d.swings, `${x} ${dir}`).toBe(dir === 'pull' ? mine : -mine);
     }
   });
-  it('경첩은 밀 때 먼 쪽 끝, 당길 때 가까운 쪽 끝이다', () => {
+  it('경첩은 밀든 당기든, 어느 쪽에 서든 문틀의 같은 기둥에 있다', () => {
     for (const z of [0.4, -0.4]) {
       const [push, pull] = [new Door(entry), new Door(entry)];
       push.set(true, 'push', { x: -48, z });
       pull.set(true, 'pull', { x: -48, z });
-      expect(pull.hinge).toBe(Math.sign(z));
-      expect(push.hinge).toBe(-Math.sign(z));
+      expect(pull.hinge).toBe(entry.hinge);
+      expect(push.hinge).toBe(entry.hinge);
     }
   });
   it('가로로 놓인 벽의 문도 같은 규칙을 따른다', () => {
@@ -93,7 +93,7 @@ describe('여는 방향', () => {
     d.set(false);
     d.step(CQB.swing * 0.3);
     d.set(true, 'push', { x: -45, z: -0.4 });
-    expect([d.dir, d.hinge, d.swings]).toEqual(['pull', 1, -1]);
+    expect([d.dir, d.hinge, d.swings]).toEqual(['pull', entry.hinge, -1]);
   });
   it('잠긴 문은 밀어도 당겨도 열리지 않는다', () => {
     const d = new Door(DOORS.find((q) => q.gate)!);

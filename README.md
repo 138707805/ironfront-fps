@@ -1,11 +1,12 @@
 # IRONFRONT
 
-브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.14.3) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
+브라우저에서 바로 실행되는 3D 거점전 FPS입니다. (v0.15.0) 분대원 6명과 함께 싸우며, 타이틀에서 캠페인, 다중 시점 상륙전, 두 자유 모드 중 하나를 고릅니다.
 
 - **작전 캠페인 「최후의 불빛 (OPERATION LAST LIGHT) — 연막·근접·장갑」**: 함포, 상륙, 대공포, 전차, 시가지, 공수 저지, 폭격기 터렛, 낙하산 강하, 공중전, 벙커, 대전차전, 절벽을 사흘로 잇는 12단계 캠페인입니다. 막을 끝낼 때마다 저장됩니다.
 - **다중 시점 상륙전 「쇠물결 (OPERATION IRON TIDE)」**: 같은 새벽을 구축함의 함포, 해변의 보병, 해안 대공포 세 자리에서 이어서 치릅니다.
 - **솔바크 시가전** (기본): A·B·C 거점을 뺏고, 적 티켓 200장을 먼저 0으로 만들면 이깁니다.
 - **해안 상륙작전 「OPERATION DAWN」**: 상륙정에서 내려 해변, 방벽, 절벽을 차례로 점령하면 이깁니다.
+- **특수작전 (베타)**: 공습 세 단계, 공습 방어, 참호와 드론, 대테러, 은밀 침투, 발사대 정찰. 막 고르기 시트의 맨 아래에서 바로 시작하고, 기록은 남기지 않습니다.
 
 **라이브**: https://ironfront-fps.pages.dev
 
@@ -47,6 +48,91 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 - **나무**: 잎 뭉치의 윤곽을 흩뜨리고 잎사귀 결을 넣었습니다.
 
 조작·판정·밸런스·맵 충돌은 그대로입니다.
+
+## v0.15.0에서 바뀐 것
+
+막 고르기 시트에 바로 시작하는 「특수작전 (베타)」 여덟 개를 넣고, 문이 경첩을 축으로 제대로 돌게 고쳤습니다. 제7막 세로 화면의 검은 띠도 없앴습니다. 열두 막의 순서, 해금, 저장 형식, 기록, 베타 스위치는 그대로입니다.
+
+### 특수작전 (베타)
+
+「작전 캠페인」을 누르면 뜨는 시트의 열두 막 아래에 있습니다. 베타 스위치와 상관없이 언제나 보이고, 누르면 바로 시작합니다. 끝나면 결과 카드에서 다시 하거나 타이틀로 돌아갑니다. 저장소에는 아무것도 쓰지 않습니다.
+
+| 작전 | 이기는 조건 | 지는 조건 |
+| --- | --- | --- |
+| 공습 1단계 · 곡사포 포격 | 표적 셋 파괴 | 시험탄 8발과 집중 사격 4번을 다 쓰고도 표적이 남음 |
+| 공습 2단계 · 미사일 공습 | 표적 셋 파괴 | 미사일 9발을 다 쓰고도 표적이 남음 |
+| 공습 3단계 · 자폭 드론 편대 | 표적 넷 파괴 | 드론 24대를 다 잃고도 표적이 남음 |
+| 공습 방어 · 세 파도 | 세 파도를 버팀 | 체력이나 진지 내구가 0 |
+| 참호 · 드론전 | 네 반응을 보고 동쪽 엄폐호의 덮개 밑에 닿음 | 쓰러짐 |
+| 대테러 작전 | 네 구역 확보 | 쓰러짐 |
+| 은밀 침투 · 폭탄 설치 | 탄약고를 폭파하고 탈출 | 쓰러짐, 들킨 뒤 75초 안에 설치하지 못함 |
+| 정찰 · 이동식 발사대 | 발사대를 격파하고 탈출 | 쓰러짐, 4분 30초가 지나 발사됨, 출격 셋을 다 씀 |
+
+### 단계별 공습
+
+관측 고지에서 적 진지를 내려다보며 화력을 부릅니다. 1단계를 이기면 결과 카드의 「다음 단계」로 2단계와 3단계를 이어서 합니다. 세 단계 모두 따로 시작할 수도 있습니다.
+
+- **곡사포**: 거리, 방위, 고각이 숫자로 뜹니다. 첫 발은 늘 빗나갑니다. 포대의 오차가 판마다 다르기 때문입니다. 시험탄이 떨어지면 「우 40 근 25」처럼 오차가 나오고, 그만큼 반대로 고친 뒤 집중 사격(10발)을 부릅니다. 포탄은 화면 밖에서 330m까지 솟아 6.2초 뒤에 떨어지고, 거리 쪽으로 9m, 옆으로 5.5m쯤 흩어집니다. 연료고와 탄약고는 이웃까지 연쇄로 터집니다.
+- **미사일**: 순항과 탄도가 정해진 차례로 나갑니다. 순항은 조준점을 따라가므로 맞을 때까지 표적을 겨눕니다. 요격탄이 붙으면 경보가 뜨고, 저고도(13m)로 내려가거나 기만체를 뿌려 떼어 냅니다. 저고도는 느립니다. 탄도 미사일은 기만체로만 요격을 피합니다.
+- **자폭 드론 편대**: 24대를 낮게 몰고 가 네 대씩 돌입시킵니다. 높이 날수록 방공망에 많이 드러납니다. 산개하면 한 줄기에 여럿이 맞지 않습니다.
+
+적 진지에서는 첫 탄착이나 접근을 알아챈 때부터 공습경보 사이렌이 울리고, 대공포 여섯 문의 예광탄과 요격탄 발사대 두 기가 날아오는 것을 실제로 겨눕니다. 화면에는 「적 공습경보 · 방공망 가동」이 뜹니다.
+
+### 공습 방어
+
+쌍열 대공포에 앉아 포탄 16발, 미사일 8발, 드론 18대를 차례로 맞습니다. 포탄은 쏘아 떨어뜨리기 어려우니 엄폐호로 숨습니다. 숨으면 피해가 8%로 줄지만 쏠 수 없습니다. 요격탄 여섯 발은 조준선에 가장 가까운 표적을 쫓습니다. 포신이 달아오르면 잠깐 쉬어야 합니다. 위쪽 칸에 진지 내구, 요격탄, 격추, 다음 착탄까지의 시간이, 그 아래에 파도 셋의 진행이 나옵니다.
+
+### 참호와 드론
+
+지그재그 참호를 따라 동쪽으로 갑니다. 덮개를 얹은 엄폐호가 여덟 군데 있고, 나를 노리는 드론은 밖에 나와 있을수록 자주 옵니다.
+
+| 있는 곳 | 바로 옆에서 드론이 터지면 (체력 100) |
+| --- | --- |
+| 참호 밖 | 82 (가까울수록 더 큼) |
+| 참호 | 16, 숙이면 7 |
+| 덮개 밑 | 0 |
+
+| 반응 | 벌어지는 일 |
+| --- | --- |
+| ① 대피 | 드론 소리에 두 병사가 참호를 뛰쳐나와 엄폐호로 달리고, 뒤에서 드론이 터집니다 |
+| ② 소총 | 사수 둘이 총구 섬광과 예광탄을 뿜어 드론을 떨어뜨립니다 |
+| ③ 전파총 | 부채꼴 전파와 재밍 소리에 드론이 비틀거리다 떨어집니다 |
+| ④ 전차 | 드론이 전차의 윗면에 꽂히고, 1.7초 뒤 유폭해 포탑이 날아갑니다. 불과 연기는 계속 남습니다 |
+
+나를 노리는 드론은 두 발이면 떨어집니다.
+
+### 대테러, 은밀 침투, 발사대 정찰
+
+- **대테러 작전**: 전갈 분대가 차지한 창고 사무동을 대테러 분대로 비웁니다. 로비, 사무 구역, 창고, 기계실에 문이 열다섯, 테러범이 열아홉입니다. 문, 구역, 소리, 적의 규칙은 제9막과 같은 코드를 씁니다.
+- **은밀 침투**: 경계 게이지가 가득 차면 들킵니다. 보초의 눈(34m까지, 숙이면 절반만 오름), 발소리(달리면 13m, 걸으면 5m, 숙이면 안 들림), 등불(9m)이 올리고, 눈에서 벗어나면 식습니다. 뒤에서 다가가면 소리 없이 제압합니다. 폭탄은 4초 동안 눌러 설치하고, 24m 밖에서 터뜨립니다. 그냥 두면 45초 뒤에 터집니다.
+- **발사대 정찰**: 발사대는 24초마다 숲길을 옮겨 다닙니다. 96m 안에서 레이저를 3.2초 대면 항공기가 오고, 9초 동안 계속 비춰야 명중합니다. 놓치면 돌아가고, 세 번까지 부릅니다. 마지막 30초에는 발사관이 섭니다.
+
+### 문
+
+문짝이 문틀의 정해진 기둥에 달린 경첩을 축으로 돕니다. 전에는 미는지 당기는지, 어느 쪽에 섰는지에 따라 경첩이 반대편 기둥으로 옮겨 가서, 같은 문이 다른 쪽에서 열리고 허공에서 도는 것처럼 보였습니다. 제9막과 대테러 작전이 같은 문을 씁니다.
+
+- 문마다 경첩 쪽(`hinge`)을 맵에 적어 두었습니다. 축은 문틀 안쪽 모서리이고 여닫는 내내 움직이지 않습니다. 닫히면 문틀을 꼭 채우고, 다 열리면 벽과 직각입니다. 밀면 반대쪽, 당기면 내 쪽으로 열리는 규칙은 그대로입니다.
+- 문틀과 경첩 기둥, 경첩 세 개를 따로 그립니다.
+- 문 위에 「열림」 「닫힘」 「잠김」과 여는 쪽 화살표, 램프가 있습니다. 잠기면 빨강, 닫히면 주황, 지나갈 수 있으면 초록입니다. 바닥에도 열리는 쪽으로 화살표가 있습니다.
+- 문틈으로 새는 빛이 열린 만큼 넓고 밝아집니다.
+- 안내 문구는 「E 문 열기 — 안쪽으로 · Q 바깥쪽으로」, 「E 문 닫기」, 「문 잠김 — 이 구역부터 비우세요」입니다.
+
+문의 시간, 소리, 노출, 잠금 규칙과 `E`, `Q` 키는 바꾸지 않았습니다.
+
+### 제7막의 검은 띠
+
+세로 화면(390×844)에서 마을을 가로지르던 검은 띠는 **강**이었습니다. 집결지 빛기둥도, 탐조등도, 그림자도 아닙니다. 빌드에서 하나씩 꺼 보니 빛기둥을 꺼도 띠는 남았고, 물을 끄자 사라졌습니다.
+
+제7막은 땅을 읽을 수 있게 달빛을 밝힌 환경(`MOONLIT`)을 씁니다. 그런데 물은 조명을 받지 않고 제 색으로 그리는 셰이더라 야간의 새까만 색 그대로 남았습니다. 의도한 연출이 아니어서 제7막의 물 색만 달빛에 맞춰 올렸습니다. 다른 야간 장면의 물은 그대로입니다.
+
+| 390×844, 고도 약 190m의 화면 휘도(0~255) | 전 | 지금 |
+| --- | --- | --- |
+| 강 | 14.6 | 40.5 |
+| 주변 땅(중앙값) | 66.2 | 65.3 |
+
+| 전 | 지금 |
+| --- | --- |
+| ![제7막 세로 화면: 검은 띠로 보이던 강](docs/screenshots/mobile-v150-river-before.jpg) | ![제7막 세로 화면: 달빛을 받은 강](docs/screenshots/mobile-v150-river.jpg) |
 
 ## v0.14.3에서 바뀐 것
 
@@ -317,7 +403,7 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 
 ### 문 여는 방향 (제9막)
 
-닫힌 문 앞에 서면 `E 안으로 밀기 · Q 밖으로 당기기`가 뜹니다. 휴대폰에서는 단추 두 개가 뜨고, 「문」 버튼은 밀기입니다.
+닫힌 문 앞에 서면 `E 안으로 밀기 · Q 밖으로 당기기`가 뜹니다. 경첩의 자리와 상태 표시는 v0.15.0에서 고쳤습니다. 휴대폰에서는 단추 두 개가 뜨고, 「문」 버튼은 밀기입니다.
 
 | | 안으로 밀기 | 밖으로 당기기 |
 | --- | --- | --- |
@@ -441,7 +527,7 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 
 ### 제5막 적 공수 저지
 
-해 질 녘 들판의 방어선입니다. 수송기가 지나가면 적 공수부대가 낙하산을 펴고 초속 3.3m로 내려옵니다. 바람에 흐르므로 발밑을 보고 겨눕니다.
+해 질 녘 들판의 방어선입니다. 수송기가 지나가면 적 공수병이 낙하산을 펴고 초속 3.3m로 내려옵니다. 바람에 흐르므로 발밑을 보고 겨눕니다.
 
 - 하늘에서 떨어뜨리면 「낙하 저지」이고, 땅에 닿으면 보통 적이 되어 방어선으로 걸어오며 쏩니다.
 - 착지한 적은 방어선(100)을 깎습니다. 멀리서는 초당 0.16, 코앞에서는 0.9입니다.
@@ -509,7 +595,7 @@ Vite, TypeScript, three.js로 만들었습니다. 그래픽은 전부 코드와 
 
 | 시점 | 하는 일 | 다음으로 넘어가는 때 |
 | --- | --- | --- |
-| 1. 해군 함포 | 해안에서 140m 떨어진 구축함에서 토치카 P1·P2·P3를 포격 | 셋을 모두 부수면 5초 컷신 뒤 상륙정으로 |
+| 1. 구축함 함포 | 해안에서 140m 떨어진 구축함에서 토치카 P1·P2·P3를 포격 | 셋을 모두 부수면 5초 컷신 뒤 상륙정으로 |
 | 2. 상륙 보병 | 캠페인 1막과 같은 규칙으로 교두보 A, 돌파구 B 점령 | B를 점령하면 공습 경보와 「대공포 탑승」 단추 |
 | 3. 대공포 사수 | 2연장 대공포로 적 공격기 세 편대(4·5·6기) 격추 | 15기를 모두 떨어뜨리면 완료 카드 |
 
@@ -702,6 +788,22 @@ npm run dev
 
 제10막의 세 단계에서 주로 쓰는 키는 1단계 `6`(드론), 2단계 좌클릭과 `R`(로켓), 3단계 `7`(지뢰)과 `5`·`G`(소이탄)입니다. v0.14.2에서 새로 생긴 키는 없습니다.
 
+특수작전에서 쓰는 조작입니다. 참호, 대테러, 은밀 침투, 발사대 정찰의 나머지는 맨 위 보병 표와 같습니다. 분대 명령과 정찰 드론은 없습니다.
+
+| 작전 | PC | 동작 | 모바일 |
+| --- | --- | --- | --- |
+| 공습 · 방어 | 마우스 | 조준 | 오른쪽 화면 드래그 |
+| 공습 1·2단계 · 방어 | 우클릭 | 확대 | 「확대」 버튼 |
+| 공습 1단계 | 좌클릭 / E / Q | 시험탄 / 집중 사격 / 새 표적 | 빨간 버튼 / 「집중」 / 「표적」 |
+| 공습 1단계 | WASD | 조준점 보정 | 왼쪽 스틱 |
+| 공습 2단계 | 좌클릭 / E / Q | 발사 / 저고도 / 분산 | 빨간 버튼 / 「저고도」 / 「분산」 |
+| 공습 3단계 | 좌클릭 / E / Q | 네 대 돌입 / 산개 / 낮게 | 빨간 버튼 / 「산개」 / 「낮게」 |
+| 공습 3단계 | W · S | 고도 | 왼쪽 스틱 위아래 |
+| 방어 | 좌클릭 누르고 있기 / E / Q | 대공포 / 엄폐 / 요격탄 | 빨간 버튼 / 「엄폐」 / 「요격」 |
+| 대테러 | E / Q | 문 밀기·닫기 / 당기기 | 문 단추 두 개, 「문」 버튼 |
+| 은밀 침투 | E 누르고 있기 / E | 폭탄 설치 / 제압, 폭파 | 「설치」 누르고 있기 / 「제압」, 「폭파」 |
+| 발사대 정찰 | E 누르고 있기 | 레이저 | 「레이저」 누르고 있기 |
+
 분대 명령 패널이 열려 있는 동안에도 계속 움직일 수 있고, 숫자키는 무기 전환 대신 명령을 고릅니다. 명령을 내리면 패널은 저절로 닫힙니다. 버튼을 마우스로 누를 수 있게 그동안 시점은 멈춥니다. 점수판은 일시정지 화면의 「점수판」으로도 열 수 있습니다.
 
 마우스 잠금을 브라우저가 거부해도 게임은 그대로 진행됩니다.
@@ -786,23 +888,29 @@ src/core/   순수 게임 규칙 (DOM·three.js 없음, 테스트 대상)
             barrage 함대의 일제 사격과 유폭 · drophit 내 수송기 피격과 더 떨어지는 편대기 · aaplayer 직접 타는 대공포 3종
             armada 대규모 공수 편대와 낙하산 무리 · landingwave 상륙정 물결·먼 함대·연막과 포격 일정 · atescale 제10막의 3단계 보정
             landingassault 램프·병력 돌격·사격 · backlight 제6막의 역광 보정 · hudsafe HUD의 겹침 계산과 표식의 자리
+            special 특수작전 여덟 개의 목록 · strike 적 진지와 방공망 · artillery 곡사포 · missile 미사일 · swarm 드론 편대
+            defense 공습 방어의 세 파도 · trench 네 반응과 노리는 드론 · trenchmap 참호 맵
+            watch 보초의 눈과 경계 게이지 · stealth 폭탄 설치 · tel 이동식 발사대 · opsmap 적 진영과 발사 진지 맵
+            doorleaf 문짝의 경첩 축·각도·표시 · depotmap 대테러 작전의 건물
             slidejump 슬라이딩 점프의 보너스·상한·쿨다운·착지 감쇠 · threat 적 표시의 분류·시야·세기
             hdri HDRI의 자리·폴백·환경광 세기 · grading 프리셋별 컬러 그레이딩
 src/view/   three.js 렌더링: 월드, 바다·상륙정·토치카(coast), 하늘, 날씨, 병사, 1인칭 무기, 효과, 명령·정찰 표식, 중계기, 구축함·잔해·구덩이(naval), 대공포·공격기(aa), 전차와 추격 카메라(tank), 전차 전선(front), 비행기·낙하산(planes), 구름바다와 먼 땅(sky)
             연기(smoke), HDRI 하늘과 환경맵(hdri), 후처리(post), 상륙정을 훑는 탐조등(searchlights), 상륙 물결과 먼 함대(landingwave), 램프에서 내린 병력과 옆 모래밭의 적진(assault)
-src/view/missions/  제5~10막의 장면. 막에 들어갈 때 동적 import로 내려받는다
+            문짝·문틀·표시(doors), 탄·연기·구덩이(ordnance)
+src/view/missions/  제5~10막과 특수작전의 장면. 들어갈 때 동적 import로 내려받는다
 src/ui/     HUD, 분대 명령·점수판·장비 설정, 브리핑·무전·작전 기록·엔딩 화면
             campaign 캠페인 화면 · briefmap 전술 지도 SVG · overlays 뒤로가기로 창 닫기 · tabs 탭
             multiview 다중 시점의 조준경·대공포 HUD와 완료 카드
-            campaign12 캠페인 시트·컷신·막 카드·통합 엔딩 · tank 전차 HUD · missions 제5~10막의 HUD · landing 상륙 90초의 HUD · hudsafe 겹침 재기와 가로 화면 권유
+            campaign12 캠페인 시트·컷신·막 카드·통합 엔딩 · tank 전차 HUD · missions 제5~10막의 HUD · landing 상륙 90초의 HUD · hudsafe 겹침 재기와 가로 화면 권유 · special 특수작전의 목록·HUD·결과 카드
 src/story.ts  세계관·캠페인·일지 글과 브리핑 카메라 (순수 데이터)
 src/input.ts  키보드·마우스·터치    src/audio.ts  사운드 합성
 src/game.ts   루프, 카메라, 화면 상태    src/multiview.ts  다중 시점 상륙전의 진행
 src/campaign12.ts  12단계 캠페인의 진행과 저장    src/tankfront.ts  전차 막의 진행(규칙과 화면·소리 잇기)
-src/missions/  제5~10막의 진행: 입력 → 규칙(core) → 화면·HUD·소리
+src/special.ts  특수작전의 시작·결과·이어 하기
+src/missions/  제5~10막과 특수작전의 진행: 입력 → 규칙(core) → 화면·HUD·소리
 src/landingfront.ts  상륙 90초의 진행(대본과 화면·소리·입력 잇기)
 src/beach.ts  해변의 저항과 첫 파도의 진행    public/hdri/  노을 HDRI와 출처
-tests/      Vitest 1638개 (v0.10.1까지 898 + v0.11.0 119: v110-throwables 24 · atdrone 23 · door 22 · atmine 21 · incendiary 15 · flash 14 + v0.12.0 14: v120-assault + v0.13.0 10: v130-touch + v0.14.0 178: v140-aaplayer 49 · landingact 42 · drophit 22 · qte 20 · duck 17 · barrage 16 · extra-loss 12 + v0.14.1 138: v141-slidejump 50 · threat 39 · jump 31 · hitarc 18 + v0.14.2 132: v142-landingwave 42 · escalation 38 · armada 35 · hud 17 + v0.14.3 149: v143-hud 41 · landingassault 34 · chapters 29 · ballistics 26 · backlight 19)
+tests/      Vitest 1792개 (v0.10.1까지 898 + v0.11.0 119: v110-throwables 24 · atdrone 23 · door 22 · atmine 21 · incendiary 15 · flash 14 + v0.12.0 14: v120-assault + v0.13.0 10: v130-touch + v0.14.0 178: v140-aaplayer 49 · landingact 42 · drophit 22 · qte 20 · duck 17 · barrage 16 · extra-loss 12 + v0.14.1 138: v141-slidejump 50 · threat 39 · jump 31 · hitarc 18 + v0.14.2 132: v142-landingwave 42 · escalation 38 · armada 35 · hud 17 + v0.14.3 149: v143-hud 41 · landingassault 34 · chapters 29 · ballistics 26 · backlight 19 + v0.15.0 154: v150-strike 40 · infil 26 · trench 25 · door 24 · defense 20 · special 11 · depot 8)
 ```
 
 `core`가 매 프레임 이벤트(발사, 명중, 점령 등)를 내보내고 `view`·`ui`·`audio`가 받아 표현합니다. 맵은 시가전이 `layout.ts`, 해안이 `landmap.ts`, 제5·7막의 들판이 `fieldmap.ts`, 제9막의 벙커가 `bunkermap.ts`, 제10막의 교차로가 `crossmap.ts`이고, 각 파일 한 곳에서 충돌, 그래픽, 미니맵, 길찾기가 모두 만들어집니다.
@@ -852,6 +960,19 @@ tests/      Vitest 1638개 (v0.10.1까지 898 + v0.11.0 119: v110-throwables 24 
 | 제9막 HUD | `cqb-hud`, `cqb-sector`, `cqb-enemies`, `cqb-objective`, `cqb-hint`, `cqb-hp`, `cqb-msg`, `cqb-warn`, `touch-use` |
 | 제10막 HUD | `atk-hud`, `atk-reticle`, `atk-sight`(겨눈 부위와 거리), `atk-hit`, `atk-rockets`, `atk-reload`, `atk-wave`, `atk-targets`, `atk-objective`, `atk-hp`, `atk-msg`, `atk-warn` |
 | 제10막 터치 | `touch-atk-fire`, `touch-atk-zoom` |
+
+v0.15.0에서 늘어난 것은 다음과 같습니다. 예전 이름은 모두 그대로입니다.
+
+| 화면 | `data-testid` |
+| --- | --- |
+| 막 고르기 시트 | `special-ops`(묶음), `special-op-airstrike-1`, `special-op-airstrike-2`, `special-op-airstrike-3`, `special-op-defense`, `special-op-trench`, `special-op-ct`, `special-op-stealth`, `special-op-tel` |
+| 특수작전 HUD | `special-hud`, `special-panel`, `special-stage`, `special-count`, `special-cover`(「노출」 「참호」 「덮개 밑」), `special-objective`, `special-data`, `special-gauge`, `special-steps`, `special-warn`, `special-hint`, `special-hp`, `special-msg` |
+| 조준과 표식 | `special-reticle`, `special-lead`, `special-hit`, `special-goal`, `special-foe` |
+| 터치 | `touch-special-fire`, `touch-special-zoom`, `touch-special-a`(PC의 `E`), `touch-special-b`(PC의 `Q`) |
+| 결과 카드 | `special-result`, `special-result-title`, `special-stats`, `special-retry`, `special-next`(공습 1·2단계에서 이겼을 때만), `special-quit` |
+| 문 | `door-state-<문 id>`(가까운 문의 상태. `data-state="open"` · `"closed"` · `"locked"`) |
+
+대테러 작전의 HUD는 제9막과 같은 `cqb-*`입니다. 특수작전을 하는 동안 `document.body.dataset.sub`는 `strike-1`~`strike-3`, `defense`, `trench`, `stealth`, `tel`입니다.
 
 v0.14.3에서 늘어난 것은 다음과 같습니다. 예전 이름은 모두 그대로입니다.
 
@@ -1046,6 +1167,29 @@ v0.12.0에서 다음이 늘었습니다. 드론을 모는 동안 `document.body.
 //                                                                           // spot은 'top' | 'rear' | 'side' | 'front' | null
 ```
 
+v0.15.0에서 `special`이 늘고, `cqb.doors`의 항목에 넷이 더해졌습니다. 예전 키는 모두 그대로입니다.
+
+```js
+// special: { active, id, no, title, stage, sec, step,                       // id: 'special-op-…' | null, stage: 공습의 단계
+//            state: 'idle' | 'playing' | 'won' | 'lost', phase, … }         // 아래는 하는 작전의 것만 더해진다
+// 공습   { aim, siren, tracers, samsFired, samsUp, intercepted, evaded, impacts, craters, chains,
+//          targets: [{ id, name, hp, alive, x, z }], destroyed,
+//          artillery: { bearing, range, elevation, mark, correction: { right, over }, last, probes, volleys, shells },
+//          missiles: { left, next, launched, hits, lost, low, chaff, chased, decoys, flying },
+//          drones: { total, left, flying, diving, sent, hits, downed, spread, altitude, distance } }  // 그 단계의 것 하나만
+// 방어   { wave, waveName, results, siren, hp, base, cover, covered, heat, overheated,                // base: 진지 내구 0~100
+//          interceptors, left, shots, downed, bySam, leaked, craters, foes: [{ id, kind, eta }] }     // results: 파도마다 'won' | null
+// 참호   { hp, cover: 'open' | 'trench' | 'roof', hunted, struck, seen, droneCount, spawned, downed, drones: [{ role, mode }],
+//          reactions: { flee:   { seen, running, sec, count, runners },
+//                       rifle:  { seen, running, sec, count, shots },
+//                       jammer: { seen, running, sec, count, jamming, wobble },
+//                       tank:   { seen, running, sec, count, burning, cooked } } }
+// 대테러 { hp, sector, name, sectors, secured, left, killed, total, exposure, foes, doors: { total, open, locked } }
+// 잠입   { hp, alert: { level, peak, alarm, light, seen, guards, takedowns }, plant, fuse, lockdown, bomb, goal, exit }
+// 정찰   { hp, alert, tel: { x, y, z, moving, erect, destroyed, dist, clear }, laser: { on, lock }, eta, sorties, countdown, exit }
+// cqb.doors: [{ …, hinge: 1 | -1, open: 0~1, sign: 'open' | 'closed' | 'locked', exposed }]           // hinge: 벽을 따라 +쪽 기둥인지 -쪽인지
+```
+
 v0.14.3에서 다음이 늘었습니다. 예전 키는 모두 그대로입니다.
 
 ```js
@@ -1184,6 +1328,23 @@ v0.14.2에서 `drop.formation`, `airdrop.fleet`, `landing.wave`, `antitank.escal
 | `completeAA()` | 남은 편대를 모두 격추하고 완료 카드로 넘어간다 |
 | `skipMultiviewCut()` | 전환 컷신을 건너뛴다 |
 | `multiviewAgain()` | 완료 카드에서는 처음부터, 실패 카드에서는 그 시점부터 다시 한다 |
+
+v0.15.0에 늘어난 함수입니다.
+
+| 함수 | 하는 일 |
+| --- | --- |
+| `specialOp(id)` | 여덟 작전 가운데 하나를 바로 시작한다. 없는 id면 `false` |
+| `specialStage(n)` | 공습 1·2·3단계를 시작한다 |
+| `specialAim(id?)` | 공습은 조준점을 그 표적에(비우면 남은 첫 표적), 방어는 포구를 가장 급한 표적에, 정찰은 레이저를 발사대에 |
+| `specialFire()` | 공습은 발사, 방어는 요격탄, 잠입과 정찰은 다음 국면 |
+| `specialAdvance()` | 지금 국면을 넘긴다. 결과 카드에서는 다음 단계나 다시 하기 |
+| `specialComplete()`, `specialRetry()` | 바로 이기기, 처음부터 다시 |
+| `specialDamage(n)`, `specialHide(on?)`, `specialAlert(n)` | 피해 주기, 방어의 엄폐, 잠입·정찰의 경계 올리기 |
+| `trenchScene(kind)` | `'flee'` · `'rifle'` · `'jammer'` · `'tank'`. 그 반응이 보이는 자리로 옮겨 처음부터 보여 준다. 참호 밖에서 부르면 작전부터 시작한다 |
+| `defenseWave(n)` | 방어의 n번째 파도(1~3)를 시작한다 |
+| `cqbDoorInfo()` | 문마다 `{ id, axis, w, hinge, swings, dir, state, sign, locked, open, angleDeg, pivot, tip, gap }`. `pivot`은 경첩 축, `tip`은 손잡이 쪽 끝, `gap`은 문틈(m) |
+
+대테러 작전에서는 `cqbOpenDoor`, `cqbKill`, `cqbNextSector`, `completeCqb`도 그대로 됩니다. 문의 축은 `cqbOpenDoor('entry')` 앞뒤의 `cqbDoorInfo()`에서 `pivot`이 같은지로 봅니다.
 
 v0.14.3에 늘어난 함수입니다.
 
@@ -1543,9 +1704,39 @@ v0.14.3은 상륙 90초 가운데 열 자리를, 해변은 네 자리에서 여�
 
 앱 본체 JS는 702.53 kB(gzip 258.93 kB)입니다. 새 의존성은 없습니다.
 
+v0.15.0은 특수작전마다 사격, 요격, 폭발이 한창일 때 잰 최댓값입니다. 목표는 전과 같습니다(110 / 35만 이하).
+
+| 단계 | PC 1280×720 | 모바일 844×390 |
+| --- | --- | --- |
+| 공습 1단계 | 30 / 55,426 | 39 / 74,442 |
+| 공습 2단계 | 33 / 54,026 | 34 / 53,962 |
+| 공습 3단계 | 29 / 56,080 | 30 / 56,944 |
+| 공습 방어 | 58 / 100,486 | 57 / 94,648 |
+| 참호 · 드론전 | 73 / 166,144 | 72 / 158,774 |
+| 대테러 작전 | 58 / 88,984 | 58 / 88,984 |
+| 은밀 침투 | 79 / 132,770 | 80 / 129,036 |
+| 이동식 발사대 | 66 / 136,052 | 68 / 135,254 |
+| 제9막 벙커 (새 문) | 62 / 97,182 | 62 / 97,182 |
+
+앱 본체 JS는 825.38 kB(gzip 304.05 kB)입니다. 특수작전의 장면은 들어갈 때 따로 받습니다(공습 7.2, 방어 3.5, 참호 3.4, 잠입·정찰 5.1 kB). 새 의존성은 없습니다.
+
 ## 스크린샷
 
 장면은 위의 `debug` 함수로 재현했습니다.
+
+### v0.15.0
+
+| | |
+| --- | --- |
+| ![막 고르기 시트의 특수작전 여덟 개](docs/screenshots/pc-v150-ops.jpg) | ![공습 1단계: 집중 사격과 거리·방위·고각·오차](docs/screenshots/pc-v150-artillery.jpg) |
+| ![공습 2단계: 순항 미사일을 쫓는 요격탄과 경보](docs/screenshots/pc-v150-missile.jpg) | ![공습 3단계: 적 진지로 들어가는 드론 편대](docs/screenshots/pc-v150-swarm.jpg) |
+| ![공습 방어: 드론 편대를 막는 쌍열 대공포](docs/screenshots/pc-v150-defense.jpg) | ![참호 ① 대피: 엄폐호로 달리는 병사와 터지는 드론](docs/screenshots/pc-v150-flee.jpg) |
+| ![참호 ② 소총: 드론을 쏘는 사수 둘](docs/screenshots/pc-v150-rifle.jpg) | ![참호 ③ 전파총: 부채꼴 전파에 비틀거리는 드론](docs/screenshots/pc-v150-jammer.jpg) |
+| ![참호 ④ 전차: 유폭으로 날아가는 포탑](docs/screenshots/pc-v150-tank.jpg) | ![대테러 작전: 경첩 쪽으로 열린 정문과 초록 램프](docs/screenshots/pc-v150-ct.jpg) |
+| ![닫힌 문: 문 위의 상태와 화살표, 주황 램프](docs/screenshots/pc-v150-door.jpg) | ![은밀 침투: 경계 게이지와 등불 아래의 보초](docs/screenshots/pc-v150-stealth.jpg) |
+| ![발사대 정찰: 레이저로 비춘 이동식 발사대](docs/screenshots/pc-v150-tel.jpg) | ![가로 휴대폰: 참호와 전파총](docs/screenshots/land-v150-jammer.jpg) |
+| ![세로 휴대폰: 곡사포 보정](docs/screenshots/mobile-v150-artillery.jpg) | ![세로 휴대폰: 미사일을 막는 공습 방어](docs/screenshots/mobile-v150-defense.jpg) |
+| ![가로 휴대폰: 문 앞의 두 단추](docs/screenshots/land-v150-door.jpg) | |
 
 ### v0.14.3
 
@@ -1737,6 +1928,15 @@ v0.14.3은 상륙 90초 가운데 열 자리를, 해변은 네 자리에서 여�
 | ![돌격소총 조준 사격](docs/screenshots/pc-firing-ads.jpg) | |
 
 ## 알려진 한계
+
+- v0.15.0의 참호에서 네 반응은 정해진 길목에 닿으면 정해진 순서로 한 번씩 벌어집니다. 반응하는 병사와 전차는 내가 쏘거나 도와도 결과가 달라지지 않습니다. 스스로 길을 찾고 쏘아 떨어지는 것은 나를 노리는 드론뿐입니다.
+- 공습과 방어에서는 자리에서 움직이지 못합니다. 3단계는 편대를 따라가는 시점입니다.
+- 참호에는 적 보병이 없습니다. 드론만 노립니다.
+- 특수작전은 기록과 난이도 선택이 없고, 도중에 나가면 처음부터입니다.
+- 특수작전의 난이도는 자동 시험과 단순한 봇으로만 맞췄습니다. 사람이 해 보며 다듬지는 못했습니다.
+- 앱 본체 JS가 123 kB(gzip 45 kB) 늘었습니다. 장면은 따로 받지만 규칙과 진행은 본체에 있습니다.
+- 가로 화면의 제7막에서 집결지 표식이 착지 안내와 잠깐 겹치는 것은 이번에도 고치지 않았습니다.
+- v0.15.0은 헤드리스 소프트웨어 렌더러와 터치 흉내로만 확인했습니다. 실제 휴대폰에서 60fps가 나오는지, 새 합성음(사이렌, 프로펠러, 재밍)이 귀에 어떻게 들리는지는 확인하지 못했습니다.
 
 - v0.14.3에서 상륙정이 내린 병력과 비탈의 토치카 여섯은 보이고 들리기만 합니다. 쓰러지지 않고, 플레이어를 쏘거나 돕지 않고, 서로 이기지도 않습니다. 싸움터 옆 모래밭에 있어 정면만 보면 잘 보이지 않습니다.
 - 상륙정이 처음 모래에 닿는 때는 38초이고 우리 배는 86.6초입니다. 여러 척이 한꺼번에 닿지 않고 차례로 닿습니다.

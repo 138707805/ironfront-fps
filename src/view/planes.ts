@@ -4,7 +4,7 @@ import { GeoBuilder, NOISE_GLSL } from './build';
 import { canvasTexture } from './textures';
 
 /** 새 막들에 나오는 기체. 모두 가상의 저폴리 모양이고 기수가 -z다. */
-export type Hull = 'fighter' | 'raider' | 'bomber' | 'transport';
+export type Hull = 'fighter' | 'raider' | 'bomber' | 'transport' | 'kamikaze' | 'quad';
 type Station = readonly [at: number, a: number, b: number, offA?: number, offB?: number];
 type Axis = 'x' | 'y' | 'z';
 
@@ -228,7 +228,33 @@ export const PROPS: Record<Hull, readonly (readonly [x: number, y: number, z: nu
   raider: [[0, 0, -4.1, 1.7]],
   bomber: [[-10, 0.35, -5.1, 2], [-5.2, 0.15, -5.5, 2], [5.2, 0.15, -5.5, 2], [10, 0.35, -5.1, 2]],
   transport: [[-4.4, 0, -4.7, 2], [4.4, 0, -4.7, 2]],
+  kamikaze: [[0, 0.06, 1.62, 0.62]],
+  quad: [],
 };
+
+/** 자폭 드론: 세모꼴 날개, 뭉툭한 탄두, 등 뒤에서 미는 프로펠러 */
+function kamikazeGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.2);
+  const [P, D] = [0x8d9086, 0x41464a];
+  b.tube(0, 0, -0.1, 0.27, 2.5, P, 8, 0.22).tube(0, 0, -1.55, 0.26, 0.5, 0xa8482c, 8, 0.1).tube(0, 0.06, 1.36, 0.16, 0.42, D, 8);
+  for (const s of [-1, 1]) {
+    // 뒤로 크게 젖힌 날개를 세 조각으로 쌓는다
+    b.b(s * 0.55, 0, 0.5, 0.9, 0.09, 1.7, P, 0, -s * 0.42).b(s * 1.2, 0, 0.9, 1, 0.07, 1, P, 0, -s * 0.5).b(s * 1.72, 0.24, 1.2, 0.07, 0.62, 0.62, D);
+  }
+  return b.build();
+}
+/** 네 날개 드론. 몸통 아래에 탄두를 매달았고 원반 넷이 돈다. */
+function quadGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(false, 0.2);
+  b.b(0, 0, 0, 0.3, 0.13, 0.5, 0x33383f).b(0, 0.1, 0.05, 0.18, 0.08, 0.26, 0x565e68).tube(0, -0.14, -0.12, 0.075, 0.56, 0xb8552c, 8, 0.03);
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    b.b(x * 0.22, 0.02, z * 0.22, 0.06, 0.04, 0.62, 0x262a30, 0, x * z > 0 ? 0.785 : -0.785);
+    b.cyl({ x: x * 0.42, y: 0.05, z: z * 0.42, r0: 0.05, r1: 0.05, h: 0.12, c: 0x1d2126, seg: 6 });
+    // 비스듬히 봐도 도는 날개가 보이게 얇은 원반을 몸에 붙인다
+    b.cyl({ x: x * 0.42, y: 0.13, z: z * 0.42, r0: 0.3, r1: 0.3, h: 0.012, c: 0x5b636c, seg: 12 });
+  }
+  return b.build();
+}
 
 function fighterGeo(foe: boolean): THREE.BufferGeometry {
   const b = new GeoBuilder();
@@ -323,7 +349,7 @@ function transportGeo(): THREE.BufferGeometry {
   b.ball(-13.95, 0.6, -0.3, 0.12, NAV_L, 6).ball(13.95, 0.6, -0.3, 0.12, NAV_R, 6).ball(0, 1.02, 10.45, 0.1, NAV_T, 6);
   return skin(b.build(), LIVERY.transport!);
 }
-const GEO: Record<Hull, () => THREE.BufferGeometry> = { fighter: () => fighterGeo(false), raider: () => fighterGeo(true), bomber: bomberGeo, transport: transportGeo };
+const GEO: Record<Hull, () => THREE.BufferGeometry> = { fighter: () => fighterGeo(false), raider: () => fighterGeo(true), bomber: bomberGeo, transport: transportGeo, kamikaze: kamikazeGeo, quad: quadGeo };
 
 const m4 = new THREE.Matrix4();
 const local = new THREE.Matrix4();

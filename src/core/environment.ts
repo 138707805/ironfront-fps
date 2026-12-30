@@ -122,6 +122,8 @@ export const DAWNLIGHT: Environment = { ...ENVIRONMENTS.dusk, label: '새벽', g
 /** 제7막: 위에서 내려다보아도 들판과 마을이 읽히는 달밤 */
 export const MOONLIT: Environment = {
   ...ENVIRONMENTS.night, label: '달밤', sun: { color: 0xa9c4ff, power: 3 }, sky: { top: 0x7f9cf0, ground: 0x4a5478, power: 2.1 }, ambient: { color: 0x7f92d0, power: 1.25 },
+  // 물은 조명을 받지 않고 제 색을 낸다. 땅만 달빛에 밝히면 하늘에서 본 강이 검은 띠가 된다.
+  air: { ...ENVIRONMENTS.night.air, waterDeep: [0.08, 0.19, 0.34], waterSky: [0.2, 0.33, 0.6] },
 };
 /** 제8막: 맑은 오후 */
 export const CLEAR: Environment = {

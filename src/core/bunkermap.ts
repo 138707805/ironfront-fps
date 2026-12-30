@@ -12,25 +12,27 @@ export interface DoorDef {
   /** 문이 달린 벽의 방향 */
   axis: 'x' | 'z';
   w: number;
+  /** 경첩 기둥이 선 끝(벽을 따라 -쪽/+쪽). 누가 어느 쪽에서 열어도 바뀌지 않는다. */
+  hinge: 1 | -1;
   /** 이 구역을 확보해야 풀리는 문. 없으면 처음부터 열 수 있다. */
   gate?: SectorNo;
 }
 export const DOOR_H = 2.3;
 export const DOORS: readonly DoorDef[] = [
-  { id: 'entry', x: -46.5, z: 0, axis: 'z', w: 2 },
-  { id: 'guard', x: -38.5, z: -1.5, axis: 'x', w: 1.5 },
-  { id: 'store', x: -33.5, z: 1.5, axis: 'x', w: 1.5 },
-  { id: 'store-east', x: -28.5, z: 6.5, axis: 'z', w: 1.5 },
-  { id: 'gate-1', x: -25.5, z: 10, axis: 'z', w: 2, gate: 1 },
-  { id: 'comms', x: -15, z: 3.5, axis: 'x', w: 2 },
-  { id: 'gate-2', x: -10.5, z: 12, axis: 'z', w: 2, gate: 2 },
-  { id: 'bunk-west', x: -7, z: 7.5, axis: 'x', w: 2 },
-  { id: 'bunk-mid', x: 2.5, z: 1, axis: 'z', w: 2 },
-  { id: 'bunk-east', x: 9, z: 7.5, axis: 'x', w: 2 },
-  { id: 'gate-3', x: 15.5, z: 12, axis: 'z', w: 2, gate: 3 },
-  { id: 'archive', x: 24.5, z: 8.5, axis: 'z', w: 1.5 },
-  { id: 'command', x: 23, z: 3.5, axis: 'x', w: 2 },
-  { id: 'command-east', x: 31, z: 3.5, axis: 'x', w: 2 },
+  { id: 'entry', x: -46.5, z: 0, axis: 'z', w: 2, hinge: -1 },
+  { id: 'guard', x: -38.5, z: -1.5, axis: 'x', w: 1.5, hinge: 1 },
+  { id: 'store', x: -33.5, z: 1.5, axis: 'x', w: 1.5, hinge: -1 },
+  { id: 'store-east', x: -28.5, z: 6.5, axis: 'z', w: 1.5, hinge: 1 },
+  { id: 'gate-1', x: -25.5, z: 10, axis: 'z', w: 2, hinge: 1, gate: 1 },
+  { id: 'comms', x: -15, z: 3.5, axis: 'x', w: 2, hinge: 1 },
+  { id: 'gate-2', x: -10.5, z: 12, axis: 'z', w: 2, hinge: -1, gate: 2 },
+  { id: 'bunk-west', x: -7, z: 7.5, axis: 'x', w: 2, hinge: -1 },
+  { id: 'bunk-mid', x: 2.5, z: 1, axis: 'z', w: 2, hinge: -1 },
+  { id: 'bunk-east', x: 9, z: 7.5, axis: 'x', w: 2, hinge: 1 },
+  { id: 'gate-3', x: 15.5, z: 12, axis: 'z', w: 2, hinge: 1, gate: 3 },
+  { id: 'archive', x: 24.5, z: 8.5, axis: 'z', w: 1.5, hinge: 1 },
+  { id: 'command', x: 23, z: 3.5, axis: 'x', w: 2, hinge: -1 },
+  { id: 'command-east', x: 31, z: 3.5, axis: 'x', w: 2, hinge: 1 },
 ];
 
 export interface FoeDef {
@@ -76,6 +78,17 @@ export const SECTORS: readonly SectorDef[] = [
   },
 ];
 
+/** 문과 구역으로 이루어진 실내 근접전 한 판의 설계도. 제9막 벙커와 대테러 작전의 건물이 함께 쓴다. */
+export interface CqbPlan {
+  doors: readonly DoorDef[];
+  sectors: readonly SectorDef[];
+  /** 거치 기관총과 그 앞의 통로. 없는 건물도 있다. */
+  nest: { x: number; y: number; z: number } | null;
+  hall: Rect | null;
+}
+export const BUNKER_PLAN: CqbPlan = { doors: DOORS, sectors: SECTORS, nest: NEST, hall: HALL };
+export const foesOf = (plan: CqbPlan): number => plan.sectors.reduce((n, s) => n + s.foes.length, 0);
+
 /** 거점 규칙은 쓰지 않는다. 깃발과 표시가 보이지 않게 땅 밑 구석에 둔다. */
 export const NO_POINTS: readonly PointDef[] = (['A', 'B', 'C'] as const).map((id, i) => ({ id, name: '', x: -78, y: -30, z: -54 + i * 2, r: 0.1 }));
 const BASES = { ally: { x: -54.5, y: 0, z: 0 }, enemy: { x: 30, y: 0, z: -6 } } as const;
@@ -83,11 +96,13 @@ const H = 3;
 const WALL = 0x8b8a84;
 const PAINT = [0x6f7f79, 0x6b7a86, 0x86785f, 0x7d6462] as const;
 const LOCKER = 0x51605f;
+const FRAME = 0x3d444a;
 const PIPE = 0x6d5a48;
 const ROCK = 0x6d665c;
 
 /** 벽 목록: 방향, 고정 좌표, 시작, 끝. 문은 DOORS에서 찾아 뚫는다. */
-const WALLS: readonly (readonly ['x' | 'z', number, number, number])[] = [
+export type WallDef = readonly [axis: 'x' | 'z', fixed: number, from: number, to: number];
+const WALLS: readonly WallDef[] = [
   ['z', -46.5, -14.5, 17.5], ['z', -43.5, -9.5, -1.5], ['z', -33.5, -9.5, -1.5], ['z', -38.5, 1.5, 9.5], ['z', -28.5, 1.5, 13.5], ['z', -25.5, -1.5, 17.5],
   ['z', -19.5, -4.5, 3.5], ['z', -10.5, -4.5, 17.5], ['z', 2.5, -4.5, 7.5], ['z', 15.5, -4.5, 16.5], ['z', 21.5, 3.5, 10.5], ['z', 24.5, 3.5, 13.5], ['z', 36.5, 3.5, 13.5],
   ['z', 16.5, -14.5, 3.5], ['z', 38.5, -14.5, 3.5],
@@ -97,7 +112,7 @@ const WALLS: readonly (readonly ['x' | 'z', number, number, number])[] = [
 ];
 
 /** 벽에 붙은 사물함 한 줄. face: 문짝이 향하는 쪽 */
-function lockers(b: Builder, a: 'x' | 'z', x: number, z: number, n: number, face: 1 | -1): void {
+export function lockers(b: Builder, a: 'x' | 'z', x: number, z: number, n: number, face: 1 | -1): void {
   const len = n * 0.62;
   b.axSolid(a, x, 0, z, 0, 0, len, 1.95, 0.55, 'metal');
   for (let i = 0; i < n; i++) {
@@ -108,7 +123,7 @@ function lockers(b: Builder, a: 'x' | 'z', x: number, z: number, n: number, face
   }
 }
 /** 계기판 책상. 낮아서 너머로 쏠 수 있다. */
-function desk(b: Builder, a: 'x' | 'z', x: number, z: number, len: number, face: 1 | -1): void {
+export function desk(b: Builder, a: 'x' | 'z', x: number, z: number, len: number, face: 1 | -1): void {
   b.axSolid(a, x, 0, z, 0, 0, len, 1.05, 0.9, 'metal');
   b.ax(a, x, 0, z, 0, 0, len, 0.86, 0.8, 0x47525a);
   b.ax(a, x, 0.86, z, 0, 0, len + 0.06, 0.07, 0.94, 0x7b8489);
@@ -118,7 +133,7 @@ function desk(b: Builder, a: 'x' | 'z', x: number, z: number, len: number, face:
   }
 }
 /** 2단 침대 */
-function bunk(b: Builder, a: 'x' | 'z', x: number, z: number): void {
+export function bunk(b: Builder, a: 'x' | 'z', x: number, z: number): void {
   b.axSolid(a, x, 0, z, 0, 0, 2, 1.45, 0.95, 'wood');
   for (const y of [0.35, 1.2]) {
     b.ax(a, x, y, z, 0, 0, 2, 0.08, 0.95, 0x4c4438);
@@ -128,44 +143,48 @@ function bunk(b: Builder, a: 'x' | 'z', x: number, z: number): void {
   for (const l of [-0.97, 0.97]) for (const s of [-0.44, 0.44]) b.ax(a, x, 0, z, l, s, 0.07, 1.75, 0.07, STEEL);
 }
 /** 벽을 따라가는 배관 두 줄 */
-function pipes(b: Builder, a: 'x' | 'z', x: number, z: number, len: number, y = 2.5): void {
+export function pipes(b: Builder, a: 'x' | 'z', x: number, z: number, len: number, y = 2.5): void {
   for (const [i, r] of [[0, 0.09], [1, 0.055]] as const) {
     const at = a === 'x' ? [x, z + i * 0.2] as const : [x + i * 0.2, z] as const;
     b.cyl(at[0], y + i * 0.05 - len / 2 + 0.1, at[1], r, r, len, i ? shade(PIPE, 1.25) : PIPE, 8, a === 'x' ? { rz: Math.PI / 2 } : { rx: Math.PI / 2 });
   }
 }
 /** 천장의 작업등 */
-function work(b: Builder, x: number, z: number, y = 2.86): void {
+export function work(b: Builder, x: number, z: number, y = 2.86): void {
   b.vis(x, y, z, 0.9, 0.08, 0.3, STEEL);
   b.vis(x, y - 0.06, z, 0.76, 0.06, 0.2, LIT, { glow: true });
   b.out.lamps.push({ x, y: y - 0.12, z, s: 0.9, r: 0, kind: 0 });
 }
 /** 문 위의 붉은 비상등 */
-function beacon(b: Builder, x: number, z: number): void {
+export function beacon(b: Builder, x: number, z: number): void {
   b.vis(x, 2.5, z, 0.2, 0.14, 0.2, 0xff4426, { glow: true });
   b.out.lamps.push({ x, y: 2.56, z, s: 1.1, r: 0, kind: 1 });
 }
 
-function shell(b: Builder): void {
-  for (const [a, fixed, from, to] of WALLS) {
-    const open: Opening[] = DOORS.filter((d) => d.axis === a && (a === 'x' ? d.z : d.x) === fixed && (a === 'x' ? d.x : d.z) > from && (a === 'x' ? d.x : d.z) < to)
-      .map((d) => ({ at: a === 'x' ? d.x : d.z, w: d.w, y0: 0, y1: DOOR_H }));
-    b.wall(a, fixed, from, to, 0, H, WALL, open);
-    for (const o of open) for (const s of [-1, 1]) {
-      // 문틀
-      if (a === 'x') b.vis(o.at + s * (o.w / 2 + 0.05), 0, fixed, 0.1, DOOR_H, 0.38, 0x3d444a);
-      else b.vis(fixed, 0, o.at + s * (o.w / 2 + 0.05), 0.38, DOOR_H, 0.1, 0x3d444a);
-    }
+/** 문틀: 두 기둥과 윗틀, 그리고 문짝이 매달린 경첩 기둥과 세 마디 경첩 */
+export function doorFrame(b: Builder, { x, z, axis, w, hinge }: DoorDef): void {
+  for (const s of [-1, 1]) b.ax(axis, x, 0, z, s * (w / 2 + 0.05), 0, 0.1, DOOR_H, 0.38, s === hinge ? 0x59646c : FRAME);
+  b.ax(axis, x, DOOR_H, z, 0, 0, w + 0.2, 0.15, 0.38, FRAME);
+  for (const y of [0.28, 1.05, 1.82]) b.ax(axis, x, y, z, hinge * (w / 2 + 0.012), 0, 0.03, 0.22, 0.2, 0xb9b3a4);
+}
+
+/** 벽과 문틀, 바닥, 구역마다 다른 색의 벽 띠. 문 자리는 설계도에서 찾아 뚫는다. */
+export function rooms(b: Builder, walls: readonly WallDef[], { doors, sectors }: Pick<CqbPlan, 'doors' | 'sectors'>, wall: number, floor: number, paint: readonly number[]): void {
+  const on = (d: DoorDef, a: 'x' | 'z', fixed: number): boolean => d.axis === a && (a === 'x' ? d.z : d.x) === fixed;
+  const at = (d: DoorDef): number => (d.axis === 'x' ? d.x : d.z);
+  /** 벽의 그 자리에 칠할 띠의 색 번호. 문이거나 방이 없는 쪽이면 -1. */
+  const paintAt = (a: 'x' | 'z', fixed: number, side: number, t: number): number => {
+    if (doors.some((d) => on(d, a, fixed) && Math.abs(at(d) - t) < d.w / 2 + 0.1)) return -1;
+    const [x, z] = a === 'x' ? [t, fixed + side * 0.4] : [fixed + side * 0.4, t];
+    return sectors.findIndex((q) => q.rooms.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1));
+  };
+  for (const [a, fixed, from, to] of walls) {
+    const open: Opening[] = doors.filter((d) => on(d, a, fixed) && at(d) > from && at(d) < to).map((d) => ({ at: at(d), w: d.w, y0: 0, y1: DOOR_H }));
+    b.wall(a, fixed, from, to, 0, H, wall, open);
   }
-  // 천장이자 벙커를 덮은 흙더미. 밖에서는 절벽 밑동으로 보인다.
-  b.solid(-4, H, 1.5, 85.3, 7, 32.3, 'concrete');
-  b.vis(-4, H, 1.5, 85.3, 0.5, 32.3, 0x7d7b74, { brick: true });
-  b.vis(-4, H + 0.5, 1.5, 85.3, 6.5, 32.3, ROCK);
-  // 마지막 굽은 통로는 천장이 낮다
-  for (const [x, z, w, d] of [[20, 12, 8.7, 2.7], [23, 7, 2.7, 6.7]] as const) b.block(x, 2.45, z, w, 0.55, d, 0x6f6d67);
-  // 바닥과 구역마다 다른 벽 띠
-  for (const { rooms } of SECTORS) for (const r of rooms) b.vis((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2, r.x1 - r.x0, 0.02, r.z1 - r.z0, 0x5d5b56);
-  for (const [a, fixed, from, to] of WALLS) for (const s of [-1, 1]) {
+  for (const d of doors) doorFrame(b, d);
+  for (const q of sectors) for (const r of q.rooms) b.vis((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2, r.x1 - r.x0, 0.02, r.z1 - r.z0, floor);
+  for (const [a, fixed, from, to] of walls) for (const s of [-1, 1]) {
     // 문에서 끊기고 방이 바뀌면 색이 바뀐다
     let start = from;
     let now = -1;
@@ -173,17 +192,20 @@ function shell(b: Builder): void {
       const next = t < to ? paintAt(a, fixed, s, t + 0.25) : -1;
       if (next === now) continue;
       const [mid, len] = [(start + t) / 2, t - start];
-      if (now >= 0 && a === 'x') b.vis(mid, 1.12, fixed + s * 0.155, len, 0.1, 0.02, PAINT[now]!);
-      else if (now >= 0) b.vis(fixed + s * 0.155, 1.12, mid, 0.02, 0.1, len, PAINT[now]!);
+      if (now >= 0 && a === 'x') b.vis(mid, 1.12, fixed + s * 0.155, len, 0.1, 0.02, paint[now]!);
+      else if (now >= 0) b.vis(fixed + s * 0.155, 1.12, mid, 0.02, 0.1, len, paint[now]!);
       [start, now] = [t, next];
     }
   }
 }
-/** 벽의 그 자리에 칠할 띠의 색 번호. 문이거나 방이 없는 쪽이면 -1. */
-function paintAt(a: 'x' | 'z', fixed: number, side: number, t: number): number {
-  if (DOORS.some((d) => d.axis === a && (a === 'x' ? d.z : d.x) === fixed && Math.abs((a === 'x' ? d.x : d.z) - t) < d.w / 2 + 0.1)) return -1;
-  const [x, z] = a === 'x' ? [t, fixed + side * 0.4] : [fixed + side * 0.4, t];
-  return SECTORS.findIndex(({ rooms }) => rooms.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1));
+function shell(b: Builder): void {
+  rooms(b, WALLS, BUNKER_PLAN, WALL, 0x5d5b56, PAINT);
+  // 천장이자 벙커를 덮은 흙더미. 밖에서는 절벽 밑동으로 보인다.
+  b.solid(-4, H, 1.5, 85.3, 7, 32.3, 'concrete');
+  b.vis(-4, H, 1.5, 85.3, 0.5, 32.3, 0x7d7b74, { brick: true });
+  b.vis(-4, H + 0.5, 1.5, 85.3, 6.5, 32.3, ROCK);
+  // 마지막 굽은 통로는 천장이 낮다
+  for (const [x, z, w, d] of [[20, 12, 8.7, 2.7], [23, 7, 2.7, 6.7]] as const) b.block(x, 2.45, z, w, 0.55, d, 0x6f6d67);
 }
 function forecourt(b: Builder): void {
   for (const [x, z, w, d, h] of [[-54.5, -10, 17, 5, 6.5], [-54.5, 10, 17, 5, 7.5], [-64, 0, 4, 25, 5]] as const) {
@@ -254,7 +276,8 @@ function furnish(b: Builder): void {
   b.crate(13.8, 6.2, 1.05);
   b.crate(3.6, 6.5, 0.9);
   // 4. 지휘실: 서고, 큰 탁자, 벽 지도
-  for (const x of [28, 31, 34]) lockers(b, 'z', x, 6.2, 5, 1);
+  // 가운데 줄은 여닫는 문짝이 닿지 않게 물려 놓는다
+  for (const [x, z] of [[28, 6.2], [31, 7.1], [34, 6.2]] as const) lockers(b, 'z', x, z, 5, 1);
   b.crate(35.4, 12.3, 1);
   b.crate(27, 12.4, 0.95);
   b.solid(27.5, 0, -5, 5, 0.95, 2.2, 'wood');
