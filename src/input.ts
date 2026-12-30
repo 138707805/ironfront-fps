@@ -32,7 +32,7 @@ export const BREACH_KEY = 'KeyF';
 export const KICK_KEY = 'KeyB';
 /** 터치 단추가 대신하는 글쇠 */
 const KEYS_OF = [
-  ['t-jammer-gun', CUAS_KEYS.jammer], ['t-netgun', CUAS_KEYS.netgun], ['t-adshotgun', CUAS_KEYS.shotgun], ['t-interceptor', CUAS_KEYS.interceptor], ['t-cdef', CUAS_KEYS.cdef], ['t-fpv-drone', CUAS_KEYS.drone], ['t-fpv-detonate', CUAS_KEYS.detonate],
+  ['t-jammer-gun', CUAS_KEYS.jammer], ['t-netgun', CUAS_KEYS.netgun], ['t-adshotgun', CUAS_KEYS.shotgun], ['t-interceptor', CUAS_KEYS.interceptor], ['t-cdef', CUAS_KEYS.cdef], ['t-fpv-drone', CUAS_KEYS.drone], ['t-fpv-detonate', CUAS_KEYS.detonate], ['t-breach', BREACH_KEY], ['t-kick', KICK_KEY],
   ['t-defense-shield', SHIELD_KEY], ['t-defense-auto', AUTO_KEY], ['t-nvg', NVG_KEY],
   ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],
 ] as const;

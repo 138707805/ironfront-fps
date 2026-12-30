@@ -125,7 +125,7 @@ export type CqbEvent =
   | { t: 'crossed' }
   | { t: 'done' | 'fail' };
 
-interface Foe {
+export interface CqbFoe {
   def: FoeDef;
   who: Soldier;
   /** 소리를 듣고 움직이기까지, 뒤지기를 그만두기까지 */
@@ -146,7 +146,7 @@ export class CqbMission implements Mission {
   done = false;
   failed = false;
   outro = 0;
-  foes: Foe[] = [];
+  foes: CqbFoe[] = [];
   private ready = false;
   private heard = -1;
   private stepT = 0;
@@ -210,9 +210,11 @@ export class CqbMission implements Mission {
     this.post(sim);
   }
   /** 적 병사 여덟 자리를 구역마다 돌려 쓴다. 문이 닫혀 있어 서는 모습은 보이지 않는다. */
-  private post(sim: Sim): void {
-    const bodies = sim.soldiers.filter((s) => s.team === 'enemy');
-    this.foes = this.sector.foes.map((def, i) => {
+  protected post(sim: Sim): void {
+    this.foes = this.place(this.sector, sim.soldiers.filter((s) => s.team === 'enemy'));
+  }
+  protected place(sector: SectorDef, bodies: readonly Soldier[]): CqbFoe[] {
+    return sector.foes.slice(0, bodies.length).map((def, i) => {
       const who = bodies[i]!;
       const home = { x: def.x, y: 0, z: def.z, r: def.hold ? 1.6 : 2.6 };
       Object.assign(who, makeBody(def.x, 0, def.z), { alive: true, hp: 100, yaw: Math.PI / 2, pitch: 0, ads: 0, hurtAt: -99, shotAt: -99, spawnAt: -99 });
@@ -289,9 +291,12 @@ export class CqbMission implements Mission {
   }
   /** 손이 닿는 문. 바라보는 쪽을 먼저 고른다. */
   doorNear(p: { x: number; z: number; yaw: number }): Door | null {
+    return this.reach(p, this.doors);
+  }
+  protected reach(p: { x: number; z: number; yaw: number }, doors: readonly Door[]): Door | null {
     let best: Door | null = null;
     let score = Infinity;
-    for (const d of this.doors) {
+    for (const d of doors) {
       const [dx, dz] = [d.def.x - p.x, d.def.z - p.z];
       const dist = Math.hypot(dx, dz);
       if (dist > CQB.reach) continue;
@@ -349,7 +354,7 @@ export class CqbMission implements Mission {
   }
 
   /* ---------- 소리와 수색 ---------- */
-  private noise(sim: Sim, at: { x: number; z: number }, range: number, delay = 0): void {
+  protected noise(sim: Sim, at: { x: number; z: number }, range: number, delay = 0): void {
     const from = { x: at.x, y: 1.4, z: at.z };
     let woke = false;
     for (const f of this.foes) {

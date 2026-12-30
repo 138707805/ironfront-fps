@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BreachMethod } from './core/breach';
 import { APP_VERSION } from './version';
 import { Briefing } from './core/briefing';
 import { Ambient } from './core/ambient';
@@ -955,7 +956,7 @@ export class Game {
     this.adapt(raw);
     const paused = this.phase === 'paused';
     const step = Math.min(raw, 0.25);
-    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) : step;
+    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) * this.bunker.tempo : step;
     this.frameNo++;
     if (this.phase === 'briefing') {
       this.briefing.step(dt);
@@ -2270,6 +2271,11 @@ export class Game {
     cqbOpenDoor: (id?: string, mode?: DoorDir): string | null => this.bunker.openDoor(id, mode),
     /** 문마다 경첩 축·손잡이 끝·각도·문틈 */
     cqbDoorInfo: () => this.bunker.doorInfo(),
+    /** 문에 피해를 준다 (기본 25). 제9막에서도 듣는다. */
+    ctShootDoor: (id: string, dmg?: number): boolean => this.bunker.shootDoor(id, dmg),
+    /** 문을 뚫는다: charge(폭약) · shotgun(샷건) · kick(발차기). id를 비우면 바로 앞의 문. */
+    ctBreach: (id: string | undefined, method: BreachMethod): boolean => this.bunker.breach(method, id),
+    ctDoorState: () => this.bunker.doorState(),
     /** 지금 구역의 적 n명(기본 1)을 쓰러뜨린다. 쓰러뜨린 수. */
     cqbKill: (n?: number): number => this.bunker.kill(n),
     cqbDamage: (n: number): boolean => this.bunker.on && this.wound(n),

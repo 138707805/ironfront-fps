@@ -119,6 +119,6 @@ export class CtFront extends CqbFront {
   }
   ctState() {
     const { on, grid } = this;
-    return { active: on, blackout: on && grid.out, blackoutSec: on && grid.out ? r2(grid.sec) : 0, nvg: { available: on && grid.available, on: on && grid.on }, flashlight: false as const };
+    return { active: on, blackout: on && grid.out, blackoutSec: on && grid.out ? r2(grid.sec) : 0, nvg: { available: on && grid.available, on: on && grid.on }, flashlight: false as const, ...this.doorState() };
   }
 }

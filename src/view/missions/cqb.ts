@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import type { BreachMission } from '../../core/breach';
 import type { CqbPlan } from '../../core/bunkermap';
-import type { CqbMission } from '../../core/cqb';
+import { BreachView } from '../breach';
 import { GeoBuilder } from '../build';
 import { DoorsView } from '../doors';
 
@@ -17,11 +18,13 @@ function gunGeo(): THREE.BufferGeometry {
 export class BunkerView {
   readonly group = new THREE.Group();
   private readonly doors: DoorsView;
+  private readonly breach: BreachView;
   /** 감쇠를 낮춰 코앞의 벽은 덜 타고 통로 끝까지는 닿는다 */
   private readonly torch = new THREE.SpotLight(0xffeed2, 13, 32, 0.56, 0.9, 0.7);
 
   constructor({ doors, nest }: CqbPlan) {
     this.doors = new DoorsView(this.group, doors);
+    this.breach = new BreachView(this.group, doors.length);
     if (nest) {
       const gun = new THREE.Mesh(gunGeo(), new THREE.MeshLambertMaterial({ vertexColors: true }));
       gun.position.set(nest.x, nest.y, nest.z);
@@ -30,8 +33,10 @@ export class BunkerView {
     this.group.add(this.torch, this.torch.target);
   }
 
-  update(m: CqbMission, cam: THREE.PerspectiveCamera, lit: boolean): void {
-    this.doors.update(m.doors, cam.position);
+  update(m: BreachMission, cam: THREE.PerspectiveCamera, lit: boolean, time: number): void {
+    // 금이 간 문짝은 경첩에서 살짝 비틀린다
+    this.doors.update(m.doors, cam.position, (d) => ({ gone: m.wearOf(d).destroyed, twist: m.wearOf(d).stage === 2 ? 0.022 : 0 }));
+    this.breach.update(m, time);
     this.torch.visible = lit;
     this.torch.position.copy(cam.position);
     cam.getWorldDirection(this.torch.target.position).multiplyScalar(6).add(cam.position);

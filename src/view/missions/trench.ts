@@ -7,14 +7,13 @@ import { GUARD_TANK, MOUTHS, NET_HALF, NET_Y, type TrenchDefense } from '../../c
 import { DEPTH } from '../../core/trenchmap';
 import type { Tool } from '../../missions/trench';
 import { GeoBuilder } from '../build';
-import { pool } from '../front';
+import { HIDE, pool } from '../front';
 import { place, poseOf } from '../ordnance';
 import { Discs, Fleet } from '../planes';
 import { hullGeo, OURS, trackGeo, trackMaterial, turretGeo } from '../tank';
 import { canvasTexture } from '../textures';
 
 const DRONES = 16;
-const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 const REST = { x: 0, y: 0, z: 0, rx: 0, rz: 0 };
 /** 전차 셋: 불타는 전차, 철망을 씌운 아군 전차, 참호 너머의 적 전차 */
 const TANKS = 3;

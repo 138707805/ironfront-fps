@@ -9309,3 +9309,130 @@ body #hud #drone-hud[data-fpv] {
     top: calc(50% + 116px);
   }
 }
+/* ---------- v0.18.0: 문 사격 파괴와 도어 브리칭 ---------- */
+body:not([data-sky="cqb"]) :is(#t-breach, #t-kick),
+:is(#t-breach, #t-kick):not(.ready),
+:is(#breach-prompt, #door-hp, #breach-window)[hidden] {
+  display: none !important;
+}
+#breach-prompt,
+#door-hp,
+#breach-window {
+  left: 50%;
+  translate: -50% 0;
+  background: rgba(10, 12, 18, 0.78);
+}
+#breach-prompt {
+  top: calc(50% + 158px);
+  padding: 4px 14px;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #ffd08a;
+}
+#breach-prompt.busy {
+  color: #fff;
+  background: rgba(190, 26, 10, 0.92);
+}
+#door-hp {
+  top: calc(50% + 192px);
+  width: 210px;
+  padding: 4px 12px 8px;
+}
+#door-hp p,
+#breach-window p {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#door-hp p b,
+#breach-window p span {
+  margin-left: auto;
+}
+#door-hp b {
+  font: 800 15px/1.2 var(--num);
+}
+#door-hp .bar i {
+  background: #9fb4bd;
+}
+#door-hp[data-stage="1"] .bar i {
+  background: #ffd08a;
+}
+#door-hp[data-stage="2"] .bar i {
+  background: var(--enemy);
+}
+#breach-window {
+  top: calc(50% + 62px);
+  width: 230px;
+  padding: 5px 13px 8px;
+  color: #eafff2;
+  background: rgba(16, 92, 52, 0.88);
+}
+#breach-window b {
+  font: 800 18px/1.3 var(--num);
+}
+#breach-window .bar i {
+  background: #8fe08a;
+}
+/* 무전 자막이 떠 있으면 그 아래로 비킨다 */
+body:not(.touch):has(#dialogue.show) #breach-prompt {
+  top: calc(50% + 222px);
+}
+body:not(.touch):has(#dialogue.show) #door-hp {
+  top: calc(50% + 256px);
+}
+#touch #t-breach {
+  --x: 14px;
+  --y: 330px;
+}
+#touch #t-kick {
+  --x: 82px;
+  --y: 330px;
+}
+@media (max-width: 760px) {
+  #breach-prompt,
+  #breach-window {
+    top: calc(352px + var(--st));
+  }
+  #breach-prompt {
+    font-size: 14px;
+  }
+  #door-hp {
+    top: calc(306px + var(--st));
+  }
+  #touch #t-breach {
+    --y: 402px;
+  }
+  #touch #t-kick {
+    --y: 402px;
+  }
+}
+@media (max-height: 480px) {
+  #breach-prompt {
+    top: calc(124px + var(--st));
+    padding-block: 2px;
+    font-size: 14px;
+  }
+  #door-hp {
+    top: calc(110px + var(--st));
+    left: calc(118px + var(--sl));
+    translate: none;
+    width: 180px;
+    padding-block: 1px 5px;
+  }
+  #breach-window {
+    top: calc(50% + 40px);
+    padding-block: 2px 6px;
+  }
+  #touch #t-breach {
+    --x: 24px;
+    --y: 256px;
+  }
+  #touch #t-kick {
+    --x: 92px;
+    --y: 256px;
+  }
+}

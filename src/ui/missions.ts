@@ -1,3 +1,4 @@
+import { BREACH, DAMAGE_TEXT, type BreachPrompt, type DoorWear } from '../core/breach';
 import type * as THREE from 'three';
 import { compassText, farText, FAR_SLOTS, hullMax, PLANE_TEXT, rangeText, type AaLead, type FarContact } from '../core/aafar';
 import { AA_KINDS, AA_SPECS, rangeOf, type AaNo, type AaPlayer, type AaSpec } from '../core/aaplayer';
@@ -7,7 +8,7 @@ import { stageOf } from '../core/atescale';
 import { MINE, mineProgress } from '../core/atmine';
 import { labelOf, ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
 import { BOMBER, scarOf, type Bomber } from '../core/bomber';
-import { sectorAt, type CqbMission } from '../core/cqb';
+import { CQB, sectorAt, type CqbMission } from '../core/cqb';
 import { SIGN_TEXT, type DoorSign } from '../core/doorleaf';
 import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
 import { DROP, type Drop } from '../core/drop';
@@ -429,7 +430,7 @@ export class CqbUi extends SkyUi {
     text(this.q('objective'), m.done ? '모든 구역을 비웠습니다' : m.failed ? '쓰러졌습니다' : gate ? `${sector.name}로 들어가는 철문을 여세요` : m.gunner ? '연막으로 기관총의 눈을 가리고 통로를 건너세요' : '모퉁이를 확인하며 구역을 비우세요');
     this.hud.querySelectorAll('.steps li').forEach((li, i) => (li.className = i < m.secured ? 'done' : i === m.secured ? 'on' : ''));
     const goal = this.q('goal');
-    this.pin(goal, gate && !door ? { x: gate.x, y: 1.3, z: gate.z } : null, cam);
+    this.pin(goal, gate && !door && Math.hypot(gate.x - p.x, gate.z - p.z) > CQB.reach ? { x: gate.x, y: 1.3, z: gate.z } : null, cam);
     if (gate) text(goal.lastElementChild!, `${Math.round(Math.hypot(gate.x - p.x, gate.z - p.z))}m`);
     const alarm = [near && '적 접근', nade && '수류탄!'].filter(Boolean).join(' · ');
     if (alarm) this.warn(alarm, m.time, 0.3);
@@ -443,6 +444,34 @@ export class CqbUi extends SkyUi {
     this.q('doors').hidden = !ways;
     this.vital(p.hp);
     this.clock(m.time);
+  }
+  hurt(): void {
+    this.blink('hp');
+  }
+  /** 브리칭 안내, 문의 내구도, 「진입 기회」 */
+  breach({ prompt, wear, fuse, window: left, method }: { prompt: BreachPrompt | null; wear: DoorWear | null; fuse: number; window: number; method: string | null }): void {
+    const on = (id: string): HTMLElement => document.getElementById(id)!;
+    const tip = on('breach-prompt');
+    tip.hidden = !prompt && !fuse;
+    tip.classList.toggle('busy', fuse > 0);
+    if (!tip.hidden) text(tip, fuse > 0 ? `폭약 ${fuse.toFixed(1)}초` : prompt!.text);
+    const hp = on('door-hp');
+    hp.hidden = !wear || (!prompt && !wear.damaged);
+    if (wear && !hp.hidden) {
+      text(hp.querySelector('span')!, DAMAGE_TEXT[wear.stage]);
+      text(hp.querySelector('b')!, String(Math.ceil(wear.hp)));
+      hp.dataset.stage = String(wear.stage);
+      bar(hp, wear.hp / BREACH.hp);
+    }
+    const go = on('breach-window');
+    go.hidden = left <= 0;
+    if (left > 0) {
+      text(go.querySelector('b')!, `진입 기회 ${left.toFixed(1)}초`);
+      text(go.querySelector('span')!, method ?? '');
+      bar(go, left / BREACH.window);
+    }
+    on('t-breach').classList.toggle('ready', !!prompt);
+    on('t-kick').classList.toggle('ready', !!prompt && !prompt.locked);
   }
 }
 

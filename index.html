@@ -252,6 +252,9 @@
         <p class="hint" data-testid="cqb-hint" role="status"><b class="door-state"></b><span></span></p>
         <div id="cqb-doors" data-testid="cqb-doors" role="group" aria-label="문 여는 방향" hidden><button id="cqb-door-push" data-testid="cqb-door-push" type="button"><kbd>E</kbd>안으로 밀기</button><button id="cqb-door-pull" data-testid="cqb-door-pull" type="button"><kbd>Q</kbd>밖으로 당기기</button></div>
         <div class="hp" data-testid="cqb-hp"><b></b><div class="bar"><i></i></div></div>
+        <p id="breach-prompt" data-testid="breach-prompt" role="status" hidden></p>
+        <div id="door-hp" data-testid="door-hp" hidden><p>문 <span data-testid="door-damage"></span><b></b></p><div class="bar"><i></i></div></div>
+        <div id="breach-window" data-testid="breach-window" role="status" hidden><p><b></b><span></span></p><div class="bar"><i></i></div></div>
         <p id="ct-blackout" data-testid="ct-blackout" role="alert" hidden></p>
         <p id="ct-nvg" class="card" data-testid="ct-nvg" role="status" hidden></p>
         <p class="msg" data-testid="cqb-msg" role="status"></p>
@@ -401,6 +404,8 @@
       <button id="t-squad" class="js-squad" data-testid="touch-squad" type="button" aria-label="지원: 분대 명령과 정찰 드론" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h2v20H5ZM8 3h12l-3.500 4.500L20 12H8Z"/></svg><span aria-hidden="true">지원</span></button>
       <button id="t-grenade" data-testid="touch-grenade" type="button" aria-label="수류탄"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z"/></svg><b data-testid="touch-grenade-count"></b></button>
       <button id="t-use" data-testid="touch-use" type="button" aria-label="문 여닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h11v20H5V2Zm2 2v16h7V4ZM17.500 11H23v2h-5.500ZM10.500 11h2v2.500h-2Z" fill-rule="evenodd"/></svg><span>문</span></button>
+      <button id="t-breach" class="op-key" data-testid="touch-breach" type="button" aria-label="브리칭: 문에 폭약 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2h9v20H3ZM14 5l3 3 4-2-2 4 4 2-4 2 2 4-4-2-3 3v-6l-1-1 1-1Z"/></svg><span>브리칭</span></button>
+      <button id="t-kick" class="op-key" data-testid="touch-kick" type="button" aria-label="문 걷어차기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h5v9l9 4c2 1 2 5 0 5H9l-3-6ZM2 6h3v2H2ZM1 10h4v2H1Z"/></svg><span>발차기</span></button>
       <button id="t-aa-mount" data-testid="touch-aa-mount" type="button" aria-label="대공포 탑승"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16v2H4ZM7 15h10l1 3H6ZM11 13 17.500 2l1.800 1L13 14ZM7 13l6.500-11 1.800 1L9 14Z"/></svg><span>탑승</span></button>
       <button id="t-atk-fire" class="big" data-testid="touch-atk-fire" type="button" aria-label="로켓 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.600 2.600 3.600 5.200 3.600 8.200V15H8.400V9.200C8.400 6.200 9.400 3.600 12 1ZM8 12l-3 5h3.500ZM16 12l3 5h-3.500ZM9.500 16.500h5L12 23Z"/></svg></button>
       <button id="t-atk-zoom" data-testid="touch-atk-zoom" type="button" aria-label="조준경 확대" aria-pressed="false"><b>×3</b></button>
