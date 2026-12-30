@@ -1,6 +1,6 @@
 import { STAGES10, total10, type SkyNo } from './core/campaign10';
 import {
-  continueLabel12, ENTRY12, Flow12, freshProgress12, isStage12, isUnlocked12, markCleared12, readProgress12, settle12, stageName12, stageScore12, STAGES12, total12,
+  canBrief12, continueLabel12, ENTRY12, Flow12, freshProgress12, isStage12, isUnlocked12, markCleared12, readProgress12, settle12, stageName12, stageScore12, STAGES12, total12,
   type GroundNo, type Progress12, type Stage12No,
 } from './core/campaign12';
 import { INTRO_SEC, total6, type Final } from './core/campaign6';
@@ -45,6 +45,8 @@ export class LastLight {
   private readonly skies: Record<MissionNo, SkyMission>;
   readonly ui: Campaign12Ui;
   progress: Progress12;
+  /** 베타 테스트: 모든 막 열기. 저장하지 않아 새로 고치면 꺼진다. */
+  beta = false;
   private final: Final | null = null;
   /** 이번 막에서 새로 열린 일지 */
   private opened: string[] = [];
@@ -67,13 +69,14 @@ export class LastLight {
     this.cqb = new CqbFront(game, end(9));
     this.antitank = new AntitankFront(game, end(10));
     this.skies = { 5: this.airdrop, 6: this.bomber, 7: this.drop, 8: this.duel, 9: this.cqb, 10: this.antitank };
-    this.ui = new Campaign12Ui(() => this.progress, {
+    this.ui = new Campaign12Ui(() => this.progress, () => this.beta, {
       tap: () => {
         game.sound.start();
         game.sound.ui();
       },
       fresh: () => isFresh(game.progress),
       brief: (stage) => this.brief(stage),
+      beta: () => void this.openAll(!this.beta),
       resume: () => this.resume(),
       skip: () => this.skip(),
       next: () => this.next(),
@@ -192,9 +195,18 @@ export class LastLight {
     this.progress = freshProgress12();
     this.store();
   }
+  /** 베타 챕터 선택기를 켜고 끈다. 진행과 저장은 건드리지 않는다. */
+  openAll(on: boolean): void {
+    this.beta = on;
+    this.ui.title();
+  }
+  /** 베타 챕터 선택기의 형편: 켜졌는지와 지금 누를 수 있는 막 */
+  betaState(): { open: boolean; unlocked: number[] } {
+    return { open: this.beta, unlocked: STAGES12.filter((s) => canBrief12(this.progress, s.id, this.beta)).map((s) => s.id) };
+  }
   /** 브리핑 카드를 편다. 잠긴 막이면 false. */
   brief(stage: number): boolean {
-    if (!isStage12(stage) || !isUnlocked12(this.progress, stage)) return false;
+    if (!canBrief12(this.progress, stage, this.beta)) return false;
     if (isMission(stage)) this.warm(stage);
     this.game.openStage(stage);
     return true;
@@ -397,7 +409,7 @@ export class LastLight {
 
   /** 열 막이던 때의 번호로 옮긴 상태. 새 막 둘은 빠지고, 거기서 이어 할 때의 next는 마지막 신호(9)다. */
   state10() {
-    const { cqb, antitank, ...s } = this.state();
+    const { cqb, antitank, beta, ...s } = this.state();
     const old = (n: number): number | null => STAGES12[n]!.old;
     const ten = STAGES12.filter((q) => q.old !== null).map((q) => q.id);
     const had = (list: readonly number[]): number[] => list.map(old).filter((n): n is Exclude<typeof n, null> => n !== null);
@@ -445,6 +457,7 @@ export class LastLight {
       dogfight: this.duel.state(),
       cqb: this.cqb.state(),
       antitank: this.antitank.state(),
+      beta: this.betaState(),
     };
   }
 }

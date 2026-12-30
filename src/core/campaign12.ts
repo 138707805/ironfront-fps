@@ -98,6 +98,8 @@ export const isFresh12 = (p: Progress12): boolean => !p.cleared.length && p.next
 /** 첫 막은 늘 열려 있고, 나머지는 바로 앞 막을 끝내면 열린다. 이어받은 완료 막도 다시 할 수 있다. */
 export const isUnlocked12 = (p: Progress12, stage: number): boolean =>
   isStage12(stage) && (stage === 0 || p.cleared.includes(stage) || p.cleared.includes((stage - 1) as Stage12No));
+/** 지금 브리핑을 펼 수 있는 막. beta: 베타 테스트용 챕터 선택기를 켜면 진행과 상관없이 열두 막 모두다. 진행(Progress12)은 읽기만 한다. */
+export const canBrief12 = (p: Progress12, stage: number, beta = false): stage is Stage12No => isStage12(stage) && (beta || isUnlocked12(p, stage));
 /** 아직 끝내지 않은 첫 막. 모두 끝냈으면 서막. */
 const open = (p: Progress12): Stage12No => STAGES12.find((s) => !p.cleared.includes(s.id))?.id ?? 0;
 

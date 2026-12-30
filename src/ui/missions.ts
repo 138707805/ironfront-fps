@@ -11,15 +11,15 @@ import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
 import { DROP, type Drop } from '../core/drop';
 import type { PlaneHit } from '../core/drophit';
 import { gap, leadOf } from '../core/flight';
+import { dodge, edgeAt, fitMark, isPortrait, laneOf, tagSide, type Lane } from '../core/hudsafe';
 import { clamp, type Vec3 } from '../core/math';
+import { Solids } from './hudsafe';
 import { project } from './multiview';
 
 const text = (el: Element, s: string): void => {
   if (el.textContent !== s) el.textContent = s;
 };
 const bar = (el: Element, k: number): void => void ((el.querySelector('.bar i') as HTMLElement).style.transform = `scaleX(${clamp(k, 0, 1).toFixed(3)})`);
-/** 화면 밖 표식이 가장자리에서 물러서는 폭 */
-const EDGE = { x: 34, top: 0.27, bottom: 0.7 } as const;
 
 /** 새 네 막의 HUD가 함께 쓰는 것: 한 줄 안내, 경고, 명중 표시, 깎일 때의 깜빡임 */
 abstract class SkyUi {
@@ -27,6 +27,12 @@ abstract class SkyUi {
   private readonly found = new Map<string, HTMLElement>();
   private msgEnd = 0;
   private warnEnd = 0;
+  /** 표식이 덮지 않고 비켜 갈 것들 */
+  protected readonly solids = new Solids(() => this.keepClear());
+  /** 거리표와 화살촉이 덮지 않을 글상자 */
+  protected readonly soft = new Solids(() => this.keepTags());
+  /** 표식을 마지막으로 놓은 높이(px) */
+  protected pinY = 0;
 
   constructor(private readonly name: string) {
     this.hud = document.getElementById(`${name}-hud`)!;
@@ -36,6 +42,12 @@ abstract class SkyUi {
     let el = this.found.get(id);
     if (!el) this.found.set(id, (el = this.hud.querySelector<HTMLElement>(`[data-testid="${id}"]`) ?? document.getElementById(id)!));
     return el;
+  }
+  protected keepClear(): (Element | null)[] {
+    return [];
+  }
+  protected keepTags(): (Element | null)[] {
+    return [];
   }
   reset(): void {
     this.msgEnd = this.warnEnd = 0;
@@ -75,17 +87,29 @@ abstract class SkyUi {
     this.q('msg').classList.toggle('show', time < this.msgEnd);
     this.q('warn').classList.toggle('show', time < this.warnEnd);
   }
-  /** 표식을 화면에 놓는다. 화면 밖이면 가장자리에 붙여 돌아볼 쪽을 가리킨다. */
-  protected pin(el: HTMLElement, at: Vec3 | null, cam: THREE.PerspectiveCamera, edge = true): boolean {
+  /** 표식을 화면에 놓는다. 화면 밖이면 가장자리에 붙여 돌아볼 쪽을 가리키고, 단추에 걸리면 곁으로 비켜 제자리를 가리킨다. size: 표적 괄호의 크기. */
+  protected pin(el: HTMLElement, at: Vec3 | null, cam: THREE.PerspectiveCamera, edge = true, size?: number): boolean {
     const p = at && project(at, cam);
     const show = !!p && (p.on || edge);
     el.classList.toggle('show', show);
     if (!show) return false;
     const [w, h] = [innerWidth, innerHeight];
-    el.classList.toggle('off', !p!.on);
-    const [x, y] = p!.on ? [p!.sx, p!.sy] : [clamp(p!.sx, EDGE.x, w - EDGE.x), clamp(p!.sy, h * EDGE.top, h * EDGE.bottom)];
+    const [ex, ey] = p!.on ? [p!.sx, p!.sy] : edgeAt(p!.sx, p!.sy, w, h);
+    const solid = edge ? this.solids.get() : [];
+    const soft = this.soft.get();
+    // 화면 안의 표적은 단추만, 화살촉은 글상자까지 비킨다
+    const here = dodge(ex, ey, solid, w, h);
+    const { x, y, moved } = p!.on && !here.moved ? here : dodge(ex, ey, [...solid, ...soft], w, h);
+    el.classList.toggle('off', !p!.on || moved);
     el.style.transform = `translate(${x}px, ${y}px)`;
-    el.style.setProperty('--a', `${Math.atan2(p!.sy - h / 2, p!.sx - w / 2).toFixed(3)}rad`);
+    const [fx, fy] = p!.on && moved ? [x, y] : [w / 2, h / 2];
+    el.style.setProperty('--a', `${Math.atan2(p!.sy - fy, p!.sx - fx).toFixed(3)}rad`);
+    if (size) {
+      const s = fitMark(x, y, size, solid);
+      el.style.setProperty('--s', `${s}px`);
+      el.dataset.tag = p!.on && !moved ? tagSide(x, y, s, soft, solid) : 'down';
+    }
+    this.pinY = y;
     return p!.on;
   }
 }
@@ -150,6 +174,12 @@ export class BomberUi extends SkyUi {
   constructor() {
     super('bomber');
   }
+  protected override keepClear(): (Element | null)[] {
+    return [document.getElementById('t-bomber-fire')];
+  }
+  protected override keepTags(): (Element | null)[] {
+    return isPortrait(innerWidth, innerHeight) ? [this.q('heat'), ...document.querySelectorAll('#bomber-hud > :is(.msg, .warn).show'), document.querySelector('#dialogue.show')] : [];
+  }
   pulse(): void {
     this.blink('formation');
   }
@@ -174,9 +204,8 @@ export class BomberUi extends SkyUi {
     const near = !!lead && lead.t < BOMBER.life;
     this.pin(this.q('lead'), near ? up(lead) : null, cam, false);
     const mark = this.q('focus');
-    const seen = this.pin(mark, f && up(f), cam);
+    const seen = this.pin(mark, f && up(f), cam, true, f ? Math.round(clamp(9000 / gap(f, BOMBER.eye), 24, 120)) : undefined);
     if (f) text(mark.lastElementChild!, `${Math.round(gap(f, BOMBER.eye))}m`);
-    if (f) mark.style.setProperty('--s', `${Math.round(clamp(9000 / gap(f, BOMBER.eye), 24, 120))}px`);
     this.q('reticle').classList.toggle('lock', seen && near);
     this.clock(b.time);
   }
@@ -185,12 +214,18 @@ export class BomberUi extends SkyUi {
 /** 제7막: 고도, 집결지, 바람, 경고 */
 export class DropUi extends SkyUi {
   private resultEnd = 0;
+  private lane: Lane = 'bottom';
   constructor() {
     super('drop');
+  }
+  /** 세워 든 화면에서는 위에 선 착지 안내도 비켜 간다 */
+  protected override keepClear(): (Element | null)[] {
+    return [document.getElementById('stick'), document.getElementById('t-drop-jump'), ...(isPortrait(innerWidth, innerHeight) ? [this.q('hint'), this.q('expose').parentElement] : [])];
   }
   override reset(): void {
     super.reset();
     this.resultEnd = 0;
+    this.side('bottom');
     text(this.q('result'), '');
   }
   pulse(): void {
@@ -201,6 +236,11 @@ export class DropUi extends SkyUi {
     this.q('result').classList.toggle('good', inside);
     this.say('', 0, 0);
     this.resultEnd = performance.now() + 6000;
+  }
+  /** 세워 든 화면에서 무전 자막이 설 자리. 집결지 표식의 반대쪽이다. */
+  private side(lane: Lane): void {
+    if (lane === this.lane && document.body.dataset.sub === lane) return;
+    document.body.dataset.sub = this.lane = lane;
   }
   /** foes: 땅에 내려 총을 든 뒤 남은 적. 하늘에 있으면 null. */
   update(drop: Drop, { hit, light, alarm }: PlaneHit, cam: THREE.PerspectiveCamera, foes: number | null, manned: boolean): void {
@@ -240,6 +280,7 @@ export class DropUi extends SkyUi {
       ? drop.green ? (document.body.classList.contains('touch') ? '초록 불 — 강하 단추를 누르세요' : '초록 불 — Space로 뛰세요') : hit ? '기체 피격 — 초록 불을 기다리세요' : drop.door > 0.1 ? '문 앞에 서서 초록 불을 기다리세요' : '강하 준비'
       : drop.canopy < 0.5 ? '낙하산이 펴진다' : drop.distance < zone.r ? '원 안입니다 — 그대로 버티세요' : '불빛 원으로 몸을 당기세요');
     this.pin(this.q('mark'), plane ? null : { x: zone.x, y: 0.5, z: zone.z }, cam);
+    this.side(laneOf(this.lane, plane ? null : this.pinY, innerHeight));
     text(this.q('mark').lastElementChild!, `${Math.round(drop.distance)}m`);
     // 빛에 드러나 있는 동안에는 경고가 꺼지지 않는다
     if (drop.phase === 'fall' && drop.expose > DROP.danger) this.q('warn').classList.add('show');
@@ -249,6 +290,9 @@ export class DropUi extends SkyUi {
 /** 제8막: 조종석 계기와 적기 표식 */
 export class DuelUi extends SkyUi {
   private readonly marks: HTMLElement[];
+  protected override keepClear(): (Element | null)[] {
+    return ['stick', 't-dogfight-fire', 't-dogfight-boost'].map((id) => document.getElementById(id));
+  }
   constructor() {
     super('dogfight');
     const box = this.q('marks');

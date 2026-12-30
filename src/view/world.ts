@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HALF_X, HALF_Z, STREAM, type Layout, type PointDef, type Prop, type Rect } from '../core/layout';
+import { FLANK, flankRise, SEABED } from '../core/landmap';
 import { CROSS_PLOTS, roadGap, ROUTES } from '../core/crossmap';
 import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import type { Sim } from '../core/sim';
@@ -114,6 +115,17 @@ function floor({ x0, z0, x1, z1 }: Rect, y: number): THREE.BufferGeometry {
   return g;
 }
 
+/** 해안 맵의 옆 울타리 너머로 이어지는 모래밭. 맵의 바닥 그림을 울타리에서 접어 되비춰 쓴다. */
+function flankFloors(): THREE.BufferGeometry[] {
+  const fold = HALF_Z * 3;
+  return [-1, 1].flatMap((s) => ([[HALF_Z, fold, 1], [fold, FLANK.z, -1]] as const).map(([a, b, dir]) => {
+    const g = floor({ x0: SEABED, x1: FLANK.x1, z0: Math.min(s * a, s * b), z1: Math.max(s * a, s * b) }, 0);
+    const [p, uv] = [g.getAttribute('position'), g.getAttribute('uv')];
+    for (let i = 0; i < p.count; i++) uv.setY(i, 0.5 - (s * (dir > 0 ? HALF_Z * 2 - Math.abs(p.getZ(i)) : Math.abs(p.getZ(i)) - HALF_Z * 4)) / (HALF_Z * 2));
+    return g;
+  }));
+}
+
 /** 맵 밖 땅이 얼마나 솟는지 0..1. 교차로는 큰길을 따라 골짜기를 틔운다(지형 삼각형 한 변보다 넓게). */
 const rise = (mode: Mode, x: number, z: number): number => (mode === 'crossroads' ? smooth(66, 118, roadGap(x, z)) : 1);
 /** sea: 서쪽 산을 바다 밑으로 가라앉힌다 */
@@ -137,7 +149,10 @@ function hills(sea: boolean, mode: Mode): THREE.BufferGeometry {
     const n = noise2(x * 0.018 + 30, z * 0.018 + 11);
     const n2 = noise2(x * 0.06, z * 0.06 + 50);
     const y = k === 0 ? -0.06 : Math.pow((k - 0.3) / (rings.length - 1), 1.5) * (22 + n * 62) + n2 * k * 1.3 - 0.5;
-    if (sea) return new THREE.Vector3(x, y - smooth(-28, -110, x) * 120, z);
+    if (sea) {
+      const beach = (1 - smooth(-6, 10, x)) * (1 - smooth(122, 165, Math.abs(z)));
+      return new THREE.Vector3(x, lerp(y, flankRise(x), beach) - smooth(-28, -110, x) * 120, z);
+    }
     return new THREE.Vector3(x, lerp(-0.06, y, rise(mode, x, z)), z);
   };
   const c = new THREE.Color();
@@ -333,8 +348,9 @@ export class World {
     const gmat = new THREE.MeshStandardMaterial({ map: layout.coast ? coastTexture() : layout.mode === 'city' ? groundTexture() : fieldTexture(LANDS[layout.mode]!), roughness: 0.94, metalness: 0 });
     addSurface(gmat, true, !mobile);
     const ground = new THREE.Mesh(mergeGeometries([
-      floor({ x0: -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }, 0),
+      floor({ x0: layout.coast ? SEABED : -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }, 0),
       ...(layout.coast?.terraces ?? []).map((t) => floor(t, t.y)),
+      ...(layout.coast ? flankFloors() : []),
     ]), gmat);
     ground.receiveShadow = true;
     scene.add(ground);

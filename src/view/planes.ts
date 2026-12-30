@@ -127,6 +127,31 @@ function airframe(l: Livery): THREE.Material {
   return m;
 }
 
+/** 패널 이음매를 따라 두 줄로 박힌 리벳. 재질이 이미 가진 셰이더 위에 덧그리고, 멀어지면 사라진다. */
+export function rivet(m: THREE.Material): void {
+  const was = m.onBeforeCompile;
+  m.customProgramCacheKey = () => `rivet${was}`;
+  m.onBeforeCompile = (s, r) => {
+    was.call(m, s, r);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPlate;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlate = position;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+        varying vec3 vPlate;
+        // q.x를 따라 촘촘히, q.y는 이음매마다
+        float studs(vec2 q, float gap) {
+          vec2 d = (fract(q / vec2(0.15, gap) + 0.5) - 0.5) * vec2(0.15, gap);
+          float w = max(fwidth(q.x), fwidth(q.y));
+          return (1.0 - smoothstep(0.016, 0.016 + w, length(vec2(d.x, abs(d.y) - 0.055)))) * (1.0 - smoothstep(0.02, 0.07, w));
+        }`)
+      .replace('#include <alphamap_fragment>', /* glsl */ `#include <alphamap_fragment>
+        {
+          float girth = abs(vPlate.x) + abs(vPlate.y);
+          float k = max(studs(vec2(girth, vPlate.z), 1.15), step(1.7, abs(vPlate.x)) * studs(vPlate.zx, 1.9));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.06, k * 0.8);
+        }`);
+  };
+}
+
 /** 폭격기의 가상 표식: 날개와 옆구리의 파란 마름모·쉐브론, 기체마다 다른 번호 */
 const NUMBERS = ['27', '14', '31', '46', '58'] as const;
 function markGeo(): THREE.BufferGeometry {

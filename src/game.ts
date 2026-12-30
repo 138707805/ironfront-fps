@@ -8,6 +8,7 @@ import { STAGES } from './core/frontline';
 import { JAMMERS } from './core/jammer';
 import { Landing, LANDING_SEC } from './core/landing';
 import { buildField } from './core/fieldmap';
+import { NO_ASSAULT } from './core/landingassault';
 import { buildLanding, CLIFF, SHORE } from './core/landmap';
 import { buildLayout, type Layout } from './core/layout';
 import { MODES, readMode, type Mode } from './core/mode';
@@ -41,6 +42,7 @@ import { BRIEFING, DAWN, FIELD_PLACES, PLACES, RADIO, TAGLINE, TIDE, type ActNo,
 import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import { Hud } from './ui/hud';
 import { Panels } from './ui/panels';
+import { hudLayout, hudReport, RotateTip } from './ui/hudsafe';
 import { tap } from './ui/tap';
 import { StoryUi } from './ui/story';
 import { Beach, KNEEL } from './beach';
@@ -82,7 +84,7 @@ const HOLD_RESPAWN = 0.6;
 /** 대화 장면이 도는 동안에는 이보다 덜 급한 상황 무전을 미룬다 */
 const URGENT_LEVEL = 2;
 
-const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign', multiview: 'ironfront.multiview', campaign6: 'ironfront.campaign6', campaign10: 'ironfront.campaign10', campaign12: 'ironfront.campaign12', autoFire: 'ironfront.autofire' } as const;
+const KEY = { fitting: 'ironfront.fitting', env: 'ironfront.env', mode: 'ironfront.mode', campaign: 'ironfront.campaign', multiview: 'ironfront.multiview', campaign6: 'ironfront.campaign6', campaign10: 'ironfront.campaign10', campaign12: 'ironfront.campaign12', autoFire: 'ironfront.autofire', tip: 'ironfront.rotatetip' } as const;
 const PLACES_OF: Record<Mode, readonly Place[]> = { city: PLACES, landing: DAWN.places, field: FIELD_PLACES, bunker: FIELD_PLACES, crossroads: FIELD_PLACES };
 /** 열 막, 여섯 막이던 때의 번호를 지금의 번호로 */
 const from10 = (n: number): number => STAGES12.find((s) => s.old === n)?.id ?? -1;
@@ -164,6 +166,7 @@ export class Game {
   private debriefing = false;
   private dinT = 0;
   private readonly panels: Panels;
+  private readonly tip = new RotateTip(load(KEY.tip) === 'off', () => save(KEY.tip, 'off'));
   private readonly tactics: Tactics;
   /** 고른 부착물. Sim과 함께 보므로 바꾸면 다음 스폰부터 달린다. */
   private readonly fitting = readFitting(load(KEY.fitting));
@@ -972,6 +975,7 @@ export class Game {
     this.camera.updateMatrixWorld();
     tide.draw(dt);
     (six.seat ?? six.sky)?.draw(dt, this.phase === 'playing' && !six.cut);
+    this.tip.update(dt, this.phase === 'playing' && !six.cut);
     if (this.phase === 'briefing') {
       const { cut, key } = this.story.briefing(this.briefing, this.layout.points, this.camera);
       if (cut) this.sound.radio();
@@ -988,11 +992,12 @@ export class Game {
       focus.set(lx, 0, lz);
     }
     this.world.update(dt, sim, this.camera, focus, h);
-    this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away, this.beach.wave, this.beach.holdout?.active ? this.beach.holdout.posts : undefined, landing.active ? this.boat.act : null);
+    this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away, this.beach.wave, this.beach.holdout?.active ? this.beach.holdout.posts : undefined, landing.active ? this.boat.act : null, this.camera);
     this.world.coast?.lights.update(landing.active ? this.boat.act : null, this.boat.craft, this.camera.position);
     this.boat.draw(dt);
     if (dt) this.stepShore(dt);
     if (dt) this.ambient(dt);
+    if (dt) this.boat.skirmish(dt);
     if (this.wheelT > 0 && ((this.wheelT -= dt) <= 0 || !this.onFoot)) this.showWheel(false);
     if (!this.onFoot) this.showArms(false);
     this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
@@ -1094,8 +1099,8 @@ export class Game {
   }
 
   private landingCamera(dt: number): void {
-    this.boat.camera(dt, this.landing.camera(this.squadAt.at(-1)!));
     this.setFov(lerp(62, BASE_FOV, smooth(3, 5, this.landing.elapsed)));
+    this.boat.camera(dt, this.landing.camera(this.squadAt.at(-1)!));
   }
 
   /** 바다: 파도 소리의 박자와, 이따금 떨어지는 포탄 */
@@ -1697,7 +1702,7 @@ export class Game {
       phase: this.phase,
       mode: this.mode,
       // 대본이 흐르는 동안 craft는 실제 뱃전의 자리다
-      landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 } },
+      landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT },
       landingAct: this.boat.act.state(),
       // campaign12 아래의 것과 같다. 하늘 막의 상태를 바로 읽는 검증 도구를 위한 지름길이다.
       airdrop: this.six.airdrop.state(),
@@ -1759,6 +1764,7 @@ export class Game {
         threat: nade && { angleDeg: Math.round(nade.angleDeg), ttl: nade.ttl, dist: nade.dist },
       },
       render: { ...this.stats },
+      layout: hudLayout(),
       weapons: p.loadout.slots.map((s) => s.def.id),
       tickets: { ally: Math.ceil(tickets.ally), enemy: Math.ceil(tickets.enemy) },
       points: points.map((q) => ({ id: q.id, owner: q.owner, progress: Math.abs(q.value), contested: q.contested })),
@@ -2203,6 +2209,17 @@ export class Game {
     campaign12Continue: (): boolean => this.six.resume(),
     /** 막 고르기 시트에서 막을 누른다: 브리핑 카드가 열린다. 잠긴 막이면 false. */
     selectCampaign12Stage: (n: number): boolean => this.pick(n),
+    /** 베타 챕터 선택기를 켜고 끈다. 비우면 지금 형편만 돌려준다: 켜졌는지와 누를 수 있는 막. */
+    betaChapters: (on?: boolean): { open: boolean; unlocked: number[] } => {
+      if (on !== undefined) this.six.openAll(on);
+      return this.six.betaState();
+    },
+    /** 선택기를 켜고 그 막(0~11)의 브리핑을 편다. 없는 막이면 false. */
+    betaChapter: (n: number): boolean => {
+      if (!STAGES12[n]) return false;
+      this.six.openAll(true);
+      return this.pick(n);
+    },
     exitCampaign12: (): boolean => this.quitCampaign(),
     /** 막 완료 카드에서 다음 막으로 넘어간다. 카드가 없으면 false. */
     campaign12Next: (): boolean => this.six.next(),
@@ -2266,6 +2283,8 @@ export class Game {
     airdropPlayerFire: (on: boolean): boolean => this.six.airdrop.trigger(on),
     /** 앉은 대공포를 그 점에 겨눈다. 시한신관도 그 거리에 맞는다. 마우스를 움직이면 풀린다. */
     airdropPlayerAim: (x: number, y: number, z: number): boolean => this.six.airdrop.pointAt(x, y, z),
+    /** 하늘 임무 HUD의 칸과 터치 단추가 지금 놓인 자리, 서로 겹친 짝 */
+    hudReport: () => hudReport(),
     /** 제6막. 터렛을 그 각(라디안)으로 바로 돌린다. 비우면 가까운 적기의 예측 조준점이다. */
     bomberAim: (yaw?: number, pitch?: number): boolean => this.six.bomber.aim(yaw, pitch),
     bomberFire: (on: boolean): boolean => this.six.bomber.fire(on),

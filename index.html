@@ -300,6 +300,7 @@
       <section id="arms" data-testid="arms" role="group" aria-label="무기 고르기" hidden></section>
     </div>
 
+    <div id="rotate-tip" data-testid="rotate-tip" role="status" hidden><span data-testid="rotate-tip-text"></span><button data-testid="rotate-tip-close" type="button" aria-label="가로 모드 안내 닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2.600"/></svg></button></div>
     <div id="touch" data-testid="touch-controls">
       <div id="look" data-testid="touch-look"></div>
       <div id="stick" data-testid="touch-joystick"><i></i></div>
@@ -394,6 +395,7 @@
     <dialog id="campaign-select" class="sheet" data-testid="campaign-select" role="dialog" aria-modal="true" aria-labelledby="campaign-select-title">
       <header>
         <div><p class="kicker">12단계 캠페인 · OPERATION LAST LIGHT</p><h2 id="campaign-select-title">최후의 불빛 <small>연막 · 근접 · 장갑</small></h2></div>
+        <button id="beta-chapters" class="toggle" data-testid="beta-chapters-toggle" type="button" aria-pressed="false"><span>베타 테스트 · 모든 막 열기</span><i aria-hidden="true"></i></button>
         <button id="campaign-select-close" class="icon-btn" data-testid="campaign-select-close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6Z"/></svg></button>
       </header>
       <div class="pages" data-testid="campaign-select-scroll" tabindex="-1"></div>

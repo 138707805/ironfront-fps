@@ -1,5 +1,5 @@
 import { isSky } from '../core/campaign10';
-import { continueLabel12, isFresh12, isGround, isUnlocked12, recordRows12, stageName12, stageScore12, stageStatus12, STAGES12, type Phase12, type Progress12, type Record12, type Stage12No } from '../core/campaign12';
+import { canBrief12, continueLabel12, isFresh12, isGround, recordRows12, stageName12, stageScore12, stageStatus12, STAGES12, type Phase12, type Progress12, type Record12, type Stage12No } from '../core/campaign12';
 import type { Final, StageStatus } from '../core/campaign6';
 import { CAMPAIGN10, CAMPAIGN12, CAMPAIGN6, type Line } from '../story';
 import { LOCK, openedList, said } from './campaign';
@@ -10,11 +10,25 @@ const clock = (sec: number): string => `${Math.floor(sec / 60)}분 ${String(Math
 const STATUS: Record<StageStatus, string> = { cleared: '완료 ✓', next: '이어 하기', open: '출격 가능', locked: '잠김' };
 const rows = (stage: Stage12No, r: Record12 | null): string => recordRows12(stage, r).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
 
+/** 막 고르기 시트의 열두 칸. beta: 모두 누를 수 있고, 기록 대신 막의 한 줄 설명을 적는다. */
+export const stageList = (p: Progress12, beta = false): string => STAGES12.map((s) => {
+  const status = stageStatus12(p, s.id);
+  const locked = status === 'locked';
+  const r = p.records[s.id]!;
+  return `<li${beta ? ` data-testid="beta-chapter-${s.id}"` : ''}><button type="button" data-stage="${s.id}" data-status="${beta && locked ? 'beta' : status}" data-testid="campaign-stage-${s.id}"${canBrief12(p, s.id, beta) ? '' : ' disabled'}>
+          <span class="no">${s.no}<em>${locked && !beta ? LOCK : ''}${beta && locked ? '베타 · 바로 출격' : STATUS[status]}</em></span>
+          <b>${s.title}</b><small>${s.time} · ${s.place}</small>
+          <span class="about">${beta ? s.blurb : locked ? s.lock : r ? `${recordRows12(s.id, r).slice(0, 3).map((x) => x.join(' ')).join(' · ')} · ${num(stageScore12(s.id, r))}점` : s.blurb}</span>
+        </button></li>`;
+}).join('');
+
 export interface Campaign12Hooks {
   tap(): void;
   /** 옛 세 막의 기록도 비어 있는지 */
   fresh(): boolean;
   brief(stage: Stage12No): void;
+  /** 베타 챕터 선택기를 켜고 끈다 */
+  beta(): void;
   /** 시트의 이어 하기 */
   resume(): void;
   skip(): void;
@@ -32,13 +46,14 @@ export class Campaign12Ui {
   private readonly failed = $<HTMLDialogElement>('campaign6-failed');
   private readonly ending = $<HTMLDialogElement>('campaign6-ending');
 
-  constructor(private readonly progress: () => Progress12, private readonly hooks: Campaign12Hooks) {
+  constructor(private readonly progress: () => Progress12, private readonly beta: () => boolean, private readonly hooks: Campaign12Hooks) {
     const on = (id: string, f: () => void): void => $(id).addEventListener('click', () => {
       hooks.tap();
       f();
     });
     on('campaign-continue', () => hooks.resume());
     on('campaign-select-close', () => this.select.close());
+    on('beta-chapters', () => hooks.beta());
     on('c6-skip', () => hooks.skip());
     on('campaign6-continue', () => hooks.next());
     on('campaign6-quit', () => this.debrief.close());
@@ -83,17 +98,10 @@ export class Campaign12Ui {
     const { best } = p;
     $('campaign-continue').innerHTML = `${continueLabel12(p)} <kbd>Enter</kbd>`;
     $('campaign-reset').hidden = isFresh12(p) && this.hooks.fresh();
+    $('beta-chapters').setAttribute('aria-pressed', String(this.beta()));
     this.select.querySelector('.pages')!.innerHTML = `
       <p class="lead">${CAMPAIGN12.lead}${best.score ? ` <b data-testid="campaign-best">최고 ${num(best.score)}점 · ${clock(best.sec)}</b>` : ''}</p>
-      <ol class="stages">${STAGES12.map((s) => {
-        const status = stageStatus12(p, s.id);
-        const r = p.records[s.id]!;
-        return `<li><button type="button" data-stage="${s.id}" data-status="${status}" data-testid="campaign-stage-${s.id}"${isUnlocked12(p, s.id) ? '' : ' disabled'}>
-          <span class="no">${s.no}<em>${status === 'locked' ? LOCK : ''}${STATUS[status]}</em></span>
-          <b>${s.title}</b><small>${s.time} · ${s.place}</small>
-          <span class="about">${status === 'locked' ? s.lock : r ? `${recordRows12(s.id, r).slice(0, 3).map((x) => x.join(' ')).join(' · ')} · ${num(stageScore12(s.id, r))}점` : s.blurb}</span>
-        </button></li>`;
-      }).join('')}</ol>`;
+      <ol class="stages">${stageList(p, this.beta())}</ol>`;
   }
 
   /* ---------- 컷신 ---------- */

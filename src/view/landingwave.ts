@@ -1,24 +1,32 @@
 import * as THREE from 'three';
 import { CRAFT } from '../core/landing';
-import { boatAt, burstsAt, FAR_SHIPS, flashesAt, LSTS, POOL, smokeAt, WAVE_BOATS, WAVE_LOSS } from '../core/landingwave';
+import { ASSAULT, assaultAt, FLASH_K, LANDERS, landerAt, lstRampAt, NO_ASSAULT, rampAt, tracersAt, trooperAt, TROOPERS, type AssaultState } from '../core/landingassault';
+import { boatAt, burstsAt, FAR_SHIPS, flashesAt, lstAt, LSTS, PACE, POOL, smokeAt, WAVE_BOATS, WAVE_LOSS } from '../core/landingwave';
+import { lerp } from '../core/math';
+import { flankGeo, TroopView } from './assault';
 import { AIR, HAZE_GLSL } from './atmosphere';
 import { GeoBuilder, NOISE_GLSL } from './build';
-import { Swarm } from './planes';
+import { Shots, Swarm } from './planes';
 
 const [HULL, DARK, TRIM, DECK, GLASS, BLUE] = [0x5f7480, 0x48596a, 0x7d929c, 0x50565a, 0x24323d, 0x3c86d6];
 
-/** 물결의 상륙정 한 척: 플레이어 배의 겉모양만 남기고 갑판에 헬멧을 채웠다. 원점은 배 바닥 가운데, 뱃머리는 +x. */
+/** 물결의 상륙정 한 척: 플레이어 배의 겉모양만 남겼다. 램프와 병력은 따로 그린다. 원점은 배 바닥 가운데, 뱃머리는 +x. */
 function boatGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder();
   const { len, wid, deck, wall } = CRAFT;
   b.b(0, deck / 2 - 0.1, 0, len, deck + 0.4, wid, DECK);
   for (const s of [-1, 1]) b.b(0, wall / 2, s * (wid / 2 - 0.13), len, wall, 0.26, HULL).b(0, wall + 0.05, s * (wid / 2 - 0.13), len, 0.14, 0.42, TRIM).b(1.6, 1.42, s * (wid / 2 + 0.02), 5.6, 0.34, 0.06, BLUE);
-  // 올린 램프와 조타실
-  b.b(len / 2, 1.2, 0, 0.2, 2.6, wid - 0.5, 0x6c7f88).b(-len / 2 + 1.2, 1.35, 0, 2.4, 2.7, wid, HULL).b(-len / 2 + 1.2, 2.86, 0, 2.8, 0.2, wid + 0.3, TRIM).b(-len / 2 + 2.42, 2.15, 0, 0.06, 0.6, wid - 1, GLASS);
-  for (let i = 0; i < 8; i++) {
-    const [x, z] = [4.2 - (i >> 1) * 1.7, i % 2 ? 1.05 : -1.05];
-    b.b(x, 1.35, z, 0.5, 1.4, 0.6, 0x35566f).b(x, 2.26, z, 0.36, 0.34, 0.36, 0x2c3238);
-  }
+  // 조타실
+  b.b(-len / 2 + 1.2, 1.35, 0, 2.4, 2.7, wid, HULL).b(-len / 2 + 1.2, 2.86, 0, 2.8, 0.2, wid + 0.3, TRIM).b(-len / 2 + 2.42, 2.15, 0, 0.06, 0.6, wid - 1, GLASS);
+  return b.build();
+}
+/** 뱃머리 램프. 경첩이 원점이고 내려오면 +x로 눕는다. */
+export function rampGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder();
+  const w = CRAFT.wid - 0.7;
+  b.b(CRAFT.ramp / 2, -0.07, 0, CRAFT.ramp, 0.14, w, 0x6c7f88);
+  for (let x = 0.3; x < CRAFT.ramp; x += 0.42) b.b(x, 0.02, 0, 0.09, 0.05, w - 0.2, 0x48545c);
+  for (const s of [-1, 1]) b.b(CRAFT.ramp / 2, 0.02, s * (w / 2 - 0.08), CRAFT.ramp, 0.16, 0.16, 0xd8a53a);
   return b.build();
 }
 /** 옆에서 본 뱃전: 앞뒤가 치켜 올라간 선체 */
@@ -28,14 +36,13 @@ function hullOf(b: GeoBuilder, len: number, wid: number, high: number, bow: numb
   b.b(h * 0.76, high / 2 + (bow - high) / 4, 0, len * 0.14, (high + bow) / 2 + 1, w * 1.5, HULL).b(h * 0.93, bow / 2, 0, len * 0.08, bow + 0.6, w * 0.7, HULL);
   b.b(-h * 0.95, high / 2, 0, len * 0.06, high, w * 1.7, HULL).b(-h * 0.1, high + 0.06, 0, len * 0.8, 0.14, wid - 0.6, DECK);
 }
-/** 대형 상륙함: 열린 뱃머리 문 두 짝과 물로 내린 램프, 앞갑판의 포탑, 뒤쪽 함교와 연돌 */
+/** 대형 상륙함: 열린 뱃머리 문 두 짝, 앞갑판의 포탑, 뒤쪽 함교와 연돌. 램프는 닻을 내린 뒤 따로 내려온다. */
 function lstGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder();
   b.b(-3, 3.4, 0, 60, 8.4, 14, HULL).b(-3, 0.1, 0, 60.2, 1, 14.2, 0x5a3a34).b(-3, 7.7, 0, 60, 0.2, 13.2, DECK).b(-32, 4.4, 0, 6, 6.4, 12, HULL);
   // 뱃머리 문은 양옆으로 열리고 그 사이의 어두운 문으로 램프가 내려온다
   b.b(27.2, 2.6, 0, 0.3, 5.6, 9.4, 0x15191d);
   for (const s of [-1, 1]) b.b(30, 3.2, s * 6.6, 7, 7.6, 0.6, HULL, 0, s * -0.42).b(-2, 8.4, s * 6.8, 56, 1.1, 0.2, HULL).b(4, 5.6, s * 7.06, 30, 1, 0.1, BLUE);
-  b.b(32.6, 0.7, 0, 11, 0.3, 7.6, 0x6c7f88, 0, 0, -0.16);
   // 큰 포문 셋: 앞갑판의 연장포 둘과 뒤의 하나
   for (const [x, y] of [[19, 8], [9, 8], [-31, 8]] as const) b.cyl({ x, y: y + 0.7, z: 0, r0: 1.9, r1: 2.2, h: 1.4, c: DARK, seg: 8 }).b(x + 0.2, y + 2, 0, 3, 1.5, 3, TRIM).b(x + 3.6, y + 2.3, 0.7, 5, 0.34, 0.34, DARK).b(x + 3.6, y + 2.3, -0.7, 5, 0.34, 0.34, DARK);
   // 덮개를 씌운 차량
@@ -152,30 +159,56 @@ const m4 = new THREE.Matrix4();
 const quat = new THREE.Quaternion();
 const pos = new THREE.Vector3();
 const size = new THREE.Vector3();
+const euler = new THREE.Euler();
+const hull = new THREE.Matrix4();
+const sight = new THREE.Frustum();
+const body = new THREE.Sphere();
+/** 램프의 경첩: 뱃머리 갑판과 대형 상륙함의 문턱 [x, y, 길이와 폭의 배율] */
+const HINGE = { x: CRAFT.len / 2, y: CRAFT.deck + 0.2 } as const;
+const BIG = { x: 27.4, y: 1.7, long: 2.7, wide: 1.8 } as const;
+/** 예광탄의 굵기를 정하는 눈의 자리 (해변 한가운데) */
+const EYE = { x: -60, y: 4, z: 0 } as const;
 
 /** 상륙정 물결, 대형 상륙함과 먼 함대, 연막과 물보라 (core/landingwave). 규칙에는 끼지 않는다. */
 export class LandingWaveView {
   readonly group = new THREE.Group();
-  private readonly boats = new Swarm(boatGeo(), WAVE_BOATS.length);
+  /** 램프, 병력과 예광탄, 옆 모래밭의 적진 */
+  readonly shore = new THREE.Group();
+  private readonly boats = new Swarm(boatGeo(), LANDERS);
   private readonly lsts = new Swarm(lstGeo(), LSTS.length, { haze: 0.55 });
   private readonly escorts = new Swarm(escortGeo(), FAR_SHIPS.length, { haze: 0.42 });
   private readonly cargos = new Swarm(cargoGeo(), FAR_SHIPS.length, { haze: 0.42 });
   private readonly wakes: THREE.InstancedMesh;
   private readonly puffs: THREE.InstancedMesh;
+  private readonly ramps = new Swarm(rampGeo(), LANDERS + LSTS.length);
+  private readonly troops = new TroopView();
+  private readonly shots = new Shots(ASSAULT.shots, 8);
   private smokes = 0;
   private splashes = 0;
+  private afloat = 0;
+  private state: AssaultState = NO_ASSAULT;
+  /** 마지막으로 그린 상륙 시계 */
+  clock = 0;
 
   /** splash: 물기둥을 세우는 메시(view/coast의 splashMesh) */
   constructor(time: { value: number }, private readonly splash: THREE.InstancedMesh) {
-    this.wakes = new THREE.InstancedMesh(wakeGeo(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, opacity: 0.9, side: THREE.DoubleSide }), WAVE_BOATS.length);
+    this.wakes = new THREE.InstancedMesh(wakeGeo(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, opacity: 0.9, side: THREE.DoubleSide }), LANDERS + LSTS.length);
     this.wakes.frustumCulled = false;
     this.puffs = puffMesh(time);
+    const flank = new THREE.Mesh(flankGeo(), new THREE.MeshLambertMaterial({ vertexColors: true }));
     this.group.add(this.boats.mesh, this.lsts.mesh, this.escorts.mesh, this.cargos.mesh, this.wakes, this.puffs, splash);
+    // 소총탄이라 공중전의 탄보다 가늘다
+    this.shots.mesh.geometry.scale(0.5, 0.5, 1);
+    this.shore.add(this.ramps.mesh, this.troops.mesh, this.shots.mesh, flank);
   }
   /** 지금 화면에 함께 있는 수 */
   get counts(): WaveCounts {
     if (!this.group.visible) return NO_WAVE;
-    return { boats: this.boats.mesh.count, lst: this.lsts.mesh.count, farShips: this.escorts.mesh.count + this.cargos.mesh.count, splashes: this.splashes, smoke: this.smokes };
+    return { boats: this.afloat, lst: this.lsts.mesh.count, farShips: this.escorts.mesh.count + this.cargos.mesh.count, splashes: this.splashes, smoke: this.smokes };
+  }
+  /** 닿은 배와 내린 램프, 뛰는 병력과 쏘는 병력 (core/landingassault) */
+  get assault(): AssaultState {
+    return this.group.visible ? this.state : NO_ASSAULT;
   }
   /** 판 하나: 밑변 가운데의 자리와 크기 */
   private puff(kind: 0 | 1 | 2, x: number, y: number, z: number, w: number, h: number, seed: number, k: number): void {
@@ -186,23 +219,53 @@ export class LandingWaveView {
     this.puffs.count++;
   }
 
-  /** t: 상륙 시계(core/landingwave의 waveClock). live: 시계가 흐르는 중이라 물기둥과 섬광도 그린다. */
-  update(t: number, time: number, live: boolean): void {
+  /** t: 상륙 시계(core/landingwave의 waveClock). live: 시계가 흐르는 중이라 물기둥과 섬광도 그린다. eye: 화면 밖의 병력과 램프는 그리지 않는다. */
+  update(t: number, time: number, live: boolean, eye?: THREE.Camera): void {
+    if (eye) sight.setFromProjectionMatrix(m4.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
+    const seen = (p: { x: number; y: number; z: number }, r: number): boolean => !eye || sight.intersectsSphere(body.set(pos.set(p.x, p.y + 0.9, p.z), r));
     this.puffs.count = this.wakes.count = 0;
+    this.clock = t;
+    const wake = (x: number, z: number, yaw: number, k: number, big = 1): void => {
+      if (k > 0.05) this.wakes.setMatrixAt(this.wakes.count++, m4.compose(pos.set(x, 0.5, z), quat.setFromAxisAngle(size.set(0, 1, 0), yaw), size.set(k * big, 1, (0.6 + 0.4 * k) * big)));
+    };
+    const { mesh: ramps } = this.ramps;
+    const poses = TROOPERS.map((_, i) => trooperAt(i, t));
     this.boats.begin();
-    WAVE_BOATS.forEach((_, i) => {
-      const p = boatAt(i, t, time);
-      if (p.gone) return;
-      // Swarm의 pitch는 x축, bank는 z축을 돈다. 뱃머리가 +x라 뒤집어 넣는다.
-      this.boats.put({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.roll, bank: p.pitch });
-      if (p.wake > 0.05) this.wakes.setMatrixAt(this.wakes.count++, m4.compose(pos.set(p.x, 0.5, p.z), quat.setFromAxisAngle(size.set(0, 1, 0), p.yaw), size.set(p.wake, 1, 0.6 + 0.4 * p.wake)));
+    this.ramps.begin();
+    this.troops.begin();
+    for (let i = 0, seat = 0; i < LANDERS; i++) {
+      const p = landerAt(i, t, time);
+      const from = seat;
+      while (TROOPERS[seat]?.lander === i) seat++;
+      if (i === WAVE_BOATS.length) this.afloat = this.boats.mesh.count;
+      if (!p.gone) {
+        // Swarm의 pitch는 x축, bank는 z축을 돈다. 뱃머리가 +x라 뒤집어 넣는다.
+        this.boats.put({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.roll, bank: p.pitch });
+        wake(p.x, p.z, p.yaw, p.wake);
+        hull.compose(pos.set(p.x, p.y, p.z), quat.setFromEuler(euler.set(p.roll, p.yaw, p.pitch)), size.set(1, 1, 1));
+        const down = lerp(Math.PI / 2, -Math.atan2(HINGE.y, CRAFT.ramp), rampAt(i, t));
+        if (seen(p, CRAFT.len)) ramps.setMatrixAt(ramps.count++, m4.makeRotationZ(down).setPosition(HINGE.x, HINGE.y, 0).premultiply(hull));
+      }
+      for (let k = from; k < seat; k++) if (poses[k]!.state === 'aboard' ? !p.gone && seen(p, CRAFT.len / 2) : seen(poses[k]!, 2)) this.troops.put(TROOPERS[k]!, poses[k]!, hull, time);
+    }
+    this.lsts.begin();
+    LSTS.forEach((_, i) => {
+      const { speed, ...s } = lstAt(i, t);
+      const y = Math.sin(time * 0.5 + i * 2) * 0.12;
+      this.lsts.put({ ...s, y, pitch: Math.sin(time * 0.42 + i) * 0.008 });
+      wake(s.x + 14, s.z, s.yaw, speed / PACE, 2.4);
+      hull.makeRotationY(s.yaw).setPosition(s.x, y, s.z);
+      ramps.setMatrixAt(ramps.count++, m4.makeRotationZ(lerp(Math.PI / 2, -0.2, lstRampAt(i, t))).scale(size.set(BIG.long, 1, BIG.wide)).setPosition(BIG.x, BIG.y, 0).premultiply(hull));
     });
+    this.lsts.end();
     this.boats.end();
+    this.ramps.end();
+    this.troops.end();
     this.wakes.visible = this.wakes.count > 0;
     this.wakes.instanceMatrix.needsUpdate = true;
-    this.lsts.begin();
-    LSTS.forEach((s, i) => this.lsts.put({ ...s, y: Math.sin(time * 0.5 + i * 2) * 0.12, pitch: Math.sin(time * 0.42 + i) * 0.008 }));
-    this.lsts.end();
+    this.state = assaultAt(t, poses);
+    const tracers = tracersAt(t, time, poses);
+    this.shots.update(tracers.map(({ from: a, to: b, k }) => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k), vx: b.x - a.x, vy: b.y - a.y, vz: b.z - a.z })), EYE);
     this.escorts.begin();
     this.cargos.begin();
     FAR_SHIPS.forEach((s, i) => this[s.kind === 'escort' ? 'escorts' : 'cargos'].put({ ...s, y: Math.sin(time * 0.4 + i) * 0.15 }));
@@ -217,6 +280,8 @@ export class LandingWaveView {
       if (p.burning >= 0 && !p.gone) this.puff(2, p.x - 1, p.y + 1.2, p.z, 5.4, 5.8, l.boat, Math.min(1, p.burning * 2));
     }
     if (live) for (const f of flashesAt(t)) this.puff(1, f.x, f.y - f.size / 2, f.z, f.size, f.size, 0, f.k);
+    // 총구의 불빛은 남은 판에만 얹는다
+    for (const s of tracers) if (s.k < FLASH_K) this.puff(1, s.from.x, s.from.y - (s.foe ? 1.1 : 0.5), s.from.z, s.foe ? 2.2 : 1, s.foe ? 2.2 : 1, 0, 1 - s.k / FLASH_K);
     this.puffs.visible = this.puffs.count > 0;
     this.puffs.instanceMatrix.needsUpdate = this.puffs.geometry.getAttribute('aPuff').needsUpdate = true;
 

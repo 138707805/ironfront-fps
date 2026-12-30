@@ -1,6 +1,7 @@
 import { STAGES } from './frontline';
 import { CRAFT, CRAFTS } from './landing';
 import { Builder, CON, GLASS, grassiness, HALF_X, HALF_Z, LIT, shade, STEEL, type Layout } from './layout';
+import { smooth } from './math';
 import type { RampDir } from './solids';
 
 /**
@@ -15,6 +16,13 @@ export const WADE = -67;
 export const WALL = { x0: -4.6, x1: -3, h: 3.4 } as const;
 /** 절벽의 앞면과 높이 */
 export const CLIFF = { x: 40, y: 6 } as const;
+
+/** 옆 울타리 너머 모래밭: 둘레의 상륙정이 닿는 곳. 걸어 들어갈 수 없어 충돌체는 없다. */
+export const FLANK = { x1: -20, z: 200 } as const;
+/** 바닥판이 끝나는 바다 밑. 더 나가면 물결의 골 위로 모래가 드러난다. */
+export const SEABED = -62;
+/** 그 모래밭이 적의 비탈로 오르는 높이. 바닥판이 덮는 물가 쪽은 판 아래로 숨긴다. */
+export const flankRise = (x: number): number => 2.6 * smooth(-24, -10, x) - 0.5;
 
 const ROCK = 0x857663;
 const CONCRETE = 0x9b958a;

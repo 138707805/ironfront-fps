@@ -5,7 +5,7 @@ import { clamp, damp, lerp, mulberry32, smooth, type Vec3 } from './core/math';
 import { Barrage, cookoffs, EMBERS, FLEET, salvoAt, type BarrageEvent, type Cookoff } from './core/barrage';
 import { LANDING_ACT } from './core/landingact';
 import { craftAway, cutSec, cutView, FIRST_LOOK, Multiview, MUTED, readTally, START_LINE, wreck, type MultiviewPhase, type Tally } from './core/multiview';
-import { aimAt, flatDist, Naval, NAVAL, shellAt, spotting, type NavalEvent, type Target } from './core/naval';
+import { aimAt, apexOf, flatDist, Naval, NAVAL, shellAt, spotting, type NavalEvent, type Target } from './core/naval';
 import { Dialogue } from './core/dialogue';
 import type { Game } from './game';
 import { TIDE, type Line, type Scene } from './story';
@@ -677,7 +677,7 @@ export class Tide {
     this.booms = this.booms.filter((b) => b.wait > 0);
     // 포탄이 끄는 연기 자국
     if ((this.trailT -= dt) > 0) return;
-    this.trailT = 0.045;
+    this.trailT = 0.022;
     for (const p of [...mv.naval!.shells.map(shellAt), ...barrage.shells.map(salvoAt)]) {
       game.fx.emit({ x: p.x + rnd(0.3), y: p.y + rnd(0.3), z: p.z + rnd(0.3), vx: rnd(0.4), vy: 0.3, vz: rnd(0.4), life: 1.5, size: 0.7, grow: 1.1, color: 0xb9b0a8, alpha: 0.34, drag: 1 });
     }
@@ -887,6 +887,7 @@ export class Tide {
         shells: n.shells.map(({ x, z, left }) => ({ x, z, left })),
         targets: n.targets.map((t) => ({ id: t.id, hp: t.hp, destroyed: t.destroyed, hits: t.hits, x: t.x, z: t.z, ...project(t, c) })),
         corridorOpen: n.corridorOpen, fired: n.fired, hits: n.hits, craters: n.craters.length, barrage: this.barrage.state(),
+        arc: { apex: r2(apexOf(n.impact)), flight: r2(n.impact.sec) },
       },
       wrecks: n?.wrecks ?? [],
       craters: n?.craters.map((q) => ({ ...q })) ?? [],

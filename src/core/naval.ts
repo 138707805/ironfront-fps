@@ -15,13 +15,15 @@ export const NAVAL = {
   near: { r: 9, dmg: 30 },
   reload: 3.2,
   /** 탄착까지(초). 가까운 해안선에서 사거리 끝까지 거리에 비례한다. */
-  flight: [1.2, 2],
+  flight: [0.55, 0.9],
   range: [140, 262],
   /** 정동에서 좌우로 돌 수 있는 폭과 위아래 한계(라디안) */
   yaw: 0.55,
   pitch: [-0.3, 0.03],
   zoom: 3,
 } as const;
+/** 저곡사 탄도의 솟는 높이(m): 포구와 탄착점을 이은 직선 위로 base + 거리×perM. 수평 거리는 포구에서 잰다. */
+export const SHELL_ARC = { base: 3, perM: 0.025 } as const;
 /** 정동 */
 const EAST = -Math.PI / 2;
 /** 지면에 남기는 탄흔의 수. 넘치면 가장 오래된 것부터 지운다. */
@@ -78,11 +80,20 @@ export function spotting(t: Target, p: { x: number; z: number }): { over: number
   const off = wrapAngle(yawTo(t.x - NAVAL.eye.x, t.z - NAVAL.eye.z) - yawTo(p.x - NAVAL.eye.x, p.z - NAVAL.eye.z));
   return { over: e - d, right: off * d };
 }
-/** 날아가는 포탄의 자리. 포구에서 솟아 포물선으로 내려앉는다. */
+/** 탄착점까지의 탄도가 직선 위로 솟는 높이 */
+export const arcRise = (to: { x: number; z: number }): number => SHELL_ARC.base + flatDist(NAVAL.muzzle, to) * SHELL_ARC.perM;
+/** 날아가는 포탄의 자리. 포구에서 조금 솟았다가 낮고 곧게 내려앉는다. */
 export function shellAt(s: Shell): Vec3 {
   const k = 1 - s.left / s.total;
   const { muzzle: m } = NAVAL;
-  return { x: lerp(m.x, s.x, k), y: lerp(m.y, s.y, k) + 4 * (10 + flatDist(m, s) * 0.09) * k * (1 - k), z: lerp(m.z, s.z, k) };
+  return { x: lerp(m.x, s.x, k), y: lerp(m.y, s.y, k) + 4 * arcRise(s) * k * (1 - k), z: lerp(m.z, s.z, k) };
+}
+/** 탄도에서 가장 높은 점의 높이 */
+export function apexOf(to: Vec3): number {
+  const { muzzle: m } = NAVAL;
+  const rise = arcRise(to);
+  const k = clamp(0.5 + (to.y - m.y) / (8 * rise), 0, 1);
+  return lerp(m.y, to.y, k) + 4 * rise * k * (1 - k);
 }
 /** 그 점을 겨누는 시선 */
 export function aimAt(p: Vec3): { yaw: number; pitch: number } {

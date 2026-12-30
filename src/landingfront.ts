@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { extra } from './beach';
 import { CRAFTS, type Shot } from './core/landing';
 import { LANDING_ACT, LandingAct, type ActEvent } from './core/landingact';
+import { landingsIn } from './core/landingassault';
 import { boomsIn } from './core/landingwave';
 import { SHORE } from './core/landmap';
 import { clamp, damp, lerp, type Vec3 } from './core/math';
@@ -15,6 +16,8 @@ import type { Figure } from './view/soldiers';
 const rnd = (a: number): number => (Math.random() * 2 - 1) * a;
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
 const v = new THREE.Vector3();
+/** 옆 모래밭에서 돌아볼 자리 */
+const BEACH = new THREE.Vector3(-42, 2, 0);
 /** 박자 구간에서 Space를 이만큼(ms) 누르고 있으면 건너뛰기다 */
 const HOLD = 800;
 
@@ -28,6 +31,8 @@ export class LandingFront {
   private dark = false;
   private downAt = Infinity;
   private wakeT = 0;
+  private volleyT = 0;
+  private heard = 0;
   private fireT = 0;
   private left = 0;
   private from: Vec3 = NESTS[0]!;
@@ -123,6 +128,22 @@ export class LandingFront {
     sound.engine(0.12 + 0.3 * ((act.qte.speed - 0.6) / 0.8), 0.95);
     this.wake(dt);
     if (act.act > 1) this.guns(dt);
+  }
+  /** 옆 모래밭에 닿는 램프와 병력의 총성. 매치가 시작된 뒤에는 멀고 드물게 깔린다. */
+  skirmish(dt: number): void {
+    const { game } = this;
+    const wave = game.world.coast?.wave;
+    if (!wave?.group.visible || !(game.landing.active || game.phase === 'playing')) return;
+    const [from, t] = [this.heard, wave.clock];
+    this.heard = t;
+    // 대본을 건너뛴 사이의 소리를 한꺼번에 내지 않는다
+    if (t > from && t - from < 1) for (const b of landingsIn(from, t)) game.sound.clang(...game.distPan(b.x, b.y, b.z));
+    const { troops } = wave.assault;
+    if (!troops || (this.volleyT -= dt) > 0) return;
+    const calm = !game.landing.active;
+    this.volleyT = (calm ? 1.6 : 0.5) + Math.random() * (calm ? 2.4 : 0.8);
+    const [d, pan] = game.distPan(-30, 1, (Math.random() < 0.5 ? -1 : 1) * (62 + Math.random() * 40));
+    game.sound.volley(d * (calm ? 1.6 : 1), pan);
   }
   caption(opening: readonly Line[]): void {
     const line = LANDING_RADIO.filter((r) => this.act.t >= r.at).at(-1)!.line;
@@ -236,7 +257,12 @@ export class LandingFront {
     const bx = boat.x - act.off(1);
     const roll = act.weave.roll * 0.7 + Math.sin(t * 1.27) * sh * 0.05;
     game.camera.up.set(0, Math.cos(roll), Math.sin(roll));
-    game.camera.lookAt(lerp(lx, bx + 4, g), lerp(ly, 1.2, g), lerp(lz, boat.z, g));
+    v.set(lerp(lx, bx + 4, g), lerp(ly, 1.2, g), lerp(lz, boat.z, g));
+    // 병력이 뛰는 옆 모래밭도 잠깐 당겨 본다. 옆 배의 뱃전 너머가 보이게 눈을 높인다.
+    const aside = Math.abs(act.aside);
+    game.camera.position.y += aside * 7;
+    game.camera.lookAt(v.lerp(BEACH.setZ(Math.sign(act.aside) * 76), aside * 0.94));
+    if (aside) game.setFov(lerp(62, 30, aside));
   }
   /** 카메라가 자리를 잡은 뒤 */
   draw(dt: number): void {

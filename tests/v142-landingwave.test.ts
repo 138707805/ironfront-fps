@@ -67,7 +67,7 @@ describe('상륙정 물결의 자리', () => {
   });
   it('싸움터 안에 멈추는 배는 걸어 나갈 수 있는 물 밖에 선다', () => {
     for (const b of WAVE_BOATS) expect(clearOfPlay(b, HALF_Z)).toBe(true);
-    expect(clearOfPlay({ wing: 'left', z: -41, lag: 0, home: WADE, phase: 0 }, HALF_Z)).toBe(false);
+    expect(clearOfPlay({ wing: 'left', z: -41, land: -41, lag: 0, home: WADE, phase: 0 }, HALF_Z)).toBe(false);
   });
 });
 

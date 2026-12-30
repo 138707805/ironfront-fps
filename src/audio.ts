@@ -1215,6 +1215,17 @@ export class Sound {
       this.tone(o, t + i * 0.095, 0.07, 'triangle', [[0, 118], [0.07, 44]], 0.7);
     }
   }
+  /** 옆 해변의 소총 여러 자루가 엇갈려 쏘는 소리 */
+  volley(dist: number, pan: number): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.5 / (1 + dist * 0.03), pan, 0.7);
+    const dull = Math.max(0.3, 1 - dist / 160);
+    for (let i = 0, at = t; i < 4 + Math.random() * 4; i++, at += 0.06 + Math.random() * 0.13) {
+      this.hiss(o, at, 0.07, 'bandpass', [[0, 3000 * dull], [0.07, 500]], 0.7, 0.8);
+      this.tone(o, at, 0.05, 'triangle', [[0, 190], [0.05, 60]], 0.45);
+    }
+  }
   /** 빗나간 탄이 물이나 모래를 때리는 소리 */
   splat(water: boolean, dist: number, pan: number): void {
     const t = this.now(0);

@@ -26,23 +26,27 @@ export function waveClock(q: { act?: number | null; away?: number; phase: 'idle'
 export type Wing = 'left' | 'right' | 'rear';
 export interface WaveBoat {
   wing: Wing;
-  /** 해변과 나란한 줄(왼쪽 -z), 멈춰 서는 x, 우리 배보다 뒤진 거리(앞서면 음수) */
+  /** 바다를 건너는 줄(왼쪽 -z)과 우리 배보다 뒤진 거리(앞서면 음수) */
   z: number;
-  home: number;
   lag: number;
+  /** 뱃머리를 모래에 대는 자리: 배 한가운데의 x와 싸움터 밖 모래밭의 줄 */
+  home: number;
+  land: number;
   phase: number;
 }
-/** 옆 줄: 바깥으로 갈수록 앞서 나가는 제대 [줄, 뒤진 거리, 멈추는 x]. 싸움터(±56) 안의 줄은 걸어 나갈 수 있는 물 밖에서 멈춘다. */
-const FLANK = [[41, -62, -76], [41, -22, -92], [41, 22, -108], [60, -86, -60], [60, -44, -76], [76, -110, -60], [76, -68, -76]] as const;
-/** 뒤 줄 둘: 우리 배와 양옆 배의 사이를 따라온다 */
-const REAR = [[-14, 24, -80], [14, 30, -80], [-14, 48, -98], [14, 54, -98]] as const;
+/** 옆 줄: 바깥으로 갈수록 앞서 나가는 제대 [줄, 뒤진 거리, 대는 줄]. 먼저 닿는 배가 싸움터(±56)에 붙은 모래밭을 잡고, 뒤에 오는 배가 바깥으로 벌어진다. */
+const FLANK = [[41, -62, 77], [41, -22, 99.5], [41, 22, 107], [60, -86, 62], [60, -44, 92], [76, -110, 69.5], [76, -88, 84.5]] as const;
+/** 뒤 줄 둘: 우리 배와 양옆 배의 사이를 따라오다 비어 있는 자리로 벌어진다 */
+const REAR = [[-14, 24, -62], [14, 30, 62], [-14, 48, -92], [14, 54, 69.5]] as const;
+/** 바닥이 모래에 걸려 뱃머리가 물가를 넘기 직전에 멈춘 자리 */
+const AGROUND = -57;
 export const WAVE_BOATS: readonly WaveBoat[] = (() => {
   const rng = mulberry32(90);
-  const boat = (wing: Wing, z: number, lag: number, home: number): WaveBoat => ({ wing, z: z + (rng() - 0.5) * 2, lag: lag + (rng() - 0.5) * 3, home, phase: rng() * 6.28 });
+  const boat = (wing: Wing, z: number, lag: number, land: number): WaveBoat => ({ wing, z: z + (rng() - 0.5) * 2, lag: lag + (rng() - 0.5) * 3, home: AGROUND + Math.sin(land) * 0.7, land, phase: rng() * 6.28 });
   return [
-    ...FLANK.map(([z, lag, home]) => boat('left', -z, lag, home)),
-    ...FLANK.map(([z, lag, home]) => boat('right', z, lag + 5, home)),
-    ...REAR.map(([z, lag, home]) => boat('rear', z, lag, home)),
+    ...FLANK.map(([z, lag, land]) => boat('left', -z, lag, -land)),
+    ...FLANK.map(([z, lag, land]) => boat('right', z, lag + 5, land)),
+    ...REAR.map(([z, lag, land]) => boat('rear', z, lag, land)),
   ];
 })();
 
@@ -75,6 +79,9 @@ export interface BoatPose extends Vec3 {
   gone: boolean;
 }
 const off = (b: WaveBoat, t: number): number => Math.max(0, PACE * (TOUCH - t) + b.lag);
+/** 해변까지 far만큼 남은 배의 줄. 대는 자리로 벌어지는 일은 닿기 NEAR m 앞에서 끝난다. */
+const NEAR = 22;
+const rowOf = (b: WaveBoat, far: number): number => lerp(b.land, b.z, smooth(NEAR, NEAR + Math.max(90, 2.4 * Math.abs(b.land - b.z)), far));
 export function boatAt(i: number, t: number, time = 0): BoatPose {
   const b = WAVE_BOATS[i]!;
   const loss = WAVE_LOSS.find((l) => l.boat === i);
@@ -84,10 +91,12 @@ export function boatAt(i: number, t: number, time = 0): BoatPose {
   const far = off(b, run);
   const k = loss && burning >= 0 ? (loss.sinks ? smooth(0.6, loss.sinks, burning) : smooth(0.4, 5, burning) * 0.3) : 0;
   const way = far > 0 ? clamp(far / 6, 0, 1) * (burning >= 0 ? Math.exp(-burning / 1.6) : 1) : 0;
-  const swell = 0.35 + 0.65 * way;
+  // 뱃머리가 모래에 올라앉으면 흔들림이 잦아들고 앞이 조금 들린다
+  const up = 1 - smooth(0, 5, far);
+  const swell = (0.35 + 0.65 * way) * (1 - 0.7 * up);
   return {
-    x: b.home - far, y: 0.3 * swell + Math.sin(time * 1.2 + b.phase) * 0.12 * swell - 4.4 * k, z: b.z + Math.sin(run * 0.35 + b.phase) * 1.1 * way,
-    yaw: -Math.cos(run * 0.35 + b.phase) * 0.06 * way, pitch: Math.sin(time * 1.05 + b.phase) * 0.03 * swell + 0.26 * k, roll: Math.sin(time * 0.9 + b.phase * 2) * 0.035 * swell + (loss?.side ?? 1) * 0.75 * k,
+    x: b.home - far, y: 0.3 * swell + 0.12 * up + Math.sin(time * 1.2 + b.phase) * 0.12 * swell - 4.4 * k, z: rowOf(b, far) + Math.sin(run * 0.35 + b.phase) * 1.1 * way,
+    yaw: -Math.cos(run * 0.35 + b.phase) * 0.06 * way - Math.atan(rowOf(b, far) - rowOf(b, far + 1)), pitch: Math.sin(time * 1.05 + b.phase) * 0.03 * swell + 0.035 * up + 0.26 * k, roll: Math.sin(time * 0.9 + b.phase * 2) * 0.035 * swell + (loss?.side ?? 1) * 0.75 * k,
     wake: way, burning, gone: k >= 1,
   };
 }
@@ -96,8 +105,16 @@ export function boatAt(i: number, t: number, time = 0): BoatPose {
 export interface Moored extends Vec3 {
   yaw: number;
 }
-/** 대형 상륙함: 뱃머리 문과 램프를 해안(+x)으로 두고 물결의 바깥에 늘어선다 */
+/** 대형 상륙함이 출발하는 자리: 뱃머리 문과 램프를 해안(+x)으로 두고 물결의 바깥에 늘어선다 */
 export const LSTS: readonly Moored[] = [{ x: -158, y: 0, z: -146, yaw: 0.1 }, { x: -186, y: 0, z: 142, yaw: -0.08 }, { x: -286, y: 0, z: -116, yaw: 0.04 }];
+/** 물이 얕아 더 들어가지 못하고 닻을 내리는 x와 그때 */
+export const ANCHORS = [{ x: -106, at: 60 }, { x: -110, at: 72 }, { x: -116, at: 96 }] as const;
+/** 천천히 다가오다 닻 앞에서 느려진다. speed: 지금의 빠르기(m/s) */
+export function lstAt(i: number, t: number): Moored & { speed: number } {
+  const [s, a] = [LSTS[i]!, ANCHORS[i]!];
+  const left = 1 - clamp(t / a.at, 0, 1);
+  return { ...s, x: a.x - (a.x - s.x) * left ** 1.3, speed: ((a.x - s.x) / a.at) * 1.3 * left ** 0.3 };
+}
 export type FarKind = 'escort' | 'cargo';
 /** 수평선의 구축함과 수송선. 옆모습이 보이게 저마다 비스듬히 선다. */
 export const FAR_SHIPS: readonly (Moored & { kind: FarKind })[] = ([
@@ -223,5 +240,5 @@ export function boomsIn(from: number, to: number): Vec3[] {
     ...CHAINS.filter(now).map((at) => { const { x, y, z } = FLASHES.find((f) => f.at === at && f.sec === 0.55)!; return { x, y, z }; }),
   ];
 }
-/** 싸움터 안의 줄에 멈춘 배의 뱃머리가 걸어 나갈 수 있는 물에 들지 않는지 */
-export const clearOfPlay = (b: WaveBoat, halfZ: number): boolean => Math.abs(b.z) - CRAFT.wid / 2 > halfZ || b.home + CRAFT.len / 2 < WADE;
+/** 모래에 댄 배가 싸움터 밖에 있는지: 옆 울타리 너머이거나, 뱃머리가 걸어 나갈 수 있는 물에 못 미친다 */
+export const clearOfPlay = (b: WaveBoat, halfZ: number): boolean => Math.abs(b.land) - CRAFT.wid / 2 > halfZ || b.home + CRAFT.len / 2 < WADE;

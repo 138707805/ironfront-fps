@@ -9,7 +9,9 @@ export const BARRAGE = {
   salvos: 4,
   gap: 1,
   stagger: 0.09,
-  flight: [1.5, 2.1],
+  flight: [0.65, 1],
+  /** 사수를 도와 절벽 너머로 넘기는 탄의 비행 시간(초) */
+  over: 1.2,
   /** 해안을 훑는 폭(±z)과 깊이(x) */
   z: 46,
   x: [-47, -9],
@@ -36,7 +38,7 @@ export function salvoShell(n: number): SalvoShell {
   const total = lerp(...B.flight, frac(n * 0.271));
   return { x, y: 0, z, ground: groundAt(x), left: total, total, ship: n % FLEET.length };
 }
-/** 날아가는 포탄의 자리. 쏜 배의 포구에서 떠나 우리 주포와 같은 포물선을 그린다. */
+/** 날아가는 포탄의 자리. 쏜 배의 포구에서 떠나 우리 주포와 같은 저곡사 탄도를 그린다. */
 export function salvoAt(s: SalvoShell): Vec3 {
   const p = shellAt(s);
   const { x, y, z } = FLEET[s.ship]!;
@@ -64,7 +66,7 @@ export class Barrage {
   }
   /** 사수가 쏠 때 함대가 잇따라 쏘는 탄. 사수의 탄착과 헷갈리지 않게 절벽 너머로 넘긴다. */
   support(): SalvoShell[] {
-    const list = [1, 2].map((ship): SalvoShell => ({ x: 96, y: 14, z: ship === 1 ? 70 : -70, ground: 'dirt', left: 2.6, total: 2.6, ship, over: true }));
+    const list = [1, 2].map((ship): SalvoShell => ({ x: 96, y: 14, z: ship === 1 ? 70 : -70, ground: 'dirt', left: B.over, total: B.over, ship, over: true }));
     this.shells.push(...list);
     return list;
   }
