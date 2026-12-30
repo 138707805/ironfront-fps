@@ -151,6 +151,12 @@ export const UNDERGROUND: Environment = {
   // 땅 밑의 먼지와 연막이 하얗게 뜨지 않게 어둡힌다
   air: { ...ENVIRONMENTS.night.air, haze: [0.17, 0.16, 0.17], hazeW: [0.13, 0.13, 0.15], hazeE: [0.22, 0.2, 0.19], dust: [0.5, 0.48, 0.45] },
 };
+/** 대테러 작전: 형광등이 켜진 평소의 사무동과, 전기가 끊겨 비상등만 남은 같은 건물 */
+export const OFFICE: Environment = { ...UNDERGROUND, label: '점거된 건물', sky: { top: 0xdfe6ea, ground: 0x8a7c6a, power: 2.5 }, ambient: { color: 0xe6e8e6, power: 1.9 }, fill: { color: 0xc8d2dc, power: 0.4 }, street: 0.3 };
+export const OUTAGE: Environment = {
+  ...UNDERGROUND, label: '정전된 건물', sun: { ...UNDERGROUND.sun, power: 0.5 }, sky: { ...UNDERGROUND.sky, power: 0.22 }, ambient: { color: 0x8794b4, power: 0.19 }, fill: { ...UNDERGROUND.fill, power: 0.03 }, lamp: 0.8, street: 0.035,
+  air: { ...UNDERGROUND.air, haze: [0.012, 0.012, 0.016], hazeW: [0.01, 0.01, 0.014], hazeE: [0.016, 0.014, 0.014], dust: [0.05, 0.05, 0.05] },
+};
 /** 제10막: 먼 도로의 차까지 보이게 안개를 덜어 낸 저녁 */
 export const EVENING: Environment = { ...ENVIRONMENTS.dusk, label: '교차로의 저녁', fog: 0.0038, lowFog: 0.0026, glare: 0.7 };
 export const ENV_IDS = ['overcast', 'dusk', 'night'] as const satisfies readonly EnvId[];

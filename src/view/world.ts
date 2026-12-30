@@ -212,12 +212,12 @@ function glows(props: Prop[], colors: number[], time: { value: number }): THREE.
   g.setAttribute('color', new THREE.Float32BufferAttribute(props.flatMap((p) => c.setHex(colors[p.kind]!, THREE.LinearSRGBColorSpace).toArray()), 3));
   const m = new THREE.Points(g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
-    uniforms: { map: { value: softDot() }, uTime: time, uScale: { value: 600 }, uGain: { value: 0.7 } },
+    uniforms: { map: { value: softDot() }, uTime: time, uScale: { value: 600 }, uGain: { value: 0.7 }, uMain: { value: 1 } },
     vertexShader: /* glsl */ `
-      attribute float aSize; attribute float aBlink; varying vec3 vC; uniform float uTime, uScale;
+      attribute float aSize; attribute float aBlink; varying vec3 vC; uniform float uTime, uScale, uMain;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vC = color * mix(1.0, step(0.55, fract(uTime * 0.7 + position.x)), aBlink);
+        vC = color * mix(uMain, step(0.55, fract(uTime * 0.7 + position.x)), aBlink);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = min(220.0, aSize * uScale / -mv.z);
       }`,
@@ -293,6 +293,7 @@ export class World {
   private readonly fill = new THREE.DirectionalLight();
   private readonly windows = new THREE.MeshBasicMaterial({ vertexColors: true });
   private readonly street: THREE.PointLight[];
+  private dead = false;
   private readonly posts: { x: number; y: number; z: number; point: number }[];
   private readonly weather: Weather;
   /** 이 맵에만 있는 것들 */
@@ -453,6 +454,12 @@ export class World {
     this.coast?.bare(on);
   }
 
+  /** 전기를 넣고 끊는다. 끊기면 작업등이 죽고 붉은 비상등만 남는다. */
+  power(on: boolean): void {
+    this.dead = !on;
+    this.windows.color.setScalar(on ? this.env.window : 0.03);
+    (this.glow.material as THREE.ShaderMaterial).uniforms.uMain!.value = on ? 1 : 0;
+  }
   /** soft: 환경맵이 대신하는 만큼 반구광과 환경광을 줄이는 배율 */
   setEnvironment(e: Environment, soft = 1): void {
     this.env = e;
@@ -488,7 +495,7 @@ export class World {
       const { p, d } = near[i]!;
       const owner = sim.points[p.point]?.owner;
       l.position.set(p.x, p.y, p.z);
-      l.color.setHex(owner ? TEAM_COLOR[owner] : LAMP);
+      l.color.setHex(this.dead ? 0xff2e16 : owner ? TEAM_COLOR[owner] : LAMP);
       l.intensity = this.env.street * (owner ? 60 : 85) * (1 - smooth(edge * 0.75, edge, d));
     });
   }

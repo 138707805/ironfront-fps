@@ -1,12 +1,13 @@
 import type * as THREE from 'three';
-import { BOMBER, Bomber, MATES, WING_COST, WING_LOSS, type BomberEvent } from '../core/bomber';
+import { BOMBER, Bomber, FRIENDLY, MATES, scarOf, WING_COST, WING_LOSS, type BomberEvent } from '../core/bomber';
 import { lightState } from '../core/backlight';
 import { bomberScene } from '../core/campaign10';
 import type { Dialogue } from '../core/dialogue';
+import { join, type Fates } from '../core/drophit';
 import { DAWNLIGHT } from '../core/environment';
 import { angleOf, anglesTo, clockAt, gap, sub } from '../core/flight';
 import { Losses, type LossEvent } from '../core/losses';
-import { damp, dirFromAngles, mulberry32, wrapAngle, type Vec3 } from '../core/math';
+import { clamp, damp, dirFromAngles, mulberry32, wrapAngle, type Vec3 } from '../core/math';
 import { CAMPAIGN10, type Scene } from '../story';
 import { BomberUi } from '../ui/missions';
 import { setAir } from '../view/atmosphere';
@@ -21,12 +22,19 @@ const DRIFT = 46;
 const PULL = 0.11;
 const up = (p: Vec3): Vec3 => ({ x: p.x, y: p.y + ALT, z: p.z });
 
+/** 내 총에 떨어지는 동료: 때가 정해져 있지 않고, 잠깐 버티다 곧장 기운다 */
+const FELLED = MATES.map(({ x }, id) => ({ id, at: Infinity, side: x < 0 ? 1 : -1, burn: 0.7, depth: 62 }) as const);
+
 /** 제6막 폭격기 엄호 사수 */
 export class BomberFront extends SkyMission<BomberView> {
   readonly env = DAWNLIGHT;
   private rules: Bomber | null = null;
   /** 정해진 때에 떨어져 나가는 동료 */
   private losses = new Losses(WING_LOSS);
+  /** 내가 쏘아 떨어뜨린 동료 */
+  private felled = new Losses(FELLED);
+  private fates: Fates = join(this.losses, this.felled);
+  private scoldT = 0;
   private readonly ui = new BomberUi();
   private was = false;
   private smoke = 0;
@@ -49,6 +57,9 @@ export class BomberFront extends SkyMission<BomberView> {
     const { game } = this;
     this.rules = new Bomber(mulberry32(Date.now() % 1e6));
     this.losses = new Losses(WING_LOSS);
+    this.felled = new Losses(FELLED);
+    this.fates = join(this.losses, this.felled);
+    this.scoldT = 0;
     this.was = false;
     this.bombT = -1;
     game.deploy('field', 0, undefined, this.env);
@@ -72,11 +83,12 @@ export class BomberFront extends SkyMission<BomberView> {
     b.step(dt);
     for (const e of b.events.splice(0)) this.on6(e, b);
     if (b.wave || this.losses.lost) for (const e of this.losses.step(dt)) this.wingman(e, b);
+    for (const e of this.felled.step(dt)) if (e.t !== 'hit') this.wingman(e, b);
     this.trails(b, dt);
     // 불길은 안쪽 엔진에서 시작해 몸통으로 번지고, 연기는 떨어지는 길을 따라 길게 남는다
-    this.burn(dt, this.losses, (id) => {
-      const at = up(this.view!.mate(id, b, this.losses, game.world.time.value));
-      return this.losses.tumble(id)!.stage === 'burning' ? { ...at, x: at.x - Math.sign(MATES[id]!.x) * 5.2 } : at;
+    this.burn(dt, this.fates, (id) => {
+      const at = up(this.view!.mate(id, b, this.fates, game.world.time.value));
+      return this.fates.tumble(id)!.stage === 'burning' ? { ...at, x: at.x - Math.sign(MATES[id]!.x) * 5.2 } : at;
     }, DRIFT);
     if (this.bombT >= 0) this.bombs(dt);
     if (game.phase !== 'playing') return;
@@ -110,6 +122,18 @@ export class BomberFront extends SkyMission<BomberView> {
       if (p.state === 'falling') this.puff(up(p), 2.4, true, p.t < 2.4, DRIFT, 3);
       else if (p.alive && p.hp < BOMBER.hp * 0.6) this.puff(up(p), 1.1, false, false, DRIFT * 0.6, 1.2);
     }
+    // 내 총에 상한 동료: 엔진의 검은 연기, 심하면 불꽃과 불똥
+    b.friendly.damage.forEach((n, id) => {
+      const stage = scarOf(n);
+      if (!stage || this.fates.hit(id)) return;
+      const m = this.view!.mate(id, b, this.fates, this.game.world.time.value);
+      const at = up({ x: m.x - Math.sign(MATES[id]!.x) * 5.2, y: m.y + 0.4, z: m.z - 2 });
+      this.puff(at, stage === 'fire' ? 2.2 : 1.5, true, stage === 'fire', DRIFT, 3.2);
+      if (stage === 'fire') {
+        this.puff({ ...at, z: at.z + 2 }, 1.7, true, true, DRIFT, 2.2);
+        if (Math.random() < 0.3) this.sparks(at, 3, DRIFT);
+      }
+    });
     // 편대가 깎이면 뒤쪽 기체의 엔진이 연기를 낸다
     if (b.formation < 60) this.puff(up({ x: MATES[2]!.x + 5.2, y: MATES[2]!.y, z: MATES[2]!.z }), 1.2, true, b.formation < 30, DRIFT, 2.2);
     if (b.formation < 35 && !this.losses.hit(1)) this.puff(up({ x: MATES[1]!.x - 5.2, y: MATES[1]!.y, z: MATES[1]!.z }), 1.2, true, true, DRIFT, 2.2);
@@ -130,7 +154,7 @@ export class BomberFront extends SkyMission<BomberView> {
   /** 동료 폭격기가 맞고, 줄을 벗어나고, 구름 속에서 터진다 */
   private wingman({ t, id }: LossEvent, b: Bomber): void {
     const { game, ui } = this;
-    const at = up(this.view!.mate(id, b, this.losses, game.world.time.value));
+    const at = up(this.view!.mate(id, b, this.fates, game.world.time.value));
     const [d, pan] = game.distPan(at.x, at.y, at.z);
     const { x, z } = MATES[id]!;
     if (t === 'hit') {
@@ -147,10 +171,25 @@ export class BomberFront extends SkyMission<BomberView> {
     if (t === 'fall') {
       this.blast(at, 1.1, DRIFT * 0.5);
       game.sound.strafe(d, pan);
-      return this.chat(CAMPAIGN10.lines.wing.slice(1));
+      return b.friendly.failed ? undefined : this.chat(CAMPAIGN10.lines.wing.slice(1));
     }
     this.blast(at, 3.2, 0);
     game.sound.explosion(Math.min(d, 90), pan, true);
+  }
+  /** 아군을 쏘았다: 장갑음과 불똥, 화면 경고, 경고음, 기장의 고함 */
+  private scold(id: number, at: Vec3, b: Bomber): void {
+    const { game, ui } = this;
+    this.sparks(up(at), 9, DRIFT);
+    const { x, y, z } = MATES[id]!;
+    game.sound.clang(Math.hypot(x, y, z) * 0.35, clamp(x / 40, -0.8, 0.8));
+    ui.friendlyFire(b.time);
+    if (b.time < this.scoldT) return;
+    this.scoldT = b.time + 1.6;
+    game.sound.friendly();
+    if (b.friendly.hits === 1) game.talk.force(this.line('hit'), b.time);
+  }
+  private line(k: keyof typeof CAMPAIGN10.friendly): Scene {
+    return { id: `c10-friendly-${k}`, title: '', lines: [CAMPAIGN10.friendly[k]] } as unknown as Scene;
   }
   private on6(e: BomberEvent, b: Bomber): void {
     const { game, ui } = this;
@@ -194,6 +233,14 @@ export class BomberFront extends SkyMission<BomberView> {
         this.jolt(0.34);
         if (e.hp < 100) sound.clang(6, rnd(0.8));
         return;
+      case 'friendly':
+        return this.scold(e.id, e.at, b);
+      case 'friendlystage':
+        game.talk.force(this.line(e.stage), b.time);
+        if (e.stage !== 'down') return ui.say(e.stage === 'smoke' ? '아군기 엔진에서 연기가 납니다' : '아군기에 불이 붙었습니다', b.time);
+        this.felled.strike(e.id);
+        this.blast(up(MATES[e.id]!), 1.7, DRIFT);
+        return this.jolt(0.6);
       case 'flak':
         return this.flak(up(e.at), e.at.size, DRIFT) < 46 ? this.jolt(0.3) : undefined;
       case 'bombs':
@@ -206,6 +253,14 @@ export class BomberFront extends SkyMission<BomberView> {
         sound.captured();
         return this.win();
       case 'fail':
+        if (b.friendly.failed) {
+          hud.banner('아군 오사로 호위 실패', 'enemy');
+          sound.lost();
+          this.fail();
+          // 떨어진 동료가 구름에 닿아 터지는 것까지 보고 카드를 띄운다
+          this.hold = 4.8;
+          return;
+        }
         hud.banner('편대가 흩어진다', 'enemy');
         this.blast(up({ x: -5, y: 0.6, z: -4 }), 1.6, DRIFT);
         sound.explosion(4, -0.3, true);
@@ -233,13 +288,13 @@ export class BomberFront extends SkyMission<BomberView> {
     const { game } = this;
     const b = this.rules!;
     setAir({ ...this.env, fog: this.mist((this.view?.clouds.density(game.camera.position) ?? 0) * 0.6, 0.6, 0.00036), lowFog: 0 }, 'all');
-    this.view?.update(b, dt, game.world.time.value, ALT, this.losses);
-    if (playing) this.ui.update(b, game.camera, ALT, this.losses.lost);
+    this.view?.update(b, dt, game.world.time.value, ALT, this.fates);
+    if (playing) this.ui.update(b, game.camera, ALT, this.losses.lost + this.felled.lost);
   }
 
   record() {
     const b = this.rules!;
-    return { kills: b.kills, total: b.total, formation: Math.ceil(b.formation), accuracy: b.accuracy, sec: b.time };
+    return { kills: b.kills, total: b.total, formation: Math.ceil(b.formation), accuracy: b.accuracy, sec: b.time, ...(b.friendly.failed && { friendlyFire: b.friendly.hits, friendlyDown: b.friendly.downed }) };
   }
   /* ---------- 자동 검증용 ---------- */
   /** 비우면 가장 가까운 적기의 예측점을 겨눈다 */
@@ -284,6 +339,20 @@ export class BomberFront extends SkyMission<BomberView> {
     if (!this.on || this.rules!.over) return null;
     return this.losses.strike();
   }
+  /** 그 동료를 n발 맞힌다. 비우면 성한 첫 동료를 한 발. */
+  friendlyHit(id = this.nextMate, n = 1): boolean {
+    if (!this.on) return false;
+    let ok = false;
+    for (let i = 0; i < n; i++) ok = this.rules!.wound(id, FRIENDLY.damage) || ok;
+    return this.drain(ok);
+  }
+  /** 그 동료를 내 총으로 떨어뜨린다. 호위 실패로 끝난다. */
+  friendlyKill(id = this.nextMate): boolean {
+    return this.on && this.drain(this.rules!.wound(id, FRIENDLY.max));
+  }
+  private get nextMate(): number {
+    return MATES.findIndex((_, id) => !this.rules?.gone.has(id));
+  }
   complete(): boolean {
     if (!this.on || this.rules!.over) return false;
     this.rules!.complete();
@@ -295,12 +364,13 @@ export class BomberFront extends SkyMission<BomberView> {
   }
   state() {
     const b = this.on ? this.rules! : null;
-    if (!b) return { active: false, yaw: 0, pitch: 0, heat: 0, overheated: false, firing: false, status: '', formation: 0, wave: 0, waves: 0, kills: 0, total: 0, shots: 0, hits: 0, accuracy: 0, done: false, failed: false, sec: 0, targets: [], wingmen: [], formationLost: 0, light: lightState(false, DAWNLIGHT) };
+    if (!b) return { active: false, yaw: 0, pitch: 0, heat: 0, overheated: false, firing: false, status: '', formation: 0, wave: 0, waves: 0, kills: 0, total: 0, shots: 0, hits: 0, accuracy: 0, done: false, failed: false, sec: 0, targets: [], wingmen: [], formationLost: 0, light: lightState(false, DAWNLIGHT), friendly: { damage: MATES.map(() => 0), smoke: false, fire: false, downed: 0, hits: 0, warned: false, failed: false } };
     return {
       active: true, yaw: b.yaw, pitch: b.pitch, heat: Math.round(b.heat), overheated: b.overheated, firing: b.firing, status: b.status, formation: Math.ceil(b.formation), wave: b.wave, waves: b.waves,
       kills: b.kills, total: b.total, shots: b.shotsFired, hits: b.shotsHit, accuracy: r2(b.accuracy), bombed: b.bombed, threat: b.threat, done: b.done, failed: b.failed, sec: r2(b.time),
       targets: b.raiders.filter((p) => p.state !== 'gone').map((p) => ({ id: p.id, state: p.state, alive: p.alive, hp: p.hp, dist: Math.round(gap(p, BOMBER.eye)), ...at2(p) })),
-      wingmen: MATES.map((_, id) => ({ id, hit: this.losses.hit(id), down: this.losses.down(id) })), formationLost: this.losses.lost, light: lightState(true, DAWNLIGHT),
+      wingmen: MATES.map((_, id) => ({ id, hit: this.fates.hit(id), down: this.fates.down(id) })), formationLost: this.losses.lost, light: lightState(true, DAWNLIGHT),
+      friendly: { damage: [...b.friendly.damage], smoke: b.friendly.damage.some((n) => n >= FRIENDLY.smoke), fire: b.friendly.damage.some((n) => n >= FRIENDLY.fire), downed: b.friendly.downed, hits: b.friendly.hits, warned: b.friendly.hits > 0, failed: b.friendly.failed },
     };
   }
 }

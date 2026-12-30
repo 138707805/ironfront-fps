@@ -46,7 +46,7 @@ export class RotateTip {
 
 /* ---------- 자동 검증용 ---------- */
 /** 지금 화면에 떠 있는 하늘 임무 HUD의 칸들. 조준선과 표적 괄호의 테두리는 화면 위에 겹쳐 쓰라고 있는 것이라 뺀다. */
-const PARTS = '.sky-hud > :is(.card, .warn, .msg, .hint, .goal-line, .result, #drop-light, #bomber-heat, #modern-lock, #modern-radio), .sky-hud > .lock-on.show > b, #dialogue.show, #hud .sys, #banner.show, #rotate-tip, #touch > :not(#look)';
+const PARTS = '.sky-hud > :is(.card, .warn, .msg, .hint, .goal-line, .result, #ct-blackout, #mountain-hud, #drop-light, #bomber-heat, #modern-lock, #modern-radio), .sky-hud > .lock-on.show > b, #dialogue.show, #hud .sys, #banner.show, #rotate-tip, #touch > :not(#look)';
 export const hudLayout = () => {
   const portrait = isPortrait(innerWidth, innerHeight);
   const { view, sub } = document.body.dataset;

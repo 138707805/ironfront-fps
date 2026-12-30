@@ -39,8 +39,8 @@ export class CqbFront extends SkyMission<BunkerView> {
     'c12-cqb-control': (m) => m.secured === 1,
     'c12-cqb-start': (m) => !m.secured && m.time > 0.8,
   });
-  private lamps: readonly Prop[] = [];
-  private inside = false;
+  protected lamps: readonly Prop[] = [];
+  protected inside = false;
 
   get clock(): number {
     return this.mission!.time + this.mission!.outro;
@@ -77,7 +77,7 @@ export class CqbFront extends SkyMission<BunkerView> {
     game.hud.banner(from.secured ? `체크포인트 · 구역 ${from.secured + 1}부터` : this.site.title, 'ally');
   }
 
-  protected tick(): void {
+  protected tick(_dt: number): void {
     const { game } = this;
     const m = this.mission!;
     const { pressed } = game.input;
@@ -131,6 +131,10 @@ export class CqbFront extends SkyMission<BunkerView> {
     }
   }
 
+  /** 총에 단 손전등을 쓰는지 */
+  protected get torch(): boolean {
+    return true;
+  }
   camera(): void {
     /* 보병의 눈은 Game이 맡는다 */
   }
@@ -143,7 +147,7 @@ export class CqbFront extends SkyMission<BunkerView> {
     const { sim, camera } = game;
     const m = this.mission!;
     const p = sim.player;
-    this.view?.update(m, camera, p.alive && camera.position.x > this.site.inside - 2);
+    this.view?.update(m, camera, this.torch && p.alive && camera.position.x > this.site.inside - 2);
     const door = p.alive && !m.over ? m.doorNear(p) : null;
     const ways = !!m.prompt(sim);
     document.getElementById('t-use')!.classList.toggle('ready', !!door);

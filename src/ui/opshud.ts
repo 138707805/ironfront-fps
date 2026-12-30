@@ -1,4 +1,5 @@
 import { SHIELD, type Shield } from '../core/shield';
+import type { Blackout } from '../core/blackout';
 import { bar, text } from './missions';
 
 /** 새 작전들의 HUD 조각. 틀(index.html)에 적어 둔 칸을 채우기만 한다. */
@@ -51,6 +52,40 @@ export class ShieldUi {
     text(this.hint, shieldHint(s, touch));
     this.keys[0].classList.toggle('ready', s.ready && !!s.next);
     press(this.keys[1], s.auto);
+  }
+}
+
+/** 야간투시경 칸의 글자 */
+export const nvgText = (g: Blackout, touch: boolean): string => (!g.available ? 'NVG 잠김' : `NVG ${g.on ? '켜짐' : '꺼짐'}${touch ? '' : ' · N'}`);
+/** 대테러 작전의 정전 배너와 야간투시경: 상태 칸, 단추, 화면을 덮는 둥근 렌즈 */
+export class NvgUi {
+  private readonly banner = q('ct-blackout');
+  private readonly status = q('ct-nvg');
+  private readonly lens = q('ct-nvg-overlay');
+  private readonly key = q('touch-nvg') as HTMLButtonElement;
+
+  /** raw: 후처리가 꺼져 있으면 렌즈가 색까지 맡는다 */
+  update(g: Blackout, touch: boolean, post: boolean): void {
+    const alarm = g.out && !g.on && g.sec < 14;
+    this.banner.hidden = !alarm;
+    text(this.banner, alarm ? '정전 — NVG 전환' : '');
+    this.status.hidden = false;
+    this.status.dataset.nvg = g.on ? 'on' : g.available ? 'off' : 'locked';
+    text(this.status, nvgText(g, touch));
+    this.lens.hidden = !g.on;
+    this.lens.classList.toggle('raw', !post);
+    this.key.disabled = !g.available;
+    this.key.classList.toggle('ready', g.available && !g.on);
+    press(this.key, g.on);
+  }
+  /** 아직 잠겨 있다는 표시로 칸을 흔든다 */
+  refuse(): void {
+    this.status.classList.remove('no');
+    void this.status.offsetWidth;
+    this.status.classList.add('no');
+  }
+  hide(): void {
+    this.banner.hidden = this.status.hidden = this.lens.hidden = true;
   }
 }
 

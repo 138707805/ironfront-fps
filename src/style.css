@@ -8416,6 +8416,151 @@ body:not([data-mountain="board"]) #t-mountain-board {
     height: 18px;
   }
 }
+/* 대테러 작전: 정전과 야간투시경 */
+#ct-nvg-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 12, 2, 0.13) 0 1px, transparent 1px 3px);
+}
+#ct-nvg-overlay i {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 74% 62% at 50% 50%, transparent 72%, rgba(120, 255, 150, 0.09) 84%, rgba(0, 6, 1, 0.55) 100%);
+}
+#ct-nvg-overlay.raw {
+  background-color: rgba(26, 190, 60, 0.42);
+  backdrop-filter: grayscale(1) brightness(1.5) contrast(1.15);
+}
+#ct-blackout {
+  left: 50%;
+  top: calc(118px + var(--st));
+  translate: -50% 0;
+  padding: 6px 20px;
+  font-size: 21px;
+  font-weight: 900;
+  white-space: nowrap;
+  color: #fff;
+  background: #b3141a;
+  outline: 2px solid #ff8a6a;
+  animation: friendly 0.7s steps(2) infinite;
+}
+#cqb-hud #ct-nvg {
+  top: auto;
+  left: calc(16px + var(--sl));
+  bottom: calc(92px + var(--sb));
+  padding: 5px 12px;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #b9c2c9;
+}
+#cqb-hud #ct-nvg:is([data-nvg="off"], [data-nvg="on"]) {
+  text-shadow: none;
+}
+#cqb-hud #ct-nvg[data-nvg="off"] {
+  color: var(--ink);
+  background: var(--amber);
+}
+#cqb-hud #ct-nvg[data-nvg="on"] {
+  color: #061a0a;
+  background: #6dffa0;
+}
+#ct-nvg.no {
+  animation: refuse 0.3s;
+}
+@keyframes refuse {
+  25% {
+    transform: translateX(-6px);
+  }
+  75% {
+    transform: translateX(6px);
+  }
+}
+:is(#ct-blackout, #cqb-hud #ct-nvg, #ct-nvg-overlay)[hidden] {
+  display: none;
+}
+#touch #t-nvg {
+  left: calc(122px + var(--sl));
+  top: calc(12px + var(--st));
+}
+.touch #cqb-hud #ct-nvg {
+  left: calc(118px + var(--sl));
+  top: calc(80px + var(--st));
+  bottom: auto;
+  padding: 2px 9px;
+  font-size: 12.5px;
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  #touch #t-nvg {
+    left: auto;
+    right: calc(14px + var(--sr));
+    top: calc(136px + var(--st));
+  }
+  .touch #cqb-hud #ct-nvg {
+    left: calc(10px + var(--sl));
+    top: calc(188px + var(--st));
+  }
+  #ct-blackout {
+    top: calc(224px + var(--st));
+  }
+}
+#t-nvg:disabled {
+  opacity: 0.42;
+}
+#t-nvg[aria-pressed="true"] {
+  color: #061a0a;
+  background: #6dffa0;
+}
+body:not([data-ct]) .keys .nvg {
+  display: none;
+}
+
+/* 아군 오사 */
+#bomber-friendly-warn {
+  z-index: 3;
+  background: #c4161c;
+  outline: 3px solid #ffe08a;
+  animation: friendly 0.36s steps(2) infinite;
+}
+@keyframes friendly {
+  50% {
+    background: #6d0a0e;
+  }
+}
+#bomber-hud #bomber-friendly-hp {
+  top: auto;
+  left: calc(16px + var(--sl));
+  bottom: calc(118px + var(--sb));
+  width: 168px;
+  padding: 6px 10px 8px;
+}
+#bomber-hud #bomber-friendly-hp[hidden] {
+  display: none;
+}
+#bomber-friendly-hp li {
+  display: grid;
+  gap: 1px;
+}
+#bomber-hud #bomber-friendly-hp b {
+  font: 800 13.5px/18px var(--num);
+}
+#bomber-friendly-hp i {
+  height: 4px;
+  background: linear-gradient(90deg, #8fe08a calc(var(--k, 1) * 100%), rgba(255, 255, 255, 0.18) 0);
+}
+#bomber-friendly-hp [data-stage="smoke"] {
+  color: var(--amber);
+}
+#bomber-friendly-hp :is([data-stage="fire"], [data-stage="down"]) {
+  color: #ff6a4d;
+}
+@media (max-width: 760px), (max-height: 480px) {
+  #bomber-hud #bomber-friendly-hp {
+    left: calc(10px + var(--sl));
+    bottom: calc(86px + var(--sb));
+    width: 128px;
+  }
+}
 /* 공습: 실시간 집계와 세 걸음 안내 */
 body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
   display: none;
@@ -8475,6 +8620,9 @@ body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
   outline: 4px solid var(--amber);
 }
 @media (prefers-reduced-motion: reduce) {
+  #ct-blackout,
+  #ct-nvg.no,
+  #bomber-friendly-warn,
   .shield .sweep {
     animation: none;
   }

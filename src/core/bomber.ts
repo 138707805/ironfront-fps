@@ -40,6 +40,30 @@ export const BOMBER = {
 } as const;
 /** 함께 나는 폭격기: 내 기체에서 본 자리 */
 export const MATES: readonly Vec3[] = [{ x: -31, y: 5, z: -20 }, { x: 33, y: -1, z: -4 }, { x: -36, y: -5, z: 30 }, { x: 25, y: 13, z: 38 }];
+/** 아군 오사: 한 발의 손해와, 연기·화재·추락으로 넘어가는 누적 손해(0~100) */
+export const FRIENDLY = { damage: 2.5, smoke: 25, fire: 60, max: 100 } as const;
+/** 동료 기체의 실루엣: 날개, 동체, 꼬리날개를 감싸는 상자. 가운데와 반폭(m). */
+const HULL: readonly { at: Vec3; half: Vec3 }[] = [
+  { at: { x: 0, y: 0.3, z: -1.5 }, half: { x: 15, y: 1.5, z: 4 } },
+  { at: { x: 0, y: 0.4, z: 1.8 }, half: { x: 2, y: 2.4, z: 13.4 } },
+  { at: { x: 0, y: 1.5, z: 12.2 }, half: { x: 6, y: 2.4, z: 1.8 } },
+];
+const AXES = ['x', 'y', 'z'] as const;
+/** 이번 걸음에 a에서 b로 간 탄이 그 동료의 몸을 지나는지 */
+export const crosses = (a: Vec3, b: Vec3, mate: Vec3): boolean => HULL.some(({ at, half }) => {
+  let [from, to] = [0, 1];
+  for (const k of AXES) {
+    const [p, d] = [a[k] - mate[k] - at[k], b[k] - a[k]];
+    const [q, r] = [(-half[k] - p) / d, (half[k] - p) / d];
+    if (!d && Math.abs(p) > half[k]) return false;
+    if (!d) continue;
+    from = Math.max(from, Math.min(q, r));
+    to = Math.min(to, Math.max(q, r));
+  }
+  return from <= to;
+});
+export type FriendlyStage = '' | 'smoke' | 'fire' | 'down';
+export const scarOf = (damage: number): FriendlyStage => (damage >= FRIENDLY.max ? 'down' : damage >= FRIENDLY.fire ? 'fire' : damage >= FRIENDLY.smoke ? 'smoke' : '');
 /** 첫 파도가 나타난 뒤 떨어져 나가는 동료(MATES의 차례). 누가 어떻게 쏘든 같은 때에 맞는다. */
 export const WING_LOSS: readonly LossPlan[] = [{ id: 0, at: 10, side: 1 }, { id: 1, at: 25, side: -1 }];
 /** 동료 한 기가 떨어질 때 편대 내구도가 줄어드는 만큼. 이것만으로 실패하지는 않는다. */
@@ -81,6 +105,8 @@ export type BomberEvent =
   | { t: 'kill'; who: Raider; left: number }
   | { t: 'gun'; who: Raider; to: Vec3 }
   | { t: 'formation'; hp: number }
+  | { t: 'friendly'; id: number; at: Vec3; damage: number }
+  | { t: 'friendlystage'; id: number; stage: Exclude<FriendlyStage, ''> }
   | { t: 'flak'; at: Flak };
 
 export class Bomber {
@@ -107,6 +133,8 @@ export class Bomber {
   bombed = false;
   /** 떨어져 나간 동료. 적기는 빈자리 대신 내 기체를 노린다. */
   readonly gone = new Set<number>();
+  /** 내 총에 맞은 동료들의 누적 손해와 맞은 횟수. 적기가 깎는 편대 내구도와는 따로 센다. */
+  readonly friendly = { damage: MATES.map(() => 0), hits: 0, downed: 0, failed: false };
   events: BomberEvent[] = [];
   private wait = 0;
   private side: 1 | -1 = 1;
@@ -220,13 +248,34 @@ export class Bomber {
   }
   private shoot(dt: number): void {
     for (const s of [...this.rounds]) {
+      const was = { x: s.x, y: s.y, z: s.z };
       const hit = flyRound(s, dt, this.alive, () => BOMBER.r);
-      if (hit || s.left <= 0) this.rounds.splice(this.rounds.indexOf(s), 1);
+      const mate = hit ? -1 : MATES.findIndex((m, id) => !this.gone.has(id) && crosses(was, s, m));
+      if (hit || mate >= 0 || s.left <= 0) this.rounds.splice(this.rounds.indexOf(s), 1);
+      if (mate >= 0) this.wound(mate, FRIENDLY.damage, was);
       if (!hit) continue;
       this.shotsHit++;
       this.events.push({ t: 'hit', who: hit, at: { x: s.x, y: s.y, z: s.z } });
       this.hurt(hit, BOMBER.damage);
     }
+  }
+  /** 내 탄이 동료를 맞혔다. 연기, 화재를 거쳐 다 깎이면 떨어지고 임무는 실패다. */
+  wound(id: number, n: number, at: Vec3 = MATES[id]!): boolean {
+    if (this.over || this.gone.has(id) || !MATES[id]) return false;
+    const f = this.friendly;
+    const was = scarOf(f.damage[id]!);
+    f.damage[id] = Math.min(FRIENDLY.max, f.damage[id]! + n);
+    f.hits++;
+    this.events.push({ t: 'friendly', id, at: { x: at.x, y: at.y, z: at.z }, damage: f.damage[id]! });
+    const stage = scarOf(f.damage[id]!);
+    if (stage !== was && stage) this.events.push({ t: 'friendlystage', id, stage });
+    if (stage !== 'down') return true;
+    f.downed++;
+    f.failed = this.failed = true;
+    this.trigger = false;
+    this.gone.add(id);
+    this.events.push({ t: 'fail' });
+    return true;
   }
   hurt(p: Raider, dmg: number): void {
     if (!p.alive) return;

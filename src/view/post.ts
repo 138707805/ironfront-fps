@@ -40,6 +40,7 @@ uniform vec4 uLook;  // 블룸, 채도, 대비, 입자
 uniform vec3 uShadow, uLight; // 스플릿 톤: 밝기를 1로 맞춘 곱하는 색
 uniform float uTime, uVignette;
 uniform float uShock; // 코앞의 폭발: 화면이 겹쳐 번지고 색이 빠진다
+uniform float uNvg;   // 야간투시경: 밝기만 남겨 인광 한 색으로 그린다
 varying vec2 vUv;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 ${MOTION_GLSL}
@@ -87,6 +88,21 @@ void main() {
   c = c * c * (3.0 - 2.0 * c) * 0.35 + c * 0.65;
   c *= 1.0 - smoothstep(0.12, 0.62, edge) * min(1.0, uVignette + uShock * 0.5);
   c += (hash(gl_FragCoord.xy + fract(uTime) * 91.7) - 0.5) * uLook.w * (1.0 - l * 0.6);
+  if (uNvg > 0.0) {
+    float g = pow(max(dot(c, vec3(0.42, 0.5, 0.2)), 0.0), 0.8);
+    // 증폭된 잡음: 어두운 곳일수록 거칠고, 이따금 한 점이 번쩍인다
+    float n = hash(floor(gl_FragCoord.xy * 0.6) + fract(uTime * 1.7) * 61.0);
+    g += (n - 0.5) * 0.2 * (1.0 - g * 0.7) + step(0.9988, n) * 0.45;
+    g *= 0.93 + 0.07 * sin(vUv.y / uTexel.y * 1.5708);
+    g *= 0.98 + 0.02 * sin(uTime * 41.0);
+    // 둥근 렌즈: 짧은 변에 맞추되 긴 쪽은 조금 늘려 양옆이 완전히 막히지 않게 한다
+    vec2 p = d * vec2(max(aspect, 1.0), max(1.0 / aspect, 1.0));
+    p /= vec2(aspect > 1.0 ? 1.45 : 1.0, aspect > 1.0 ? 1.0 : 1.55);
+    float rim = length(p);
+    g *= 1.0 - 0.36 * smoothstep(0.24, 0.52, rim);
+    vec3 tube = vec3(0.13, 0.95, 0.27) * g + vec3(0.62, 0.42, 0.5) * smoothstep(0.72, 1.15, g) + vec3(0.0, 0.03, 0.008);
+    c = mix(c, tube * (1.0 - 0.95 * smoothstep(0.53, 0.66, rim)), uNvg);
+  }
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -108,6 +124,8 @@ export class Post {
   enabled = true;
   /** 충격의 세기 0..1. 저절로 가라앉는다. */
   shock = 0;
+  /** 이번 프레임의 야간투시경 0..1. 번짐처럼 그리고 나면 지워진다. */
+  nvg = 0;
   /** 이번 프레임의 번짐과 구름 속의 김. 그리고 나면 지워지므로, 쓰는 막이 프레임마다 적는다. */
   smear: Smear = STILL;
   readonly veil = { mist: 0, streak: 0, color: [0.8, 0.82, 0.86] as [number, number, number] };
@@ -116,7 +134,7 @@ export class Post {
     this.grade = pass(GRADE, {
       map: { value: null }, bloom: { value: this.a.texture }, uTexel: { value: new THREE.Vector2() },
       uSun: { value: new THREE.Vector3() }, uLook: { value: new THREE.Vector4() },
-      uShadow: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3() }, uTime: { value: 0 }, uVignette: { value: 0 }, uShock: { value: 0 },
+      uShadow: { value: new THREE.Vector3() }, uLight: { value: new THREE.Vector3() }, uTime: { value: 0 }, uVignette: { value: 0 }, uShock: { value: 0 }, uNvg: { value: 0 },
       uSmear: { value: new THREE.Vector3() }, uVeil: { value: new THREE.Vector3() }, uVeilColor: { value: new THREE.Vector3() },
     }, full ? { FULL: '', SMEAR_TAPS: String(SMEAR.taps) } : { SMEAR_TAPS: String(SMEAR.tapsLite) });
   }
@@ -133,8 +151,9 @@ export class Post {
 
   /** sun: 화면 위 태양의 uv. 화면 뒤에 있으면 null. */
   render(r: THREE.WebGLRenderer, time: number, sun: THREE.Vector2 | null): void {
-    const { smear, veil } = this;
+    const { smear, veil, nvg } = this;
     this.smear = STILL;
+    this.nvg = 0;
     if (!this.enabled) return;
     r.getDrawingBufferSize(size);
     if (this.frame.image.width !== size.x || this.frame.image.height !== size.y) {
@@ -168,6 +187,7 @@ export class Post {
     u.uTexel!.value.set(1 / size.x, 1 / size.y);
     u.uTime!.value = time;
     u.uShock!.value = this.shock;
+    u.uNvg!.value = nvg;
     u.uSmear!.value.set(smear.radial, smear.x, smear.y);
     u.uVeil!.value.set(veil.mist, veil.streak, time % 600);
     u.uVeilColor!.value.set(...veil.color);

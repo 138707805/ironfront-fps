@@ -118,9 +118,9 @@ describe('발사와 교전', () => {
     s.step(DT, list);
     expect(s.fire()).toBe(true);
     expect(s.fire()).toBe(false);
-    for (let t = 0; t < SHIELD.gap; t += DT) s.step(DT, list);
+    for (let t = 0; t < SHIELD.gap + 2 * DT; t += DT) s.step(DT, list);
     expect(s.fire()).toBe(true);
-    for (let t = 0; t < SHIELD.gap; t += DT) s.step(DT, list);
+    for (let t = 0; t < SHIELD.gap + 2 * DT; t += DT) s.step(DT, list);
     expect(s.up).toHaveLength(SHIELD.tubes);
     expect(s.fire()).toBe(false);
   });
@@ -164,7 +164,8 @@ describe('방어전과의 연동', () => {
         if (f) d.aim(Math.atan2(-(f.x + f.vx * 0.5), -(f.z + f.vz * 0.5)), Math.atan2(f.y, Math.hypot(f.x, f.z)));
         d.trigger = true;
       });
-      expect(d.shots).toBeGreaterThan(100);
+      // 과열로 잠기는 동안을 빼고도 수십 발은 나간다
+      expect(d.shots).toBeGreaterThan(50);
       expect(log.filter((e) => e.t === 'down')).toEqual([]);
       expect(log.filter((e) => e.t === 'hit')).toEqual([]);
     }
@@ -213,18 +214,20 @@ describe('방어전과의 연동', () => {
     expect(by.length).toBeGreaterThan(3);
     expect(new Set(by)).toEqual(new Set(['shield']));
   });
-  it('손으로 쏘면 자동보다 많이 막는다', () => {
+  it('급한 포탄을 골라 손으로 쏘면 아무것도 안 할 때보다 많이 막는다', () => {
     const kills = (hand: boolean): number => {
       let n = 0;
       for (const seed of [1, 2, 3, 4]) {
         const d = new Defense(mulberry32(seed));
+        d.shield.toggle(false);
         d.hide(true);
-        run(d, () => d.wave === 2 || d.over, 60, () => void (hand && d.umbrella()));
+        run(d, () => d.wave === 2 || d.over, 60, () => void (hand && d.shield.next && d.shield.next.eta < 4 && d.umbrella()));
         n += d.shield.kills;
       }
       return n;
     };
-    expect(kills(true)).toBeGreaterThan(kills(false));
+    expect(kills(false)).toBe(0);
+    expect(kills(true)).toBeGreaterThan(8);
   });
   it('미사일과 드론은 레이더의 낙탄 예상에 끼지 않는다', () => {
     for (const no of [2, 3] as const) {

@@ -619,8 +619,13 @@ export class Game {
     this.panels.showChoice(this.fitting, id);
   }
   /** 지금 전장의 하늘 */
-  private get env(): Environment {
+  get env(): Environment {
     return this.forced ?? ENVIRONMENTS[this.envId];
+  }
+  /** 판이 도는 중에 빛을 바꾼다(정전). 다음 전장을 펼 때 지워진다. */
+  relight(env: Environment): void {
+    this.forced = env;
+    this.light();
   }
   light(): void {
     const e = this.env;
@@ -1804,6 +1809,7 @@ export class Game {
       flash: this.flashState(),
       antitank: this.six.antitank.state(),
       cqb: this.bunker.state(),
+      ct: this.six.ops.ct.ctState(),
       special: this.six.ops.state(),
       strike: this.six.ops.strike.state(),
       defense: this.six.ops.defense.state(),
@@ -2338,6 +2344,10 @@ export class Game {
     /** 방어의 「철우산」을 가장 급한 포탄으로 쏜다. 못 쏘면 false. */
     defenseShield: (): boolean => this.six.ops.defense.umbrella(),
     /** 「철우산」 자동 요격을 켜고(true) 끈다(false). 비우면 뒤집는다. */
+    /** 대테러 작전의 전기를 바로 끊는다. 이미 나갔으면 false. */
+    ctBlackout: (): boolean => this.six.ops.ct.blackout(),
+    /** 야간투시경을 쓰고 벗는다. 비우면 뒤집는다. 정전 전이면 잠겨 있어 false. */
+    ctNvg: (on?: boolean): boolean => this.six.ops.ct.nvg(on),
     defenseShieldAuto: (on?: boolean): boolean => this.six.ops.defense.autoShield(on),
     /** 제10막. 가장 가까운 차의 그 부위를 겨눈다. 보이지 않는 부위면 차를 돌려 세운다. */
     atkAimZone: (zone: ArmorZone): boolean => this.six.antitank.aim(zone),
@@ -2395,6 +2405,10 @@ export class Game {
     bomberKill: (n?: number): number => this.six.bomber.kill(n),
     /** 다음 동료 폭격기를 지금 맞힌다. 맞은 동료의 차례를 돌려준다. */
     bomberWingmanHit: (): number | null => this.six.bomber.wingmanHit(),
+    /** 내 총으로 동료 폭격기를 n발 맞힌다(0~3). 연기, 화재, 추락 순서로 상한다. */
+    bomberFriendlyHit: (id?: number, n?: number): boolean => this.six.bomber.friendlyHit(id, n),
+    /** 내 총으로 동료를 떨어뜨린다. 아군 오사로 호위 실패가 된다. */
+    bomberFriendlyKill: (id?: number): boolean => this.six.bomber.friendlyKill(id),
     bomberDamageFormation: (n: number): boolean => this.six.bomber.damage(n),
     completeBomber: (): boolean => this.six.bomber.complete(),
     /** 제7막. 초록 불을 기다리지 않고 문에서 뛴다. */
