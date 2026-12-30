@@ -1,15 +1,26 @@
 import * as THREE from 'three';
+import { BACKLIGHT } from '../../core/backlight';
 import { BOMBER, MATES, type Bomber } from '../../core/bomber';
 import type { Losses } from '../../core/losses';
 import { damp, lerp, wrapAngle, type Vec3 } from '../../core/math';
 import { GeoBuilder } from '../build';
-import { Discs, Fleet, marksOf, Shots, type Pose } from '../planes';
+import { Discs, Fleet, marksOf, rivet, Shots, type Pose } from '../planes';
 import { Clouds, CloudSea } from '../sky';
 
 const RAIDERS = 9;
 const BOMBS = 5;
-const IRON = 0x2c3133;
-const EDGE = 0x4b5356;
+const { iron: IRON, edge: EDGE, bolt: BOLT } = BACKLIGHT.gun;
+/** 역광에서 도장과 리벳이 읽히게 기체의 그늘면을 살짝 띄운다 */
+const lift = (hex: number) => (m: THREE.Material): void => {
+  (m as THREE.MeshStandardMaterial).emissive.setHex(hex);
+  rivet(m);
+};
+/** 눈의 앞과 옆에서 그늘을 채우는 빛. 터렛에 매달려 함께 돈다. */
+const fillLight = ({ color, power, at }: { color: number; power: number; at: readonly [number, number, number] }): THREE.Object3D[] => {
+  const l = new THREE.DirectionalLight(color, power);
+  l.position.set(...at);
+  return [l, l.target];
+};
 
 /** 쌍열 기관총과 터렛 뼈대. 원점이 눈이고 -z가 총구 쪽이다. */
 function gunGeo(): THREE.BufferGeometry {
@@ -24,8 +35,13 @@ function gunGeo(): THREE.BufferGeometry {
     for (let i = 0; i < 6; i++) b.b(x + s * (0.1 + i * 0.042), -0.45 - i * i * 0.012, -1.25, 0.035, 0.05, 0.16, i % 2 ? 0xb58a3c : 0x8c6a2e, 0, 0, -s * i * 0.12);
     b.b(x + s * 0.44, -0.82, -1.25, 0.2, 0.3, 0.4, 0x4a5a48);
     b.b(x * 0.55, -0.6, -1.15, 0.3, 0.05, 0.07, EDGE);
+    // 덮개와 몸통의 볼트, 장전 손잡이
+    for (const z of [-1.08, -1.3, -1.52]) b.b(x, -0.342, z, 0.018, 0.012, 0.018, BOLT).b(x - s * 0.067, -0.42, z, 0.012, 0.018, 0.018, BOLT).b(x - s * 0.067, -0.49, z, 0.012, 0.018, 0.018, BOLT);
+    b.b(x - s * 0.085, -0.455, -1.17, 0.05, 0.026, 0.09, EDGE);
+    for (const y of [-0.42, -0.48]) for (const w of [-0.03, 0.03]) b.b(x + w, y, -0.907, 0.013, 0.013, 0.012, BOLT);
   }
   b.b(0, -0.64, -1.1, 0.62, 0.08, 0.14, IRON).b(0, -0.76, -1.05, 0.1, 0.26, 0.1, IRON);
+  for (let i = -3; i <= 3; i++) b.b(i * 0.085, -0.62, -1.026, 0.014, 0.014, 0.012, BOLT).b(i * 0.085, -0.597, -1.1, 0.014, 0.012, 0.014, BOLT);
   return b.build();
 }
 /** 눈을 감싸는 유리 덮개의 살: 화면 가운데는 비우고 가장자리만 지난다 */
@@ -62,14 +78,14 @@ const bombGeo = (): THREE.BufferGeometry => {
 export class BomberView {
   readonly group = new THREE.Group();
   private readonly discs = new Discs(4 * (MATES.length + 1) + RAIDERS);
-  private readonly bombers = new Fleet('bomber', MATES.length + 1, this.discs);
+  private readonly bombers = new Fleet('bomber', MATES.length + 1, this.discs, lift(BACKLIGHT.hull.bomber));
   private readonly marks = marksOf(this.bombers);
-  private readonly raiders = new Fleet('raider', RAIDERS, this.discs);
+  private readonly raiders = new Fleet('raider', RAIDERS, this.discs, lift(BACKLIGHT.hull.raider));
   private readonly shots = new Shots(90, 15);
   private readonly sea: CloudSea;
   private readonly clouds: Clouds;
   private readonly turret = new THREE.Group();
-  private readonly guns = new THREE.Mesh(gunGeo(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x111417 }));
+  private readonly guns = new THREE.Mesh(gunGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, emissive: BACKLIGHT.gun.emissive, roughness: BACKLIGHT.gun.roughness, metalness: BACKLIGHT.gun.metalness }));
   private readonly bombs = new THREE.InstancedMesh(bombGeo(), new THREE.MeshLambertMaterial({ vertexColors: true }), BOMBS * (MATES.length + 1));
   private readonly bank = new Map<number, { yaw: number; bank: number }>();
   private kick = 0;
@@ -84,6 +100,8 @@ export class BomberView {
     this.turret.add(this.guns, new THREE.Mesh(frameGeo(), this.guns.material));
     this.turret.position.set(BOMBER.eye.x, BOMBER.eye.y, BOMBER.eye.z);
     this.turret.rotation.order = 'YXZ';
+    this.turret.add(...fillLight(BACKLIGHT.front), ...fillLight(BACKLIGHT.side));
+    this.group.add(new THREE.HemisphereLight(BACKLIGHT.hemi.sky, BACKLIGHT.hemi.ground, BACKLIGHT.hemi.power));
     this.bombs.frustumCulled = false;
     this.bombs.visible = false;
     this.group.add(this.sea.mesh, this.clouds.mesh, this.bombers.mesh, this.marks, this.raiders.mesh, this.discs.mesh, this.shots.mesh, this.turret, this.bombs);

@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import { BOMBER, Bomber, MATES, WING_COST, WING_LOSS, type BomberEvent } from '../core/bomber';
+import { lightState } from '../core/backlight';
 import { bomberScene } from '../core/campaign10';
 import type { Dialogue } from '../core/dialogue';
 import { DAWNLIGHT } from '../core/environment';
@@ -294,12 +295,12 @@ export class BomberFront extends SkyMission<BomberView> {
   }
   state() {
     const b = this.on ? this.rules! : null;
-    if (!b) return { active: false, yaw: 0, pitch: 0, heat: 0, overheated: false, firing: false, status: '', formation: 0, wave: 0, waves: 0, kills: 0, total: 0, shots: 0, hits: 0, accuracy: 0, done: false, failed: false, sec: 0, targets: [], wingmen: [], formationLost: 0 };
+    if (!b) return { active: false, yaw: 0, pitch: 0, heat: 0, overheated: false, firing: false, status: '', formation: 0, wave: 0, waves: 0, kills: 0, total: 0, shots: 0, hits: 0, accuracy: 0, done: false, failed: false, sec: 0, targets: [], wingmen: [], formationLost: 0, light: lightState(false, DAWNLIGHT) };
     return {
       active: true, yaw: b.yaw, pitch: b.pitch, heat: Math.round(b.heat), overheated: b.overheated, firing: b.firing, status: b.status, formation: Math.ceil(b.formation), wave: b.wave, waves: b.waves,
       kills: b.kills, total: b.total, shots: b.shotsFired, hits: b.shotsHit, accuracy: r2(b.accuracy), bombed: b.bombed, threat: b.threat, done: b.done, failed: b.failed, sec: r2(b.time),
       targets: b.raiders.filter((p) => p.state !== 'gone').map((p) => ({ id: p.id, state: p.state, alive: p.alive, hp: p.hp, dist: Math.round(gap(p, BOMBER.eye)), ...at2(p) })),
-      wingmen: MATES.map((_, id) => ({ id, hit: this.losses.hit(id), down: this.losses.down(id) })), formationLost: this.losses.lost,
+      wingmen: MATES.map((_, id) => ({ id, hit: this.losses.hit(id), down: this.losses.down(id) })), formationLost: this.losses.lost, light: lightState(true, DAWNLIGHT),
     };
   }
 }

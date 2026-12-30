@@ -10,7 +10,7 @@ import { clamp, damp, lerp, yawTo } from '../core/math';
 import type { Sim } from '../core/sim';
 import { AIR, HAZE_GLSL } from './atmosphere';
 import { GeoBuilder, NOISE_GLSL } from './build';
-import { LandingWaveView } from './landingwave';
+import { LandingWaveView, rampGeo } from './landingwave';
 import { Searchlights } from './searchlights';
 
 const SPLASHES = 6;
@@ -130,15 +130,6 @@ function hullGeo(): THREE.BufferGeometry {
   for (const s of [-1, 1]) b.b(-len / 2 - 0.25, 0.6, s * 1.3, 0.5, 0.9, 0.9, D);
   return b.build();
 }
-/** 뱃머리 램프. 경첩이 원점이고 내려오면 +x로 눕는다. */
-function rampGeo(): THREE.BufferGeometry {
-  const b = new GeoBuilder();
-  const w = CRAFT.wid - 0.7;
-  b.b(CRAFT.ramp / 2, -0.07, 0, CRAFT.ramp, 0.14, w, 0x6c7f88);
-  for (let x = 0.3; x < CRAFT.ramp; x += 0.42) b.b(x, 0.02, 0, 0.09, 0.05, w - 0.2, 0x48545c);
-  for (const s of [-1, 1]) b.b(CRAFT.ramp / 2, 0.02, s * (w / 2 - 0.08), CRAFT.ramp, 0.16, 0.16, 0xd8a53a);
-  return b.build();
-}
 
 /** 방벽 위 기관총 진지: 바다 쪽으로 굽은 모래주머니 세 줄과 탄약통. 원점은 방벽 윗면, 총구는 -x. */
 function nestGeo(): THREE.BufferGeometry {
@@ -256,12 +247,12 @@ export class CoastView {
     sea.frustumCulled = false;
     sea.renderOrder = -1;
     this.wave = new LandingWaveView(time, splashMesh(POOL.bursts));
-    this.group.add(sea, this.splash, this.lights.group, this.wave.group);
+    this.group.add(sea, this.splash, this.lights.group, this.wave.group, this.wave.shore);
   }
 
   /** 다른 전장을 펼친 동안에는 바다와 상륙정만 남긴다 */
   bare(on: boolean): void {
-    this.wave.group.visible = !on;
+    this.wave.group.visible = this.wave.shore.visible = !on;
     this.wire.visible = this.guns.visible = this.nests.visible = !on;
   }
 
@@ -276,9 +267,9 @@ export class CoastView {
   }
 
   /** away: 상륙정이 램프를 올린 채 바다에서 기다리는 거리. 비우면 상륙 연출을 따른다. wave: 맞아 가라앉는 배. posts: 방벽 위 기관총이 겨누는 곳. act: 진행 중인 상륙 90초 대본. */
-  update(dt: number, sim: Sim, landing: Landing, swell: number, time: number, away?: number, wave?: FirstWave | null, posts?: readonly Post[], act?: LandingAct | null): void {
+  update(dt: number, sim: Sim, landing: Landing, swell: number, time: number, away?: number, wave?: FirstWave | null, posts?: readonly Post[], act?: LandingAct | null, eye?: THREE.Camera): void {
     this.swell.value = swell;
-    this.wave.update(waveClock({ act: act?.active ? act.t : null, away, phase: landing.phase, elapsed: landing.elapsed, sim: sim.time }), time, landing.active && away === undefined);
+    this.wave.update(waveClock({ act: act?.active ? act.t : null, away, phase: landing.phase, elapsed: landing.elapsed, sim: sim.time }), time, landing.active && away === undefined, eye);
     // 타이틀에서는 이미 닿아 램프를 내린 모습이다
     const waiting = landing.phase === 'idle';
     const off = away ?? (waiting ? 0 : landing.offshore);

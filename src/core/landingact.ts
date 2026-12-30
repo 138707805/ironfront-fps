@@ -24,6 +24,8 @@ export const LANDING_ACT = {
   leak: { every: 5, damage: 0.03 },
   /** 동트기 전 바다의 밝기 (고른 하늘의 배율) */
   dark: 0.46,
+  /** 먼저 닿은 배에서 병력이 쏟아지는 옆 모래밭을 돌아보는 때 [부터, 까지, 왼쪽 -1·오른쪽 1]. 기관총이 우리 배를 노리는 구간은 비켜 간다. */
+  aside: [[39.6, 43.8, -1], [70, 76.6, 1]],
   haze: 0.5,
   /** 펌프를 두드리던 손이 램프가 내려오는 순간 건너뛰지 않게 두는 틈(초) */
   grace: 1.5,
@@ -160,6 +162,10 @@ export class LandingAct {
   /** 카메라가 맞은 배를 돌아보는 정도 0..1 */
   get glance(): number {
     return smooth(6.5, 8.2, this.t) * (1 - smooth(17, 20.5, this.t));
+  }
+  /** 옆 모래밭을 돌아보는 정도: 왼쪽 -1 .. 오른쪽 1. 움직임 줄이기에서는 돌아보지 않는다. */
+  get aside(): number {
+    return this.calm ? 0 : A.aside.reduce((k, [from, to, side]) => k + side * smooth(from, from + 1.2, this.t) * (1 - smooth(to - 1.2, to, this.t)), 0);
   }
   /** 돌파하며 저절로 비틀거리는 뱃머리. 조타가 아니라 연출이다. */
   get weave(): { z: number; yaw: number; roll: number } {

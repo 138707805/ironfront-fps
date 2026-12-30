@@ -76,6 +76,8 @@ export class Searchlights {
     if (!act || !n) return;
     // 램프가 내려오면 함포가 하나씩 지운다
     const out = 1 - smooth(1.2, 3.6, act.landed);
+    // 옆 모래밭을 돌아보는 동안에는 빛줄기가 병력을 하얗게 덮지 않게 낮춘다
+    const dim = 1 - 0.85 * Math.abs(act.aside);
     const color = this.bulbs.geometry.getAttribute('color') as THREE.BufferAttribute;
     LAMPS.forEach((l, i) => {
       const on = i < n ? out : 0;
@@ -83,11 +85,12 @@ export class Searchlights {
       this.at.set(craft.x + b.x, 1.6, craft.z + b.z);
       this.dir.copy(this.at).sub(l as THREE.Vector3).normalize();
       this.q.setFromUnitVectors(UP, this.dir);
+      this.beams.setColorAt(i, this.tint.setHex(0xe6efff).multiplyScalar(1.15 * dim));
       this.beams.setMatrixAt(i, this.m.compose(l as THREE.Vector3, this.q, new THREE.Vector3(LONG, LONG, LONG).multiplyScalar(on || 1e-6)));
       // 빛줄기의 축에서 눈이 벗어난 만큼 덜 부시다
       const away = this.at.copy(camera).sub(l as THREE.Vector3);
       const reach = away.length();
-      const hit = on * (1 - smooth(0.012, 0.075, away.normalize().angleTo(this.dir)));
+      const hit = on * dim * (1 - smooth(0.012, 0.075, away.normalize().angleTo(this.dir)));
       this.glare = Math.max(this.glare, hit);
       const k = on * (0.85 + 1.2 * hit);
       color.setXYZ(i, k * 0.9, k * 0.95, k);
@@ -97,6 +100,6 @@ export class Searchlights {
         this.spot.intensity = on * 5 * (reach > 40 ? 1 : 0.4);
       }
     });
-    color.needsUpdate = this.beams.instanceMatrix.needsUpdate = true;
+    color.needsUpdate = this.beams.instanceColor!.needsUpdate = this.beams.instanceMatrix.needsUpdate = true;
   }
 }

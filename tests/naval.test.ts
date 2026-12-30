@@ -39,19 +39,19 @@ describe('함포 재장전', () => {
 });
 
 describe('함포 비행 시간', () => {
-  it('1.2초에서 2.0초 사이에서 거리에 비례한다', () => {
+  it('0.55초에서 0.9초 사이에서 거리에 비례한다', () => {
     const [near, far] = NAVAL.range;
-    expect(flightTime(near)).toBeCloseTo(1.2);
-    expect(flightTime(far)).toBeCloseTo(2);
-    expect(flightTime((near + far) / 2)).toBeCloseTo(1.6);
-    expect(flightTime(10)).toBeCloseTo(1.2);
-    expect(flightTime(999)).toBeCloseTo(2);
+    expect(flightTime(near)).toBeCloseTo(0.55);
+    expect(flightTime(far)).toBeCloseTo(0.9);
+    expect(flightTime((near + far) / 2)).toBeCloseTo(0.725);
+    expect(flightTime(10)).toBeCloseTo(0.55);
+    expect(flightTime(999)).toBeCloseTo(0.9);
   });
   it('가까운 토치카가 절벽 위 토치카보다 먼저 맞는다', () => {
     const n = make();
     const sec = (id: string): number => flightTime(flatDist(NAVAL.eye, by(n, id)));
     expect(sec('P1')).toBeLessThan(sec('P3'));
-    for (const id of ['P1', 'P2', 'P3']) expect(sec(id)).toBeGreaterThan(1.2);
+    for (const id of ['P1', 'P2', 'P3']) expect(sec(id)).toBeGreaterThan(0.55);
   });
   it('그 시간이 지나야 탄착한다', () => {
     const n = make();
@@ -63,10 +63,10 @@ describe('함포 비행 시간', () => {
     expect(n.shells).toHaveLength(0);
   });
   it('포탄은 포구에서 솟아 탄착점에 내려앉는 포물선을 그린다', () => {
-    const s = { x: -5, y: 0, z: 20, ground: 'dirt', left: 1.6, total: 1.6 } as const;
+    const s = { x: -5, y: 0, z: 20, ground: 'dirt', left: 0.7, total: 0.7 } as const;
     expect(shellAt(s)).toMatchObject(NAVAL.muzzle);
-    const mid = shellAt({ ...s, left: 0.8 });
-    expect(mid.y).toBeGreaterThan(NAVAL.eye.y + 5);
+    const mid = shellAt({ ...s, left: 0.35 });
+    expect(mid.y).toBeGreaterThan(NAVAL.muzzle.y);
     const end = shellAt({ ...s, left: 0 });
     expect([end.x, end.y, end.z]).toEqual([-5, 0, 20]);
   });
