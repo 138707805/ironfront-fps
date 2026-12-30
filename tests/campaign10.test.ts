@@ -281,7 +281,7 @@ describe('새로 쓴 글', () => {
   });
   it('엔딩 전까지는 막마다 완료 대화와 다음 막 예고가 있다', () => {
     expect(CAMPAIGN10.stages.map((s) => !!s.after && !!s.next)).toEqual([false, false, true, true, true, true, true, true, true, false]);
-    expect(CAMPAIGN10.stages[4]!.next).toContain('공수부대');
+    expect(CAMPAIGN10.stages[4]!.next).toContain('공수병');
   });
   it('출격 카드의 병력 수가 실제 규칙과 같다', () => {
     const { 5: air, 6: gun, 7: drop, 8: duel } = CAMPAIGN10.briefs;
