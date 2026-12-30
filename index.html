@@ -222,6 +222,23 @@
         <div class="card right"><div data-testid="dogfight-speed"><b></b><small>km/h</small><div class="bar" aria-label="부스트"><i></i></div></div><p><span data-testid="dogfight-alt"></span></p></div>
         <p class="msg" data-testid="dogfight-msg" role="status"></p>
       </div>
+      <div id="modern-hud" class="sky-hud" data-testid="modern-hud">
+        <div id="modern-marks" aria-hidden="true"></div>
+        <i id="modern-lead" class="lead" data-testid="modern-lead" aria-hidden="true"></i>
+        <div id="modern-home" class="lock-on goal" data-testid="modern-home" aria-hidden="true"><i></i><b></b></div>
+        <svg id="modern-reticle" class="reticle" data-testid="modern-reticle" viewBox="-60 -60 120 120" aria-hidden="true"><circle r="30"/><path d="M-44 0H-18M18 0H44M0 18V34"/><circle class="gauge" r="44"/><circle class="dot" r="1.800"/></svg>
+        <i id="modern-threat" data-testid="modern-threat" aria-hidden="true"></i>
+        <svg id="modern-hit" class="hit" data-testid="modern-hit" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-15 -15L-6 -6M15 -15L6 -6M-15 15L-6 6M15 15L6 6"/></svg>
+        <p id="modern-rwr" class="warn" data-testid="modern-rwr" role="alert"><i aria-hidden="true"></i><b></b></p>
+        <p id="modern-warn" class="warn" data-testid="modern-warn" role="status"><i aria-hidden="true"></i><b></b></p>
+        <div class="card mid"><b data-testid="modern-phase"></b><span data-testid="modern-objective" role="status"></span></div>
+        <div class="card left"><div class="meter" data-testid="modern-hull"><span></span><div class="bar"><i></i></div></div><div class="meter" data-testid="modern-fuel"><span></span><div class="bar"><i></i></div></div></div>
+        <div class="card right"><div data-testid="modern-speed"><b></b><small>km/h</small><div class="bar" aria-label="부스트"><i></i></div></div><p><span data-testid="modern-alt"></span></p></div>
+        <div class="card arms"><p data-testid="modern-gun"><span>기총</span><b></b><span class="bar" aria-label="과열"><i></i></span></p><p data-testid="modern-missile"><span>미사일</span><b></b></p><p data-testid="modern-flare"><span>플레어</span><b></b></p></div>
+        <p id="modern-lock" data-testid="modern-lock" role="status"></p>
+        <p id="modern-radio" data-testid="modern-radio" role="status"><i aria-hidden="true"><s></s><s></s><s></s></i><b></b><span></span></p>
+        <p class="msg" data-testid="modern-msg" role="status"></p>
+      </div>
       <div id="cqb-hud" class="sky-hud" data-testid="cqb-hud">
         <div class="aim"><p class="pair"><b data-testid="cqb-sector"></b><b data-testid="cqb-enemies"></b></p><p class="goal" data-testid="cqb-objective" role="status"></p><ol class="steps" aria-hidden="true"><li></li><li></li><li></li><li></li></ol></div>
         <p id="cqb-warn" class="warn" data-testid="cqb-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
@@ -330,6 +347,10 @@
       <button id="t-drop-jump" class="big" data-testid="touch-drop-jump" type="button" aria-label="강하"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10a10 8.500 0 0 1 20 0c-2-1.300-4.600-1.300-6.600 0-2-1.300-4.800-1.300-6.800 0C6.600 8.700 4 8.700 2 10ZM4 11.500l7 7.500M20 11.500 13 19" fill-rule="evenodd"/><path d="M3 11l8 8.500 1-1L4.500 10.500ZM21 11l-8 8.500-1-1 7.500-8ZM9.500 18.500h5V23h-5Z"/></svg><span>강하</span></button>
       <button id="t-dogfight-fire" class="big" data-testid="touch-dogfight-fire" type="button" aria-label="기관총 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
       <button id="t-dogfight-boost" data-testid="touch-dogfight-boost" type="button" aria-label="부스트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l9 9-9 9V15l3-3-3-3ZM12 3l9 9-9 9V15l3-3-3-3Z"/></svg></button>
+      <button id="t-modern-gun" class="big" data-testid="touch-modern-gun" type="button" aria-label="기관포 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
+      <button id="t-modern-missile" data-testid="touch-modern-missile" type="button" aria-label="공대공 미사일 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5c2.600 2.600 3.600 5.400 3.600 8.600v8.400H8.400V9.100c0-3.200 1-6 3.600-8.600ZM6.800 11 1.500 17v3.500l5.300-2.800ZM17.200 11l5.300 6v3.500l-5.300-2.800ZM9.400 19h5.200L12 24Z"/></svg></button>
+      <button id="t-modern-flare" data-testid="touch-modern-flare" type="button" aria-label="플레어 투하"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.600 5.400L19 5.800l-3 4.700 5.500 1.500L16 13.500l3 4.700-5.400-1.600L12 22l-1.600-5.400L5 18.200l3-4.700L2.500 12 8 10.500 5 5.800l5.400 1.600Z"/></svg></button>
+      <button id="t-modern-boost" data-testid="touch-modern-boost" type="button" aria-label="애프터버너 부스트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l9 9-9 9V15l3-3-3-3ZM12 3l9 9-9 9V15l3-3-3-3Z"/></svg></button>
       <button id="t-special-fire" class="big" data-testid="touch-special-fire" type="button" aria-label="발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.600 2.600 3.600 5.200 3.600 8.200V15H8.400V9.200C8.400 6.200 9.400 3.600 12 1ZM8 12l-3 5h3.500ZM16 12l3 5h-3.500ZM9.500 16.500h5L12 23Z"/></svg></button>
       <button id="t-special-zoom" data-testid="touch-special-zoom" type="button" aria-label="확대" aria-pressed="false"><b>확대</b></button>
       <button id="t-special-a" data-testid="touch-special-a" type="button"></button>
@@ -367,6 +388,7 @@
       <ul class="keys bomber"><li><kbd>마우스</kbd><span>터렛 조준</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>쌍열 기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys drop"><li><kbd>Space</kbd><span>문에서 강하</span></li><li><kbd>W A S D · 방향키</kbd><span>낙하산 조종</span></li><li><kbd>마우스</kbd><span>둘러보기</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys dogfight"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>W S</kbd><span>속도 올리기 · 줄이기</span></li><li><kbd>Shift 누르기</kbd><span>부스트</span></li><li><kbd>Ctrl 누르기</kbd><span>감속</span></li><li><kbd>A D</kbd><span>선회 보조</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys modern"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>A D</kbd><span>선회</span></li><li><kbd>W S</kbd><span>스로틀</span></li><li><kbd>Shift 누르기</kbd><span>애프터버너 부스트</span></li><li><kbd>Space · 좌클릭</kbd><span>기관포</span></li><li><kbd>E · 우클릭</kbd><span>락온 뒤 미사일</span></li><li><kbd>F</kbd><span>플레어</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys antitank"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>조준</span></li><li><kbd>좌클릭</kbd><span>로켓 발사 · 드론 돌진</span></li><li><kbd>우클릭 누르기 · V</kbd><span>조준경 확대</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li><kbd>6</kbd><span>자폭 드론 띄우기 · 복귀</span></li><li><kbd>7</kbd><span>지뢰 묻기</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>숙이기 · 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys tank"><li><kbd>W S</kbd><span>전진 · 후진</span></li><li><kbd>A D</kbd><span>차체 회전</span></li><li><kbd>마우스</kbd><span>포탑 조준</span></li><li><kbd>좌클릭 · Space</kbd><span>주포</span></li><li><kbd>우클릭 누르기</kbd><span>망원 + 기관총</span></li><li><kbd>E 누르기</kbd><span>기관총만</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>숙이기 · 달리며 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li class="aagun"><kbd>E</kbd><span>대공포 탑승 · 하차</span></li><li class="door"><kbd>E</kbd><span>문 밀기 · 닫기</span></li><li class="door"><kbd>Q</kbd><span>문 당기기</span></li><li class="quiet"><kbd>E</kbd><span>제압 · 폭파 · 길게 눌러 설치와 레이저</span></li><li class="squad"><kbd>X</kbd><span>분대 명령</span></li><li class="squad"><kbd>V</kbd><span>정찰 드론</span></li><li class="squad"><kbd>F</kbd><span>지원 요청</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
@@ -374,6 +396,7 @@
       <p class="touch-help special defense">화면을 끌어 겨누고 붉은 단추를 누르는 동안 연사합니다. 엄폐 단추로 숨고 다시 눌러 나옵니다. 요격 단추는 조준점에 가까운 표적으로 요격탄을 보냅니다.</p>
       <p class="touch-help bomber">화면을 끌어 터렛을 돌리고 붉은 단추를 누르는 동안 연사합니다. 노란 고리가 적기 앞의 예상 조준점입니다. 과열되면 식을 때까지 기다리세요.</p>
       <p class="touch-help drop">초록 불이 켜지면 강하 단추를 누릅니다. 낙하산이 펴지면 왼쪽 스틱으로 당기고 화면을 끌어 둘러봅니다. 빛줄기를 피해 초록 원 안에 내리세요.</p>
+      <p class="touch-help modern">왼쪽 스틱으로 선회와 상승·하강, 놓으면 수평을 잡습니다. 적을 조준선에 두면 락온이 차고, 다 차면 미사일 단추를 누르세요. 경보가 울리면 플레어, 화살표 단추는 부스트입니다.</p>
       <p class="touch-help dogfight">왼쪽 스틱을 좌우로 밀면 선회, 위로 밀면 상승, 아래로 당기면 하강합니다. 놓으면 저절로 수평을 잡습니다. 오른쪽 붉은 단추로 연사하고 화살표 단추를 누르는 동안 부스트입니다.</p>
       <p class="touch-help antitank">화면을 끌어 겨누고 붉은 단추로 로켓을 쏩니다. ×3 단추는 조준경 켜고 끄기입니다. 재장전은 저절로 됩니다. 정면은 튕기니 옆과 뒤를 노리세요. 드론 단추를 누르면 자폭 드론을 직접 몹니다. 스틱으로 날고 화면을 끌어 겨눈 뒤 붉은 단추로 들이받으세요. 아래 화살표는 숙이기, 지뢰 단추는 바로 앞에 묻습니다. 오른쪽 아래 그림을 누르면 투척무기를 고릅니다.</p>
       <p class="touch-help tank">왼쪽 스틱을 위아래로 밀면 전진·후진, 좌우로 밀면 차체가 돕니다. 오른쪽 화면을 끌어 포탑을 돌리고 붉은 단추로 주포를 쏩니다. 망원 단추는 켜고 끄기, 기관총 단추는 누르는 동안 연사입니다.</p>
@@ -423,7 +446,14 @@
         <button id="beta-chapters" class="toggle" data-testid="beta-chapters-toggle" type="button" aria-pressed="false"><span>베타 테스트 · 모든 막 열기</span><i aria-hidden="true"></i></button>
         <button id="campaign-select-close" class="icon-btn" data-testid="campaign-select-close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6Z"/></svg></button>
       </header>
-      <div class="pages" data-testid="campaign-select-scroll" tabindex="-1"></div>
+      <div class="tabs" role="tablist" data-testid="campaign-tabs" aria-label="작전 갈래">
+        <button id="campaign-tab-classic" data-testid="campaign-tab-classic" data-tab="classic" type="button" role="tab" aria-selected="true" aria-controls="campaign-panel-classic">클래식 캠페인 (12막)</button>
+        <button id="campaign-tab-modern" data-testid="campaign-tab-modern" data-tab="modern" type="button" role="tab" aria-selected="false" aria-controls="campaign-panel-modern" tabindex="-1">현대전 아크 (특수작전·항모)</button>
+      </div>
+      <div class="pages" data-testid="campaign-select-scroll" tabindex="-1">
+        <section id="campaign-panel-classic" data-testid="campaign-panel-classic" data-tab="classic" role="tabpanel" aria-labelledby="campaign-tab-classic"></section>
+        <section id="campaign-panel-modern" data-testid="campaign-panel-modern" data-tab="modern" role="tabpanel" aria-labelledby="campaign-tab-modern" hidden></section>
+      </div>
       <footer>
         <button id="campaign-reset" class="btn" data-testid="campaign-reset" type="button" hidden></button>
         <button class="btn js-journal" data-testid="campaign-journal" type="button" aria-haspopup="dialog">작전 일지</button>
@@ -505,6 +535,15 @@
         <button id="special-quit" class="btn" data-testid="special-quit" type="button">타이틀로</button>
         <button id="special-retry" class="btn" data-testid="special-retry" type="button">다시 하기</button>
         <button id="special-next" class="btn main" data-testid="special-next" type="button">다음 단계</button>
+      </footer>
+    </dialog>
+
+    <dialog id="modern-result" class="sheet" data-testid="modern-result" role="dialog" aria-modal="true" aria-labelledby="modern-result-title">
+      <header><div><p class="kicker">현대전 · 항모 출격</p><h2 id="modern-result-title" data-testid="modern-result-title"></h2></div></header>
+      <div class="pages" tabindex="-1"></div>
+      <footer>
+        <button id="modern-quit" class="btn" data-testid="modern-quit" type="button">타이틀로</button>
+        <button id="modern-retry" class="btn main" data-testid="modern-retry" type="button">다시 하기</button>
       </footer>
     </dialog>
 

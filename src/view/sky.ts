@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32, type Vec3 } from '../core/math';
-import { AIR, HAZE_GLSL } from './atmosphere';
+import { CLOUD_LIGHT, densityAt, PUFF_GLSL, scatter, type Bank } from '../render/clouds';
+import { AIR, AIR_GLSL, HAZE_GLSL } from './atmosphere';
 import { NOISE_GLSL } from './build';
 import { canvasTexture } from './textures';
 
@@ -9,23 +10,12 @@ export class Clouds {
   readonly mesh: THREE.InstancedMesh;
   readonly drift = new THREE.Vector3();
 
-  constructor(clouds: number, span: number, y: readonly [number, number], size: readonly [number, number], alpha: number) {
-    const rng = mulberry32(77);
-    const center: number[] = [];
-    const puff: number[] = [];
-    for (let i = 0; i < clouds; i++) {
-      const c = [rng() * span, y[0] + rng() * (y[1] - y[0]), rng() * span];
-      const s = size[0] + rng() * rng() * (size[1] - size[0]);
-      const n = 5 + Math.floor(rng() * 4);
-      for (let k = 0; k < n; k++) {
-        const a = rng() * 6.28;
-        const r = Math.sqrt(rng()) * s * 0.9;
-        const up = rng() * rng();
-        center.push(...c);
-        // 가운데일수록 크고 높다
-        puff.push(Math.cos(a) * r, up * s * 0.42, Math.sin(a) * r * 0.7, s * (0.95 - (r / s) * 0.45));
-      }
-    }
+  private readonly banks: Bank[];
+
+  constructor(clouds: number, private readonly span: number, y: readonly [number, number], size: readonly [number, number], alpha: number, seed = 77) {
+    const rng = mulberry32(seed);
+    const { banks, center, puff } = scatter(rng, clouds, span, y, size);
+    this.banks = banks;
     const g = new THREE.InstancedBufferGeometry();
     const plane = new THREE.PlaneGeometry(1, 1);
     g.index = plane.index;
@@ -49,9 +39,10 @@ export class Clouds {
       transparent: true, depthWrite: false,
       uniforms: { map: { value: map }, uAir: AIR, uSpan: { value: span }, uDrift: { value: this.drift }, uAlpha: { value: alpha } },
       vertexShader: /* glsl */ `
+        ${AIR_GLSL}
         attribute vec3 aCenter; attribute vec4 aPuff;
         uniform float uSpan; uniform vec3 uDrift;
-        varying vec2 vUv; varying vec3 vRay; varying float vK; varying float vUp;
+        varying vec2 vUv, vDisc; varying vec3 vRay, vSun, vBank; varying float vK; varying float vUp;
         void main() {
           vec3 c = aCenter + uDrift;
           c.xz = mod(c.xz - cameraPosition.xz + uSpan * 0.5, uSpan) - uSpan * 0.5 + cameraPosition.xz;
@@ -61,28 +52,41 @@ export class Clouds {
           vec3 r = normalize(cross(f, vec3(0.0, 1.0, 1e-3)));
           vec3 u = normalize(cross(r, f));
           float a = aPuff.x * 0.13;
-          vec2 q = mat2(cos(a), sin(a), -sin(a), cos(a)) * position.xy * aPuff.w * vec2(1.5, 1.0);
+          vec2 q = mat2(cos(a), sin(a), -sin(a), cos(a)) * position.xy * aPuff.w * vec2(1.5, 1.0) * (1.0 + 0.34 * min(GFX_CLOUDS, 1.0));
           vUv = uv;
+          vDisc = mat2(cos(a), sin(a), -sin(a), cos(a)) * position.xy * 2.0;
+          vSun = vec3(dot(SUN, r), dot(SUN, u), dot(SUN, -f / d));
           vUp = position.y + 0.5 + aPuff.y / aPuff.w * 0.6;
           // 가까이 스치거나 상자 끝에서 접힐 때 튀지 않게 옅어진다
           vK = smoothstep(4.0, 46.0, d) * smoothstep(0.5, 0.4, length(c.xz - cameraPosition.xz) / uSpan);
-          p += r * q.x + u * q.y;
+          vec3 o = r * q.x + u * q.y;
+          p += o;
+          // 송이가 덩이 전체에서 차지하는 자리. 이웃한 송이끼리 음영이 이어져 한 덩어리로 보인다.
+          float r0 = length(aPuff.xz * vec2(1.0, 1.43));
+          vBank = (aPuff.xyz + o) / ((aPuff.w + 0.45 * r0) * 1.05) * vec3(1.0, 1.7, 1.2) - f / d * 0.55;
           vRay = p - cameraPosition;
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
         ${HAZE_GLSL}
+        ${NOISE_GLSL}
+        ${PUFF_GLSL}
         uniform sampler2D map; uniform float uAlpha;
-        varying vec2 vUv; varying vec3 vRay; varying float vK; varying float vUp;
+        varying vec2 vUv, vDisc; varying vec3 vRay, vSun, vBank; varying float vK; varying float vUp;
         void main() {
           float a = texture2D(map, vUv).a;
+          float solid = min(GFX_CLOUDS, 1.0);
+          // 가장자리를 노이즈로 뜯어 솜뭉치의 결을 낸다
+          a *= mix(1.0, 0.5 + sNoise(vDisc * 3.1 + vRay.xy * 0.004) * 0.62 + sNoise(vDisc * 8.3 + 4.0) * 0.38, solid * (1.0 - a * 0.7));
           vec3 d = normalize(vRay);
           float s = max(dot(d, SUN), 0.0);
           float lit = clamp(vUp * 0.85 + (a - 0.5) * 0.25, 0.0, 1.0);
+          lit = mix(lit, clamp(vUp * 0.22 + bankLight(vBank) * 0.6 + puffLight(vDisc, vSun, a) * 0.3 - 0.04, 0.0, 1.0), solid);
           vec3 c = AIR_CLOUD * mix(vec3(0.62, 0.68, 0.8), vec3(1.06), lit);
           c += AIR_HALO * vec3(1.0, 0.7, 0.42) * pow(s, 6.0) * 0.4 * (1.0 - a * 0.6);
+          c += AIR_HALO * pow(s, 3.0) * (1.0 - smoothstep(0.05, 0.6, a)) * smoothstep(0.55, 1.15, length(vBank)) * ${CLOUD_LIGHT.silver.toFixed(2)} * GFX_CLOUDS * 0.45;
           c = mix(c, hazeColor(d), hazeAmount(vRay));
-          gl_FragColor = vec4(c, smoothstep(0.03, 0.75, a) * vK * uAlpha);
+          gl_FragColor = vec4(c, smoothstep(0.02, mix(0.75, 0.95, solid), a) * vK * uAlpha);
         }`,
     });
     const n = puff.length / 4;
@@ -90,6 +94,10 @@ export class Clouds {
     g.instanceCount = n;
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
+  }
+  /** 그 자리의 짙기 0..1. 그려진 덩이와 같은 자리다. */
+  density(p: Vec3): number {
+    return densityAt(this.banks, this.span, p, this.drift);
   }
 }
 

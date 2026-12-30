@@ -15,7 +15,7 @@ export class DuelView {
   private readonly foes = new Fleet('raider', 9, this.discs);
   private readonly shots = new Shots(80, 13);
   private readonly land = new LandDisc(4000);
-  private readonly clouds: Clouds;
+  readonly clouds: Clouds;
   private readonly at = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler(0, 0, 0, 'YXZ');

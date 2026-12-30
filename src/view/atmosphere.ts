@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { DEFAULT_ENV, ENVIRONMENTS, type Air, type Environment } from '../core/environment';
 import { HDRI, paintsSky, SKY_TONE } from '../core/hdri';
 import { mulberry32 } from '../core/math';
+import { RIDGE_GLSL } from '../render/erosion';
+import { gfxDefines, graphics, TAIL } from '../render/graphics';
+import { SCATTER, SCATTER_GLSL } from '../render/scattering';
 import { canvasTexture } from './textures';
 
 /** 태양(밤에는 달) 방향. 전장 북동쪽이고, 높이는 프리셋이 정한다. */
@@ -18,7 +21,9 @@ const NAMES = Object.keys(COLORS) as (keyof Air)[];
  * 모든 재질이 이 배열 하나를 함께 본다. three는 재질마다 유니폼을 복제하지만 형식화 배열은 참조로 넘기므로,
  * 여기만 고치면 셰이더를 다시 만들지 않고 하늘·안개·물·먼지가 한꺼번에 바뀐다.
  */
-export const AIR = { value: new Float32Array((NAMES.length + 5) * 3) };
+export const AIR = { value: new Float32Array((NAMES.length + 5 + TAIL) * 3) };
+// 공용 그래픽의 세기는 배열 끝에 얹어, 재질마다 유니폼을 더 달지 않는다. setAir는 앞쪽만 쓴다.
+graphics.bind(AIR.value, (NAMES.length + 5) * 3);
 const cloud = new THREE.Color();
 
 /** 노을 HDRI. 하늘을 그리는 셰이더들이 함께 본다. x: 하늘에 섞는 정도(0이면 절차적 하늘) */
@@ -38,7 +43,7 @@ export function setAir(e: Environment, sea: boolean | 'all' = false): void {
   // 구름 색도 다른 하늘색처럼 화면(sRGB) 값 그대로 쓴다. 비가 오면 하늘을 거의 다 덮는다.
   cloud.setHex(e.cloud.color, THREE.LinearSRGBColorSpace);
   const painted = horizon && paintsSky(e.id);
-  HDR_MIX.value = painted ? 1 : 0;
+  HDR_MIX.value = painted ? e.paint ?? 1 : 0;
   const air = painted ? { ...e.air, ...horizon } : e.air;
   AIR.value.set([
     ...SUN.toArray(), e.fog, e.lowFog, e.stars, e.disc, e.crater, e.cirrus,
@@ -51,25 +56,39 @@ setAir(ENVIRONMENTS[DEFAULT_ENV]);
  * 하늘과 안개가 같은 함수를 쓰므로 먼 산·건물이 하늘에 자연스럽게 녹아든다.
  * 안개는 three가 톤매핑·sRGB 변환 뒤에 섞으므로 여기 색은 모두 화면(sRGB) 기준이다.
  */
-export const HAZE_GLSL = /* glsl */ `
-uniform vec3 uAir[${NAMES.length + 5}];
+export const AIR_GLSL = /* glsl */ `
+uniform vec3 uAir[${NAMES.length + 5 + TAIL}];
 #define SUN uAir[0]
 #define AIR_FOG uAir[1]
 #define AIR_SKY uAir[2]
 #define AIR_CLOUD uAir[3]
 #define AIR_COVER uAir[4]
 ${NAMES.map((k, i) => `#define AIR_${COLORS[k]} uAir[${i + 5}]`).join('\n')}
+${gfxDefines(NAMES.length + 5)}
+`;
+export const HAZE_GLSL = /* glsl */ `${AIR_GLSL}${SCATTER_GLSL}
+float airInside() { return smoothstep(0.0012, 0.007, AIR_FOG.x) * smoothstep(60.0, 120.0, cameraPosition.y) * min(GFX_VOLUMETRIC, 1.0); }
 vec3 hazeColor(vec3 dir) {
-  float s = clamp(dot(normalize(vec3(dir.x, max(dir.y, 0.0), dir.z)), SUN) * 0.5 + 0.5, 0.0, 1.0);
+  float mu = dot(normalize(vec3(dir.x, max(dir.y, 0.0), dir.z)), SUN);
+  float s = clamp(mu * 0.5 + 0.5, 0.0, 1.0);
   vec3 c = mix(AIR_HAZE_W, AIR_HAZE, smoothstep(0.15, 0.8, s));
-  return mix(c, AIR_HAZE_E, smoothstep(0.72, 1.0, s));
+  c = mix(c, AIR_HAZE_E, smoothstep(0.72, 1.0, s));
+  // 오를수록 지평선이 하늘의 중간 색으로 깊어지고, 해 쪽에는 앞으로 흩어진 빛이 고인다
+  float up = airLift(cameraPosition.y) * GFX_ATMOSPHERE;
+  c = mix(c, mix(AIR_MID_W, AIR_MID_E, s), min(up * ${SCATTER.deep.toFixed(2)}, 0.9));
+  // 구름 속의 안개는 지평선이 아니라 구름의 색이다. 땅의 짙은 안개는 건드리지 않는다.
+  float inside = airInside();
+  c = mix(c, AIR_CLOUD * (0.8 + 0.2 * s), inside * 0.8);
+  return c + AIR_HALO * vec3(1.0, 0.66, 0.38) * airMie(mu) * ${SCATTER.mie.toFixed(3)} * GFX_ATMOSPHERE;
 }
 /** 거리 안개 + 땅에 깔린 먼지 안개. ray는 카메라에서 그 점까지의 벡터. */
 float hazeAmount(vec3 ray) {
   float dist = length(ray);
   float far = dist * AIR_FOG.x;
   float low = 0.5 * (exp(-max(cameraPosition.y, 0.0) / 5.0) + exp(-max(cameraPosition.y + ray.y, 0.0) / 5.0));
-  return 1.0 - exp(-far * far - max(dist - 14.0, 0.0) * low * AIR_FOG.y);
+  // 높은 곳의 공기는 옅다. 땅에서는 전과 같다.
+  float thin = 1.0 + (airMean(cameraPosition.y, cameraPosition.y + ray.y) - 1.0) * min(GFX_ATMOSPHERE, 1.0);
+  return 1.0 - exp(-far * far * thin - max(dist - 14.0, 0.0) * low * AIR_FOG.y);
 }
 `;
 
@@ -141,6 +160,7 @@ export function makeSky(time: { value: number }): THREE.Mesh {
         i = floor(x);
         return big + mix(hash(vec2(mod(i, n * 3.0), seed + 5.0)), hash(vec2(mod(i + 1.0, n * 3.0), seed + 5.0)), x - i) * 0.34;
       }
+      ${RIDGE_GLSL}
       void main() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
@@ -168,6 +188,8 @@ export function makeSky(time: { value: number }): THREE.Mesh {
         float n = noise(uv) * 0.5 + noise(uv * 2.3 + 7.0) * 0.3 + noise(uv * 5.1) * 0.2;
         float cirrus = smoothstep(0.52, 0.86, n) * smoothstep(0.05, 0.25, h);
         c = mix(c, mix(AIR_CIRRUS_W, AIR_CIRRUS_E, east), cirrus * AIR_SKY.z);
+        // 구름 속에 들면 하늘도 김에 묻힌다
+        c = mix(c, hazeColor(d), airInside());
         // 태양: 넓은 빛번짐 + 코로나 + 원반
         // 노을 사진에는 넓은 빛번짐이 이미 담겨 있다
         c += AIR_HALO * vec3(1.0, 0.52, 0.20) * pow(s, 7.0) * 0.26 * (1.0 - uHdrMix * 0.75);
@@ -191,6 +213,8 @@ export function makeSky(time: { value: number }): THREE.Mesh {
         for (int k = 0; k < 3; k++) {
           float fk = float(k);
           float top = 0.235 - fk * 0.045 + ridge(az, 13.0 + fk * 8.0, 3.0 + fk * 11.0) * (0.10 - fk * 0.012) - 0.05;
+          // 깎인 잔마루. 폭을 정수로 나눠 방위가 한 바퀴 돌아도 이어진다.
+          top += (erodedRidge(az * (38.0 + fk * 17.0), 21.0 + fk * 13.0) - 0.42) * (0.036 - fk * 0.006) * GFX_EROSION;
           top -= min(AIR_COVER.z, 1.0) * smoothstep(0.35, -0.25, d.x) * 0.4 + max(AIR_COVER.z - 1.0, 0.0);
           float edge = smoothstep(0.0, 0.0025, top - d.y);
           vec3 rock = mix(AIR_ROCK_W, AIR_ROCK_E, east);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { plated } from '../render/pbr';
 import type { Crater, Naval, Wreck } from '../core/naval';
 import { levelAt, MAX_CRATERS, shellAt } from '../core/naval';
 import { BARRAGE, FLEET } from '../core/barrage';
@@ -194,7 +195,7 @@ export class NavalView {
   private kick = 0;
 
   constructor(private readonly boxes: readonly PillboxDef[]) {
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = plated(new THREE.MeshLambertMaterial({ vertexColors: true }), { seam: 3.2, line: 0.03, grime: 0.34, rust: 0.35, flow: 'y' });
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number, to: THREE.Group): THREE.InstancedMesh => {
       const i = new THREE.InstancedMesh(g, m, n);
       i.frustumCulled = false;

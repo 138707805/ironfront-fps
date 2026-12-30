@@ -17,13 +17,13 @@ import { clamp, type Vec3 } from '../core/math';
 import { Solids } from './hudsafe';
 import { project } from './multiview';
 
-const text = (el: Element, s: string): void => {
+export const text = (el: Element, s: string): void => {
   if (el.textContent !== s) el.textContent = s;
 };
-const bar = (el: Element, k: number): void => void ((el.querySelector('.bar i') as HTMLElement).style.transform = `scaleX(${clamp(k, 0, 1).toFixed(3)})`);
+export const bar = (el: Element, k: number): void => void ((el.querySelector('.bar i') as HTMLElement).style.transform = `scaleX(${clamp(k, 0, 1).toFixed(3)})`);
 
 /** 새 네 막의 HUD가 함께 쓰는 것: 한 줄 안내, 경고, 명중 표시, 깎일 때의 깜빡임 */
-abstract class SkyUi {
+export abstract class SkyUi {
   protected readonly hud: HTMLElement;
   private readonly found = new Map<string, HTMLElement>();
   private msgEnd = 0;

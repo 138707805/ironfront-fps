@@ -17,7 +17,9 @@ import { DuelFront } from './missions/dogfight';
 import { DropFront } from './missions/drop';
 import type { TideEntry, TideLink } from './multiview';
 import { CAMPAIGN6, type Scene } from './story';
+import { CARRIER_OP } from './core/modern';
 import type { SpecialId } from './core/special';
+import { ModernOps } from './modern';
 import { SpecialOps } from './special';
 import { TankFront } from './tankfront';
 import { Campaign12Ui } from './ui/campaign12';
@@ -47,6 +49,8 @@ export class LastLight {
   private readonly skies: Record<MissionNo, SkyMission>;
   /** 특수작전(베타). 열두 막의 순서와 저장에는 끼지 않는다. */
   readonly ops: SpecialOps;
+  /** 현대전 · 항모 출격. 특수작전 여덟과 따로 돈다. */
+  readonly modern: ModernOps;
   readonly ui: Campaign12Ui;
   progress: Progress12;
   /** 베타 테스트: 모든 막 열기. 저장하지 않아 새로 고치면 꺼진다. */
@@ -74,6 +78,7 @@ export class LastLight {
     this.antitank = new AntitankFront(game, end(10));
     this.skies = { 5: this.airdrop, 6: this.bomber, 7: this.drop, 8: this.duel, 9: this.cqb, 10: this.antitank };
     this.ops = new SpecialOps(game);
+    this.modern = new ModernOps(game);
     this.ui = new Campaign12Ui(() => this.progress, () => this.beta, {
       tap: () => {
         game.sound.start();
@@ -81,7 +86,7 @@ export class LastLight {
       },
       fresh: () => isFresh(game.progress),
       brief: (stage) => this.brief(stage),
-      op: (id) => this.special(id),
+      op: (id) => (id === CARRIER_OP ? this.carrier() : this.special(id)),
       beta: () => void this.openAll(!this.beta),
       resume: () => this.resume(),
       skip: () => this.skip(),
@@ -99,7 +104,7 @@ export class LastLight {
   }
   /** 지금 벌어지는, 규칙을 따로 가진 막 */
   get sky(): SkyMission | null {
-    return this.ops.front ?? Object.values(this.skies).find((s) => s.on) ?? null;
+    return this.ops.front ?? (this.modern.front.on ? this.modern.front : null) ?? Object.values(this.skies).find((s) => s.on) ?? null;
   }
   /** 보병의 눈 대신 화면을 차지한 자리: 전차, 터렛, 낙하산, 조종석 */
   get seat(): Seat | null {
@@ -145,6 +150,13 @@ export class LastLight {
     this.ops.start(id);
     this.ui.close();
   }
+  /** 현대전 · 항모 출격을 바로 시작한다 */
+  carrier(): void {
+    this.leave();
+    this.game.tide.leave();
+    this.modern.start();
+    this.ui.close();
+  }
   /** 이어 하기: 카드가 떠 있으면 다음 막으로, 아니면 저장된 막부터 */
   resume(): boolean {
     return this.flow.phase === 'card' ? this.next() : this.start();
@@ -183,6 +195,7 @@ export class LastLight {
   /** 막 사이의 카드와 전장을 걷는다. 저장은 그대로 남는다. */
   leave(): void {
     this.ops.leave();
+    this.modern.leave();
     if (!this.active) return;
     this.flow.reset();
     this.landed = false;
@@ -336,9 +349,10 @@ export class LastLight {
   }
   /** 보병 막의 승패를 가로챈다. 이긴 판만 맡고, 진 판은 원래의 리포트가 뜬다. */
   finish(win: boolean): boolean {
-    const { game, flow, sky, ops } = this;
-    if (ops.on) {
-      ops.finish(win);
+    const { game, flow, sky, ops, modern } = this;
+    const side = ops.on ? ops : modern.on ? modern : null;
+    if (side) {
+      side.finish(win);
       return true;
     }
     // 그런 막은 저마다 이긴 순간에 기록을 남겼다. 진 판도 그 막만 다시 한다.
@@ -369,8 +383,9 @@ export class LastLight {
 
   /* ---------- 매 프레임 ---------- */
   step(dt: number): void {
-    const { flow, front, game, ops } = this;
+    const { flow, front, game, ops, modern } = this;
     if (ops.on) return ops.step(dt);
+    if (modern.on) return modern.step(dt);
     if (!flow.active) return;
     flow.elapsed += dt;
     if (this.landed) return this.card();

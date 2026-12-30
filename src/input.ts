@@ -59,7 +59,7 @@ export class Input {
   /** 이번 프레임의 시점 이동량 (무기 스웨이용) */
   readonly look = { x: 0, y: 0 };
   /** 누른 순간. 한 번 눌러 한 발인 함포가 쓰고 나서 지운다. */
-  readonly pressed = { fire: false, ads: false, use: false, pull: false, drone: false, mine: false };
+  readonly pressed = { fire: false, ads: false, use: false, pull: false, drone: false, mine: false, flare: false };
   touch = matchMedia('(pointer: coarse)').matches;
   private readonly keys = new Set<string>();
   private stick = { x: 0, y: 0 };
@@ -163,7 +163,10 @@ export class Input {
         else if (e.code === 'KeyG') this.lob();
         else if (e.code === 'KeyX') this.hooks.panel(!this.hooks.ordering());
         else if (e.code === 'KeyV') this.hooks.drone();
-        else if (e.code === 'KeyF') this.hooks.support();
+        else if (e.code === 'KeyF') {
+          this.pressed.flare = true;
+          this.hooks.support();
+        }
         else if (e.code === 'Tab') this.hooks.scoreboard(true);
         else if (this.hooks.ordering() && orderOfKey(e.code)) this.hooks.order(orderOfKey(e.code)!);
         // 처음 누르면 휠이 열리고, 열린 채 또 누르면 다음 것. 분대 명령을 고르는 동안의 5번은 위에서 가져간다.
@@ -346,9 +349,11 @@ export class Input {
     button('t-squad', () => this.hooks.panel(!this.hooks.ordering()));
     button('t-tank-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
     button('t-tank-zoom', () => (this.pressed.ads = true));
-    for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire']) button(id, () => this.trigger(), () => (s.fire = false));
+    for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire', 't-modern-gun']) button(id, () => this.trigger(), () => (s.fire = false));
     button('t-drop-jump', () => (this.pressed.fire = true));
-    button('t-dogfight-boost', () => this.keys.add(BOOST_KEY), () => this.keys.delete(BOOST_KEY));
+    for (const id of ['t-dogfight-boost', 't-modern-boost']) button(id, () => this.keys.add(BOOST_KEY), () => this.keys.delete(BOOST_KEY));
+    button('t-modern-missile', () => (this.pressed.use = true));
+    button('t-modern-flare', () => (this.pressed.flare = true));
     button('t-tank-mg', () => this.keys.add(MG_KEY), () => this.keys.delete(MG_KEY));
   }
 }
