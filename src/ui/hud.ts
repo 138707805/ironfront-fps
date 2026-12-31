@@ -619,6 +619,37 @@ export class Hud {
     });
   }
 
+  /** 지도에 그을 길. 미션이 켜고 끈다. */
+  route: readonly { x: number; z: number }[] | null = null;
+  /** 앞으로 걸을 길과 그 끝. 끝이 지도 밖이면 가장자리에 붙는다. */
+  private way(c: CanvasRenderingContext2D, p: { x: number; z: number }, toMap: (x: number, z: number) => [number, number], S: number): void {
+    const { route } = this;
+    if (!route?.length) return;
+    const at = [toMap(p.x, p.z), ...route.map((q) => toMap(q.x, q.z))];
+    c.lineCap = c.lineJoin = 'round';
+    for (const [w, col, dash] of [[9, 'rgba(8,20,14,.8)', []], [5, '#5dffa0', [11, 8]]] as const) {
+      c.lineWidth = w;
+      c.strokeStyle = col;
+      c.setLineDash([...dash]);
+      c.lineDashOffset = still.matches ? 0 : -((performance.now() / 40) % 19);
+      c.beginPath();
+      for (const [x, y] of at) c.lineTo(x, y);
+      c.stroke();
+    }
+    c.setLineDash([]);
+    const [x, y] = at.at(-1)!.map((v) => clamp(v, 15, S - 15)) as [number, number];
+    c.fillStyle = '#5dffa0';
+    c.strokeStyle = '#06170e';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(x, y - 13);
+    c.lineTo(x + 11, y);
+    c.lineTo(x, y + 13);
+    c.lineTo(x - 11, y);
+    c.closePath();
+    c.stroke();
+    c.fill();
+  }
   private minimap(sim: Sim, dots: readonly Dot[]): void {
     const c = this.mini;
     const S = c.canvas.width;
@@ -647,6 +678,7 @@ export class Hud {
       return [S / 2 + dx * cos - dz * sin, S * 0.58 + dx * sin + dz * cos];
     };
     c.setTransform(1, 0, 0, 1, 0, 0);
+    this.way(c, p, toMap, S);
     for (const s of sim.soldiers) {
       if (!s.alive || !s.brain || s.team === 'enemy') continue;
       const [x, y] = toMap(s.x, s.z);

@@ -4,7 +4,7 @@ import { angleOf, anglesTo, clockAt, gap, sub } from '../core/flight';
 import { clamp, damp, dirFromAngles, lerp, mulberry32, smooth, wrapAngle, type Vec3 } from '../core/math';
 import { BOAT, CANNON, FLARE, JET, PHASE_TEXT, SITES, Sortie, type FailWhy, type ModernEvent, type ModernPhase, type Threat } from '../core/modern';
 import { PHASE_CUE, Radio, type Voice } from '../core/modernradio';
-import { BOOST_KEY } from '../input';
+import { BOOST_KEY, BRAKE_KEY } from '../input';
 import { graphics } from '../render/graphics';
 import { MODERN_LOOK } from '../render/postfx';
 import type { Scene } from '../story';
@@ -121,7 +121,7 @@ export class ModernFront extends SkyMission<ModernView> {
         const bank = Number(held('KeyD', 'ArrowRight')) - Number(held('KeyA', 'ArrowLeft'));
         if (bank) state.yaw = wrapAngle(state.yaw - bank * JET.yawRate * 1.1 * dt);
         g.point(state.yaw, state.pitch);
-        const lever = Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown', 'ControlLeft', 'ControlRight'));
+        const lever = Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown', BRAKE_KEY));
         g.throttle = clamp(g.throttle + (lever * dt) / LEVER, 0, 1);
       }
       this.help(g, dt);

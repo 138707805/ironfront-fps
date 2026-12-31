@@ -53,6 +53,9 @@ export class LandingAct {
   duck = new LandingDuck();
   /** 배의 흔들림을 끈다 (움직임 줄이기 설정) */
   calm = false;
+  /** 넓어진 바다의 배율과, 배마다 물결을 타는 자세(core/landingrush). 상륙 전선이 켠다. */
+  stretch = 1;
+  rock: (i: number) => { y: number; pitch: number } = () => ({ y: 0, pitch: 0 });
   private leakT: number = A.leak.every;
 
   start(): void {
@@ -149,8 +152,12 @@ export class LandingAct {
   /** 배마다 해변까지 남은 거리. 오른쪽 배는 조금 앞서 나란히 간다. */
   off(i: number): number {
     if (!this.active) return 0;
-    if (i === 1) return this.t >= A.boat.relay ? 0 : this.t >= A.boat.hit ? LEFT : this.away - A.boat.lead;
-    return i ? this.away * 0.93 : this.away;
+    if (i === 1) return this.t >= A.boat.relay ? 0 : (this.t >= A.boat.hit ? LEFT + A.boat.lead : this.away) * this.stretch - A.boat.lead;
+    return i ? this.gap * 0.93 : this.gap;
+  }
+  /** 화면에서 해변까지 남은 거리 */
+  get gap(): number {
+    return this.away * this.stretch;
   }
   /** 바다에서 맞은 왼쪽 배. 맞기 전이거나 해변의 배로 넘어간 뒤에는 null. */
   get sinking(): Wreck | null {

@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import type { AntitankMission, Vehicle, VehicleKind } from '../../core/antitank';
 import { ARMOR_TOTAL, WAVES } from '../../core/antitank';
 import { MINE, mineProgress } from '../../core/atmine';
+import { ESCORT } from '../../core/counterdrone';
 import { ROAD_HALF, ROUTES } from '../../core/crossmap';
 import { HALF_X } from '../../core/layout';
 import { smooth, wrapAngle } from '../../core/math';
 import { GeoBuilder } from '../build';
+import { Figures, FOE_GARB } from '../figures';
 import { pool } from '../front';
 import { carGeo, hullGeo, THEIRS, trackGeo, trackMaterial, turretGeo } from '../tank';
 
@@ -104,6 +106,8 @@ export class ArmorView {
   private readonly drone: THREE.InstancedMesh;
   private readonly rotors: THREE.InstancedMesh;
   private readonly rolled = new Map<number, number>();
+  /** 대열의 보병과 해치 위의 승무원 */
+  private readonly guards = new Figures(ARMOR_TOTAL * (ESCORT.length + 1), FOE_GARB);
 
   constructor() {
     const { group } = this;
@@ -123,7 +127,7 @@ export class ArmorView {
     this.rotors = pool(group, new THREE.CylinderGeometry(0.24, 0.24, 0.012, 14), new THREE.MeshBasicMaterial({ color: 0x20262e, transparent: true, opacity: 0.42, depthWrite: false }), ARMS.length, false);
     const road = new THREE.Mesh(roadGeo(), new THREE.MeshLambertMaterial({ color: 0x9a835c, side: THREE.DoubleSide }));
     road.receiveShadow = true;
-    group.add(road);
+    group.add(road, this.guards.group);
   }
 
   update(m: AntitankMission, dt: number, time: number): void {
@@ -150,6 +154,18 @@ export class ArmorView {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
     this.rolls.needsUpdate = true;
+    this.escort(m, time);
+  }
+  private escort({ guard }: AntitankMission, time: number): void {
+    this.guards.begin();
+    for (const s of guard?.shooters ?? []) {
+      const fall = s.alive ? 0 : smooth(0, 0.5, guard!.time - s.diedAt);
+      // 부서진 차의 승무원은 해치 안으로 사라진다
+      if (s.kind === 'gun' && fall) continue;
+      const walk = s.kind === 'rifle' && s.alive && !s.firing && s.of.speed > 0.4;
+      this.guards.put({ x: s.x, y: s.kind === 'gun' ? s.y - 1.42 : 0, z: s.z, yaw: s.yaw, aim: s.pitch, stride: walk ? time * 8 + s.id * 1.7 : 0, fall });
+    }
+    this.guards.end();
   }
 
   /** 묻은 지뢰와 떠 있는 공격 드론 */

@@ -5,7 +5,9 @@ import { CAMPAIGN10, CAMPAIGN12, CAMPAIGN6, type Line } from '../story';
 import type { SpecialId } from '../core/special';
 import { LOCK, openedList, said } from './campaign';
 import { CARRIER_OP } from '../core/modern';
+import type { NavalId } from '../core/navalop';
 import { modernOpList } from './modernop';
+import { navalOpList } from './navalop';
 import { showTab, wireTabs } from './tabs';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -35,8 +37,8 @@ export interface Campaign12Hooks {
   /** 옛 세 막의 기록도 비어 있는지 */
   fresh(): boolean;
   brief(stage: Stage12No): void;
-  /** 특수작전이나 항모 출격을 바로 시작한다 */
-  op(id: SpecialId | typeof CARRIER_OP): void;
+  /** 특수작전이나 항모 출격을 바로 시작하고, 해전은 브리핑을 편다 */
+  op(id: SpecialId | NavalId | typeof CARRIER_OP): void;
   /** 베타 챕터 선택기를 켜고 끈다 */
   beta(): void;
   /** 시트의 이어 하기 */
@@ -76,10 +78,10 @@ export class Campaign12Ui {
       const b = (e.target as Element).closest<HTMLButtonElement>('button:is([data-stage],[data-op])');
       if (!b) return;
       hooks.tap();
-      if (b.dataset.op) hooks.op(b.dataset.op as SpecialId | typeof CARRIER_OP);
+      if (b.dataset.op) hooks.op(b.dataset.op as Parameters<typeof hooks.op>[0]);
       else hooks.brief(Number(b.dataset.stage) as Stage12No);
     });
-    $('campaign-panel-modern').innerHTML = modernOpList();
+    $('campaign-panel-modern').innerHTML = navalOpList() + modernOpList();
     wireTabs(this.select, (tab) => this.selectTab(tab as CampaignTab));
     // Esc나 뒤로가기로 덮어도 타이틀로 나간다
     for (const d of [this.debrief, this.failed, this.ending]) d.addEventListener('close', () => hooks.leave());

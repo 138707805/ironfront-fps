@@ -41,6 +41,7 @@ import { squadOf, type OrderType } from './core/squad';
 import { recoilKick } from './core/weapons';
 import { Sound } from './audio';
 import { Input } from './input';
+import { FULL_KEY, KeyLock } from './keylock';
 import { BRIEFING, DAWN, FIELD_PLACES, PLACES, RADIO, TAGLINE, TIDE, type ActNo, type CodexTab, type Place, type RadioKind, type Stage12No } from './story';
 import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import type { CampaignTab } from './ui/campaign12';
@@ -183,6 +184,8 @@ export class Game {
   private readonly guide = new GuideUi(new TipClock(readTips(load(TIPS_KEY)), (raw) => save(TIPS_KEY, raw)));
   private readonly tip = new RotateTip(load(KEY.tip) === 'off', () => save(KEY.tip, 'off'));
   private readonly tactics: Tactics;
+  /** 전체화면과 자판 잠금 (Ctrl+W 방어) */
+  private readonly keylock = new KeyLock(load(FULL_KEY) !== 'off');
   /** 고른 부착물. Sim과 함께 보므로 바꾸면 다음 스폰부터 달린다. */
   private readonly fitting = readFitting(load(KEY.fitting));
   envId: EnvId = readEnv(load(KEY.env));
@@ -319,6 +322,8 @@ export class Game {
 
     this.input = new Input(canvas, {
       playing: () => this.phase === 'playing' && !this.panels.equipping && !this.landing.active && !this.cut,
+      fighting: () => this.phase === 'playing',
+      grab: () => void (this.phase === 'playing' && this.keylock.hold()),
       seated: () => this.manned || this.six.airdrop.mounted || this.six.ops.trench.piloting,
       zoom: () => Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((fitFov(BASE_FOV, this.camera.aspect) * Math.PI) / 360),
       pause: () => this.pause(),
@@ -356,8 +361,8 @@ export class Game {
 
   /** 분대 없이 혼자 싸우는 막 */
   private get alone(): boolean {
-    const { cqb, antitank, ops, modern } = this.six;
-    return cqb.on || antitank.on || ops.on || modern.on;
+    const { cqb, antitank, ops, modern, navy } = this.six;
+    return cqb.on || antitank.on || ops.on || modern.on || navy.on;
   }
   /** 지금 문을 여닫는 건물: 제9막의 벙커 또는 대테러 작전의 사무동 */
   private get bunker(): CqbFront {
@@ -522,6 +527,17 @@ export class Game {
     }));
     addEventListener('pointerdown', () => this.setAssist(this.assist));
     this.setAssist(null);
+    document.body.classList.toggle('lockable', this.keylock.supported);
+    const full = document.querySelector<HTMLElement>('.js-full')!;
+    const showFull = (): void => full.setAttribute('aria-pressed', String(this.keylock.wanted));
+    showFull();
+    full.addEventListener('click', () => {
+      this.sound.start();
+      this.sound.ui();
+      this.keylock.wanted = !this.keylock.wanted;
+      save(FULL_KEY, this.keylock.wanted ? 'on' : 'off');
+      showFull();
+    });
     on('pause-autofire', () => this.setAutoFire(!this.autoFire));
     this.setAutoFire(this.autoFire);
     // 어떤 입력이든 첫 사용자 동작에서 오디오를 깨운다
@@ -765,7 +781,7 @@ export class Game {
   }
   private support(): void {
     if (this.tide.mv.phase === 'aa-prompt') return void this.tide.mount();
-    if (this.phase === 'playing' && this.sim.player.alive && !this.six.modern.on) this.sim.startUplink();
+    if (this.phase === 'playing' && this.sim.player.alive && !this.six.modern.on && !this.six.navy.on) this.sim.startUplink();
   }
   private hear(id: string): void {
     // 다중 시점은 캠페인 기록을 남기지 않는다
@@ -817,7 +833,7 @@ export class Game {
     const low = this.boat.offshore && this.boat.act.duck.down;
     team.forEach((s, i) => {
       const at = this.landing.place(i, this.squadAt[i]!);
-      Object.assign(s, { x: at.x + x, y: at.y + y, z: at.z + z, height: low && s !== player ? KNEEL : PHYS.height });
+      Object.assign(s, { x: at.x + x, y: at.y + y + this.boat.tilt(at.x + x), z: at.z + z, height: low && s !== player ? KNEEL : PHYS.height });
     });
   }
   /** 90초 대본(boat)이 흐르다가, 끝의 4.6초를 기존 연출(landing)이 맡는다 */
@@ -854,7 +870,9 @@ export class Game {
   }
   private beginAssault(): void {
     this.sound.engine(null);
+    this.sound.rush(null);
     this.placePlayer();
+    this.boat.ashore();
     this.input.clear();
     this.input.lock();
     this.hud.banner(`전선 1 · ${STAGES[0].place}를 점령하세요`, 'ally');
@@ -868,6 +886,7 @@ export class Game {
     if (this.sim.player.alive || this.manned) this.input.lock();
   }
   toTitle(): void {
+    void this.keylock.free();
     this.six.leave();
     this.tide.leave();
     this.landing.reset();
@@ -1062,7 +1081,7 @@ export class Game {
     r.render(this.world.scene, this.camera);
     if (this.phase === 'playing' || paused) {
       const s = this.input.state;
-      this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && s.mz > 0.3 && !s.fire && !s.ads && !this.shooting);
+      this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && (s.mz > 0.3 || !!s.dash) && !s.fire && !s.ads && !this.shooting);
       this.input.look.x = this.input.look.y = 0;
       if (!landing.active && !manned && !this.piloting && !six.ops.trench.holding) {
         r.clearDepth();
@@ -1735,7 +1754,7 @@ export class Game {
       phase: this.phase,
       mode: this.mode,
       // 대본이 흐르는 동안 craft는 실제 뱃전의 자리다
-      landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT },
+      landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT, rush: this.boat.rushState() },
       landingAct: this.boat.act.state(),
       /** 화면 아래의 키 안내와 첫 진입 팁 */
       guide: this.guide.state(),
@@ -1819,10 +1838,14 @@ export class Game {
       cqb: this.bunker.state(),
       ct: this.six.ops.ct.ctState(),
       mountain: this.six.ops.mountain(),
+      halo: this.six.ops.halo(),
+      way: this.six.ops.way(),
+      mount: this.six.ops.mount(),
       special: this.six.ops.state(),
       strike: this.six.ops.strike.state(),
       defense: this.six.ops.defense.state(),
       modern: this.six.modern.state(),
+      naval: this.six.navy.state(),
       trench: this.six.ops.trench.defense(),
       cuas: this.six.ops.trench.cuasState(),
       graphics: graphics.state(),
@@ -1976,6 +1999,16 @@ export class Game {
     landingQte: (ok = true): boolean => this.boat.judge(ok),
     /** 숙이기를 켜고 끈다. 비우면 뒤집는다. */
     landingDuck: (on?: boolean): boolean => this.boat.duck(on),
+    /** 상륙정의 선체 내구도(0~100)를 정한다. 바다를 건너는 중일 때만 된다. */
+    landingHull: (n: number): boolean => this.boat.offshore && this.boat.wound(n),
+    /** 뱃전을 뚫는다. 펌프 박자 세 번이면 막힌다. */
+    landingBreach: (): boolean => this.boat.offshore && this.boat.tear(),
+    /** 램프 앞의 탄막을 다시 켠다. 상륙이 끝난 해안에서만 된다. */
+    landingStorm: (): boolean => {
+      if (this.phase !== 'playing' || this.mode !== 'landing' || this.landing.active) return false;
+      this.boat.ashore();
+      return this.boat.storm.active;
+    },
     /** 포탄 한 발. 자리를 비우면 바다 어딘가에 떨어진다. */
     triggerShell: (x?: number, z?: number) => {
       if (this.mode !== 'landing') return null;
@@ -2232,8 +2265,8 @@ export class Game {
     navalAim: (yaw?: number, pitch?: number): boolean => this.tide.navalAim(yaw, pitch),
     /** 배율을 바꾼다. 비우면 뒤집는다. 바뀐 뒤 3배율인지 돌려준다. */
     navalZoom: (on?: boolean): boolean => this.tide.zoom(on),
-    /** 한 발. 자리를 비우면 조준점이다. 장전 중이면 false. */
-    navalFire: (x?: number, z?: number): boolean => this.tide.fire(x === undefined || z === undefined ? undefined : { x, z }),
+    /** 서막 함포의 한 발. 자리를 비우면 조준점이다. 장전 중이면 false. 이름을 주면 해전 네 막의 무장이다: gun, missile, ciws, chaff, passive, ping, torpedo, charge, helo, decoy, crash, intercept. */
+    navalFire: (x?: number | string, z?: number): boolean => typeof x === 'string' ? !!this.six.navy.live?.shoot(x) : this.tide.fire(x === undefined || z === undefined ? undefined : { x, z }),
     completeNaval: (): boolean => this.tide.completeNaval(),
     /** 함대의 일제 사격 연출을 지금 시작한다 */
     navalBarrage: (): boolean => this.tide.navalBarrage(),
@@ -2319,6 +2352,26 @@ export class Game {
     modernSetPos: (x: number, y: number, z: number): boolean => !!this.six.modern.live?.place(x, y, z),
     modernComplete: (): boolean => this.six.modern.complete(),
     modernRetry: (): boolean => this.six.modern.retry(),
+    /** 해전 「심연의 봉쇄선」의 한 막(1~4)을 브리핑 없이 바로 시작한다 */
+    navalStart: (act: number): boolean => {
+      if (act !== 1 && act !== 2 && act !== 3 && act !== 4) return false;
+      this.six.naval(act);
+      return true;
+    },
+    navalState: () => this.six.navy.state(),
+    /** 조준·락온·장전을 바로 마친 상태로 만든다 */
+    navalReady: (): boolean => !!this.six.navy.live?.aimReady(),
+    /** 지금 잡고 있는 접촉: 방위·거리·신뢰도 */
+    navalContact: () => this.six.navy.live?.contact() ?? null,
+    navalSetHp: (hp: number): boolean => !!this.six.navy.live?.setHp(hp),
+    /** 국면을 건너뛴다: 막마다의 국면 이름 */
+    navalAdvance: (phase: string): boolean => !!this.six.navy.live?.jump(phase),
+    /** 방아쇠를 당겨 두고(true) 놓는다(false) */
+    navalTrigger: (on?: boolean): boolean => !!this.six.navy.live?.grip(on),
+    navalActComplete: (): boolean => this.six.navy.complete(),
+    navalRetry: (): boolean => this.six.navy.retry(),
+    /** 이긴 막의 카드에서 다음 막의 브리핑으로 */
+    navalNext: (): boolean => this.six.navy.next(),
     /** 막 고르기 시트의 갈래. 닫혀 있으면 연다. */
     selectTab: (tab: CampaignTab): boolean => {
       if (this.six.ui.open !== 'select') this.six.ui.openSelect();
@@ -2375,6 +2428,17 @@ export class Game {
     mountainComplete: (): boolean => !!this.six.ops.peak && this.six.ops.complete(),
     mountainExfil: (): boolean => this.six.ops.peak?.exfil() ?? false,
     mountainRetry: (): boolean => this.six.ops.again(),
+    /** 고고도 강하: 초록 불을 기다리지 않고 램프에서 뛴다 */
+    haloJump: (): boolean => this.six.ops.peak?.leap() ?? false,
+    /** 주 낙하산을 편다 */
+    haloOpen: (): boolean => this.six.ops.peak?.deploy() ?? false,
+    /** 예비 낙하산을 편다. 주 낙하산이 멀쩡히 펴졌거나 이미 썼으면 false. */
+    haloReserve: (): boolean => this.six.ops.peak?.reserve() ?? false,
+    /** 주 낙하산을 찢는다. 아직 펴지 않았으면 펴는 순간 찢긴다. */
+    haloBreakMain: (): boolean => this.six.ops.peak?.tear() ?? false,
+    haloState: () => this.six.ops.halo(),
+    /** 산악 작전의 목표를 이루고 전술 차량에 올라 달린다 */
+    mountainDrive: (): boolean => this.six.ops.peak?.drive() ?? false,
     /** 야간투시경을 쓰고 벗는다. 비우면 뒤집는다. 정전 전이면 잠겨 있어 false. */
     ctNvg: (on?: boolean): boolean => this.six.ops.ct.nvg(on),
     /** 「철우산」 자동 요격을 켜고(true) 끈다(false). 비우면 뒤집는다. */
@@ -2387,6 +2451,9 @@ export class Game {
     atkDroneLaunch: (): boolean => this.six.antitank.launch(),
     /** 떠 있는 드론을 가장 가까운 차로 돌진시킨다 */
     atkDroneDive: (): boolean => this.six.antitank.dive(),
+    /** 떠 있는 드론에 소총탄 n발을 맞힌다. 비우면 격추한다. */
+    atkDroneShot: (n?: number): boolean => this.six.antitank.shootDrone(n),
+    atkGuard: () => this.six.antitank.guard(),
     /** 지뢰를 묻는다. 자리를 비우면 플레이어 앞 1.8m. 묻은 지뢰의 id, 못 묻으면 null. */
     atkMinePlace: (x?: number, z?: number): number | null => this.six.antitank.placeMine(x, z),
     /** 장전된 지뢰를 바로 터뜨린다. id를 비우면 가장 가까운 것. */
@@ -2459,6 +2526,8 @@ export class Game {
     bomberFriendlyHit: (id?: number, n?: number): boolean => this.six.bomber.friendlyHit(id, n),
     /** 내 총으로 동료를 떨어뜨린다. 아군 오사로 호위 실패가 된다. */
     bomberFriendlyKill: (id?: number): boolean => this.six.bomber.friendlyKill(id),
+    /** 동료 폭격기 사수들의 지금: 자리, 겨누는 수, 쏜 수, 격추 */
+    bomberGunners: () => this.six.bomber.gunners(),
     bomberDamageFormation: (n: number): boolean => this.six.bomber.damage(n),
     completeBomber: (): boolean => this.six.bomber.complete(),
     /** 제7막. 초록 불을 기다리지 않고 문에서 뛴다. */

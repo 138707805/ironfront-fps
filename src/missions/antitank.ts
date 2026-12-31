@@ -3,10 +3,11 @@ import { DRONE, SPOT_TEXT } from '../core/atdrone';
 import { ESCALATION, stageOf } from '../core/atescale';
 import { AntitankMission, ARMOR_TOTAL, forwardOf, labelOf, muzzleOf, ROCKET, VEHICLES, WAVES, ZONE_TEXT, type ArmorZone, type AtkEvent, type Vehicle } from '../core/antitank';
 import { cues12 } from '../core/campaign12';
+import { DroneGuard, GUARD, WEAR_TEXT, type GuardEvent } from '../core/counterdrone';
 import { roadGap } from '../core/crossmap';
 import type { Dialogue } from '../core/dialogue';
 import { EVENING } from '../core/environment';
-import { clamp, damp, lerp, wrapAngle, yawTo, type Vec3 } from '../core/math';
+import { clamp, damp, lerp, mulberry32, wrapAngle, yawTo, type Vec3 } from '../core/math';
 import { CAMPAIGN12, type Scene } from '../story';
 import { AtkUi } from '../ui/missions';
 import type { ArmorView } from '../view/missions/antitank';
@@ -42,8 +43,10 @@ export class AntitankFront extends SkyMission<ArmorView> {
   private shellT = 2;
   private volleyT = 1;
   private volley = 0;
-  /** 떠 있는 드론을 노리는 요격 사격의 다음 박자 */
+  /** 재밍 잡음의 다음 박자 */
   private flakT = 0;
+  /** 대드론 총소리를 다시 낼 때 */
+  private armsT = 0;
   private readonly line = { x: 0, z: 0, ours: true };
   private pops: { x: number; z: number; t: number }[] = [];
   /** 드론의 눈으로 보고 있는지. 영상이 끊긴 뒤 몸으로 돌아올 때까지 이어진다. */
@@ -94,6 +97,8 @@ export class AntitankFront extends SkyMission<ArmorView> {
     const { game } = this;
     game.deploy('crossroads', 0, () => (this.mission = new AntitankMission()), this.env);
     this.mission!.setup(game.sim);
+    this.mission!.guard = new DroneGuard(mulberry32(Date.now() % 1e6));
+    this.armsT = 0;
     this.dress('antitank');
     game.placePlayer();
     game.input.state.pitch = 0.02;
@@ -242,19 +247,52 @@ export class AntitankFront extends SkyMission<ArmorView> {
   private hover({ drone: q, over }: AntitankMission, dt: number): void {
     const { sound, camera, fx } = this.game;
     if (!q.active || over) return sound.rotor(null);
+    // 총에 맞은 기체는 연기를 끌고, 반파되면 불똥까지 튄다
+    const { wear } = this.mission!.guard!;
+    if (dt && wear !== 'ok' && this.flying) {
+      if (wear === 'cripple' && Math.random() < 0.12) this.sparks({ x: q.x + rnd(0.5), y: q.y - 0.2, z: q.z + rnd(0.5) }, 3);
+    } else if (dt && wear !== 'ok') this.puff({ x: q.x - q.vx * 0.05, y: q.y + 0.25, z: q.z - q.vz * 0.05 }, wear === 'cripple' ? 0.5 : 0.3, wear === 'cripple', false, 0, 0.7);
     sound.rotor(q.phase === 'dive' ? 1 : 0.35, 1 / (1 + camera.position.distanceTo(v.set(q.x, q.y, q.z)) * 0.03));
     if (q.phase === 'dive' && dt) fx.emit({ x: q.x, y: q.y, z: q.z, vy: 0.3, life: 0.5, size: 0.14, grow: 0.6, color: 0xd8d6d2, alpha: 0.4 });
   }
-  /** 재밍이 걸린 단계에서는 떠 있는 드론 곁으로 요격 예광탄이 오르고 영상이 지직거린다. 맞지는 않는 연출이다. */
+  /** 재밍이 걸린 단계에서는 떠 있는 드론의 영상이 이따금 지직거린다 */
   private intercept({ drone: q, over }: AntitankMission, dt: number): void {
     if (!q.active || !q.jam || over || (this.flakT -= dt) > 0) return;
-    const { fx, sound } = this.game;
-    this.flakT = 0.35 + Math.random() * 0.9 * (1.4 - q.jam);
-    const at = { x: q.x + 6 + rnd(9), y: q.y + rnd(5), z: q.z + rnd(12) };
-    fx.tracerLine(v.set(q.x + 60 + Math.random() * 40, 1.5, q.z + rnd(50)), at, 0xff7a4a, 0.45);
-    if (Math.random() > 0.4) return;
-    this.puff(at, 0.9, true, false, 0, 0.8);
-    if (this.flying) sound.jam(0.3 * q.jam);
+    this.flakT = 0.9 + Math.random() * 2 * (1.4 - q.jam);
+    if (this.flying) this.game.sound.jam(0.3 * q.jam);
+  }
+  /** 보병과 승무원의 대드론 사격: 총구에서 드론으로 뻗는 예광탄, 드론에 박히는 소리와 흔들림, 추락 */
+  private resist(e: GuardEvent): void {
+    const { game, ui } = this;
+    const { fx, sound } = game;
+    const m = this.mission!;
+    switch (e.t) {
+      case 'alert':
+        return ui.warn('적 대드론 사격! 맴돌지 말고 내리꽂아라', m.time, 2.6);
+      case 'shot': {
+        const from = v.set(e.from.x, e.from.y, e.from.z);
+        fx.muzzle(from, e.by.kind === 'gun' ? 0.9 : 0.6, 0);
+        fx.tracerLine(from, e.to, e.by.kind === 'gun' ? 0xff8a58 : 0xffb07a, 0.8);
+        if (m.time < this.armsT) return;
+        this.armsT = m.time + 0.17;
+        return sound.smallArms(...game.distPan(e.from.x, e.from.y, e.from.z), e.by.kind === 'gun');
+      }
+      case 'hit':
+        this.sparks(e.at, 5);
+        if (!this.flying) return;
+        sound.droneTick();
+        ui.shot();
+        return this.jolt(0.3);
+      case 'wear':
+        if (e.wear !== 'down') return ui.say(e.wear === 'smoke' ? '드론 피탄 — 연기가 난다' : '드론 반파 — 조종이 듣지 않는다', m.time, 2);
+        this.faceTo(e.at);
+        this.cutT = CUT.blast + 0.6;
+        sound.droneFall();
+        sound.signalLost();
+        this.sparks(e.at, 18);
+        this.puff(e.at, 1.2, true, true, 0, 1.6);
+        return ui.say(m.drone.count ? `드론 격추당함 — 6으로 다시 띄우기 · 남은 ${m.drone.count}기` : '드론 격추당함 — 다음 보급까지 로켓으로 버텨라', m.time, 3.4);
+    }
   }
   /** 드론이 온 쪽의 낮은 자리에서 터지는 차를 지켜본다 */
   private replay({ x, z }: Vehicle, at: Vec3): void {
@@ -410,6 +448,8 @@ export class AntitankFront extends SkyMission<ArmorView> {
         ui.note('소이탄 직격 · 유효타', 'side', e.v.hp <= 0, m.time);
         this.sparks(e.at, 16);
         return fx.muzzle(v.set(e.at.x, e.at.y, e.at.z), 4.5, 60);
+      case 'guard':
+        return this.resist(e.e);
       case 'drone': {
         const pan = game.distPan(e.at.x, e.at.y, e.at.z)[1];
         switch (e.ev) {
@@ -526,6 +566,19 @@ export class AntitankFront extends SkyMission<ArmorView> {
     Object.assign(game.input.state, { yaw: game.sim.player.yaw, pitch: game.sim.player.pitch });
     return true;
   }
+  /** 떠 있는 드론을 총알 n발만큼 깎는다. 비우면 떨어질 때까지. */
+  shootDrone(n = Infinity): boolean {
+    const m = this.mission;
+    if (!this.on || !m?.guard || !m.drone.active) return false;
+    m.guard.hurt(m.drone, n * GUARD.rifle.damage);
+    for (const e of m.guard.events.splice(0)) this.resist(e);
+    return true;
+  }
+  /** 대드론 사수들의 지금 */
+  guard() {
+    const g = this.on ? this.mission!.guard : null;
+    return { active: !!g, shooters: g?.alive.length ?? 0, firing: g?.firing ?? 0, shots: g?.shots ?? 0, hits: g?.hits ?? 0, downs: g?.downs ?? 0, hp: Math.ceil(g?.hp ?? 0), wear: (g?.wear ?? 'ok') as string, label: WEAR_TEXT[g?.wear ?? 'ok'] };
+  }
   fire(): boolean {
     return this.on && this.mission!.fire(this.game.sim);
   }
@@ -587,7 +640,7 @@ export class AntitankFront extends SkyMission<ArmorView> {
       drone: { count: q.count, active: q.active, phase: q.phase as string, battery: r2(q.battery), targetId: q.target?.id ?? null, spot: q.active ? (q.spot as string) : null, dives: q.dives, kills: q.kills, piloting: this.piloting, x: r2(q.x), y: r2(q.y), z: r2(q.z), yaw: q.yaw, pitch: q.pitch, speed: r2(q.speed) },
       mines: m.mines.mines.map((b) => ({ id: b.id, ...at2(b), state: b.state as string, armed: b.armed })), minesLeft: m.mines.left,
       fires: sim.fire.zones.map((f) => ({ ...at2(f), r: r2(f.r), life: r2(f.life), age: r2(f.age) })),
-      escalation: this.escalation(m),
+      escalation: this.escalation(m), guard: this.guard(),
     };
   }
   private escalation(m: AntitankMission | null) {

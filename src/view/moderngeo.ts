@@ -5,22 +5,23 @@ import { DECK, dress, RAILS, SKIN, type Skin } from '../render/pbr';
 import { GeoBuilder } from './build';
 import { loft } from './planes';
 
-type Rib = readonly [z: number, low: number, high: number];
+export type Rib = readonly [z: number, low: number, high: number];
 const I = new THREE.Matrix4();
-const GLASS = 0x1c2830;
-const [STEEL, DARK, LAMP, WARM, RED, GREEN, EMBER] = [0xa4adb2, 0x2a3035, 0xfff1cf, 0xffb35a, 0xff3426, 0x34ff7c, 0xd8571c];
-const COMMON: Record<number, Skin> = {
+export const GLASS = 0x1c2830;
+export const [STEEL, DARK, LAMP, WARM, RED, GREEN, EMBER] = [0xa4adb2, 0x2a3035, 0xfff1cf, 0xffb35a, 0xff3426, 0x34ff7c, 0xd8571c];
+/** 배와 기체가 함께 쓰는 색마다의 겉면 */
+export const COMMON: Record<number, Skin> = {
   [STEEL]: [SKIN.steel.rough, SKIN.steel.metal], [DARK]: [0.42, 0.75], [GLASS]: [0.08, 0.5],
   [LAMP]: [0.5, 0, 1], [WARM]: [0.5, 0, 1], [RED]: [0.5, 0, 1.4], [GREEN]: [0.5, 0, 1.2], [EMBER]: [0.6, 0, 0.5],
 };
 /** 가장자리를 잇는 네모 면 */
-const quad = (b: GeoBuilder, p: readonly (readonly [number, number, number])[], c: number): void => {
+export const quad = (b: GeoBuilder, p: readonly (readonly [number, number, number])[], c: number): void => {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap((i) => p[i]!), 3));
   b.geo(g, I, c);
 };
 /** 마디마다 물에 닿는 폭과 윗폭이 다른 배의 옆구리. 뱃머리는 -z. bands: [아래 높이, 위 높이, 색] */
-function sides(b: GeoBuilder, ribs: readonly Rib[], bottom: number, top: number, bands: readonly (readonly [number, number, number])[]): void {
+export function sides(b: GeoBuilder, ribs: readonly Rib[], bottom: number, top: number, bands: readonly (readonly [number, number, number])[]): void {
   const w = (r: Rib, y: number): number => r[1] + (r[2] - r[1]) * Math.max(0, (y - bottom) / (top - bottom)) ** 1.4;
   for (let i = 0; i < ribs.length - 1; i++) {
     const [p, q] = [ribs[i]!, ribs[i + 1]!];

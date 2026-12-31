@@ -46,12 +46,13 @@
         <p class="brief" id="brief">분대원 6명과 함께 A·B·C 거점을 점령해 적 티켓 200장을 먼저 0으로 만드세요.</p>
       </div>
       <section class="controls" data-testid="title-controls" aria-label="조작 안내">
-        <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>숙이기 · 달리며 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li class="door"><kbd>E</kbd><span>문 밀기 · 닫기</span></li><li class="door"><kbd>Q</kbd><span>문 당기기</span></li><li><kbd>X</kbd><span>분대 명령</span></li><li><kbd>V</kbd><span>정찰 드론</span></li><li><kbd>F</kbd><span>지원 요청</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+        <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift · W A S D 두 번</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C</kbd><span>숙이기 · 달리며 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li class="door"><kbd>E</kbd><span>문 밀기 · 닫기</span></li><li class="door"><kbd>Q</kbd><span>문 당기기</span></li><li><kbd>X</kbd><span>분대 명령</span></li><li><kbd>V</kbd><span>정찰 드론</span></li><li><kbd>F</kbd><span>지원 요청</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
         <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 조준선을 적에게 맞추면 저절로 쏩니다. 오른쪽 아래 무기 그림을 누르면 총과 투척무기를 고릅니다.</p>
       </section>
       <footer class="title-foot">
         <button class="icon-btn js-mute" data-testid="title-mute" type="button" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path class="on" d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/><path class="off" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
         <button class="toggle js-assist" data-testid="title-aim-assist" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg><span>조준 보조</span><i></i></button>
+        <button class="toggle js-full" data-testid="title-fullscreen" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v2H5v5H3ZM14 3h7v7h-2V5h-5ZM3 14h2v5h5v2H3ZM19 14h2v7h-7v-2h5Z"/></svg><span>전체화면 전투</span><i></i></button>
         <span data-testid="title-version" id="version"></span>
       </footer>
     </main>
@@ -79,7 +80,9 @@
           <div class="out" aria-hidden="true"><i></i></div>
           <div class="beat" aria-hidden="true"><u></u><i></i></div>
           <span></span>
+          <p id="landing-hull" data-testid="landing-hull"><small>선체</small><b></b><em></em><i aria-hidden="true"></i></p>
         </div>
+        <p id="landing-call" data-testid="landing-call" role="alert" hidden></p>
         <p id="landing-count" data-testid="landing-count" role="status" hidden><b></b><span></span></p>
         <p id="landing-duck-warn" data-testid="landing-duck-warn" role="alert" hidden>숙여! <kbd>C</kbd></p>
         <p id="landing-duck-fb" data-testid="landing-duck-fb" role="status"></p>
@@ -126,6 +129,8 @@
       <div id="frontline" data-testid="frontline-hud" hidden><p role="status"></p><ol></ol></div>
       <div id="objectives" data-testid="campaign-objectives"><p role="status"></p><ol></ol></div>
       <canvas id="minimap" data-testid="minimap" width="300" height="300" aria-label="미니맵"></canvas>
+      <p id="landing-cover" data-testid="landing-cover" role="status" hidden></p>
+      <p id="way-chip" data-testid="way-chip" role="status" hidden></p>
       <div id="jam" data-testid="jam-status" role="status" hidden></div>
       <div id="lamp" data-testid="radio-lamp" role="img" aria-label="무전 표시등"><i></i><span>무전</span></div>
       <div id="cover" data-testid="hud-cover"><span>엄폐물 <b>100%</b></span><div class="bar"><i></i></div><small></small></div>
@@ -203,7 +208,7 @@
         <p id="bomber-warn" class="warn" data-testid="bomber-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
         <p id="bomber-friendly-warn" class="warn" data-testid="bomber-friendly-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
         <ol id="bomber-friendly-hp" class="card" data-testid="bomber-friendly-hp" aria-label="아군기 손상" hidden><li><b></b><i></i></li><li><b></b><i></i></li><li><b></b><i></i></li><li><b></b><i></i></li></ol>
-        <div class="card left"><p><b data-testid="bomber-kills"></b><span data-testid="bomber-wave"></span></p><div class="meter" data-testid="bomber-formation"><span></span><div class="bar"><i></i></div></div></div>
+        <div class="card left"><p><b data-testid="bomber-kills"></b><span data-testid="bomber-wave"></span></p><p class="wing"><span data-testid="bomber-wing"></span></p><div class="meter" data-testid="bomber-formation"><span></span><div class="bar"><i></i></div></div></div>
         <div id="bomber-heat" class="heat" data-testid="bomber-heat" role="meter" aria-label="기관총 과열" aria-valuemin="0" aria-valuemax="100"><span data-testid="bomber-status" role="status"></span><div class="bar"><i></i></div></div>
         <p class="msg" data-testid="bomber-msg" role="status"></p>
       </div>
@@ -246,6 +251,26 @@
         <p id="modern-radio" data-testid="modern-radio" role="status"><i aria-hidden="true"><s></s><s></s><s></s></i><b></b><span></span></p>
         <p class="msg" data-testid="modern-msg" role="status"></p>
       </div>
+      <div id="navalop-hud" class="sky-hud" data-testid="navalop-hud">
+        <div id="navalop-marks" aria-hidden="true"></div>
+        <i id="navalop-lead" class="lead" data-testid="navalop-lead" aria-hidden="true"></i>
+        <div id="navalop-fall" class="fall" data-testid="navalop-fall" aria-hidden="true"><i></i><b></b></div>
+        <svg id="navalop-reticle" class="reticle" data-testid="navalop-reticle" viewBox="-60 -60 120 120" aria-hidden="true"><path d="M-40 0H-10M10 0H40M0 10V40M0 -40V-10M-26 -4V4M26 -4V4M-4 26H4"/><circle class="gauge" r="44"/><circle class="dot" r="1.800"/></svg>
+        <i id="navalop-threat" data-testid="navalop-threat" aria-hidden="true"></i>
+        <svg id="navalop-hit" class="hit" data-testid="navalop-hit" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-15 -15L-6 -6M15 -15L6 -6M-15 15L-6 6M15 15L6 6"/></svg>
+        <p id="navalop-alert" class="warn" data-testid="navalop-alert" role="alert"><i aria-hidden="true"></i><b></b></p>
+        <p id="navalop-warn" class="warn" data-testid="navalop-warn" role="status"><i aria-hidden="true"></i><b></b></p>
+        <div class="card mid" data-testid="naval-objective-card"><b data-testid="navalop-phase"></b><span data-testid="navalop-goal" role="status"></span></div>
+        <div class="card count" data-testid="naval-countdown" role="timer" hidden><b></b><span></span></div>
+        <div class="card scope" data-testid="naval-radar" aria-label="레이더"><b></b><svg viewBox="-48 -48 96 96" aria-hidden="true"></svg></div>
+        <div class="card scope" data-testid="naval-sonar" aria-label="소나" hidden><b></b><svg viewBox="-48 -48 96 96" aria-hidden="true"></svg></div>
+        <div class="card left hull" data-testid="naval-hull"></div>
+        <div class="card depth" data-testid="naval-depth" hidden><b></b><span></span><i class="scale" aria-hidden="true"><s></s><u></u></i></div>
+        <div class="card contact" data-testid="naval-contact-card"><b></b><span></span><em></em><div class="bar"><i></i></div></div>
+        <div class="card right arms" data-testid="naval-weapon-card"></div>
+        <p id="navalop-radio" data-testid="navalop-radio" role="status"><i aria-hidden="true"><s></s><s></s><s></s></i><b></b><span></span></p>
+        <p class="msg" data-testid="navalop-msg" role="status"></p>
+      </div>
       <div id="cqb-hud" class="sky-hud" data-testid="cqb-hud">
         <div class="aim"><p class="pair"><b data-testid="cqb-sector"></b><b data-testid="cqb-enemies"></b></p><p class="goal" data-testid="cqb-objective" role="status"></p><ol class="steps" aria-hidden="true"><li></li><li></li><li></li><li></li></ol></div>
         <p id="cqb-warn" class="warn" data-testid="cqb-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
@@ -262,7 +287,7 @@
       </div>
       <div id="atk-hud" class="sky-hud" data-testid="atk-hud">
         <i id="atk-scope" class="lens" aria-hidden="true"></i>
-        <div id="atk-fpv" data-testid="atk-fpv"><i aria-hidden="true"></i><svg viewBox="-60 -60 120 120" aria-hidden="true"><path d="M-46 -30V-46H-30M30 -46H46V-30M46 30V46H30M-30 46H-46V30M-14 0H-5M5 0H14M0 5V14"/><circle r="1.800"/></svg><p role="status"></p><dl><dt>배터리</dt><dd></dd><dt>고도</dt><dd></dd><dt>시속</dt><dd></dd></dl><div class="bar"><i></i></div><small><kbd>W A S D</kbd>비행 <kbd>좌클릭</kbd>돌진 <kbd>6</kbd>불러들이기</small></div>
+        <div id="atk-fpv" data-testid="atk-fpv"><i aria-hidden="true"></i><svg viewBox="-60 -60 120 120" aria-hidden="true"><path d="M-46 -30V-46H-30M30 -46H46V-30M46 30V46H30M-30 46H-46V30M-14 0H-5M5 0H14M0 5V14"/><circle r="1.800"/></svg><p role="status"></p><dl><dt>배터리</dt><dd></dd><dt>고도</dt><dd></dd><dt>시속</dt><dd></dd><dt>기체</dt><dd data-testid="atk-drone-wear"></dd></dl><div class="bar"><i></i></div><small><kbd>W A S D</kbd>비행 <kbd>좌클릭</kbd>돌진 <kbd>6</kbd>불러들이기</small></div>
         <div id="atk-focus" class="lock-on" aria-hidden="true"><i></i><b></b></div>
         <div id="atk-ladder" aria-hidden="true"><i><b>50</b></i><i><b>100</b></i><i><b>150</b></i><i><b>200</b></i></div>
         <svg id="atk-reticle" class="reticle" data-testid="atk-reticle" viewBox="-60 -60 120 120" aria-hidden="true"><path d="M-50 0H-14M14 0H50M0 -50V-14M-50 -9V9M50 -9V9"/><circle class="dot" r="1.800"/></svg>
@@ -291,6 +316,9 @@
         <div class="lock-on" data-testid="special-foe" aria-hidden="true"><i></i><b></b></div>
         <i id="special-lead" class="lead" data-testid="special-lead" aria-hidden="true"></i>
         <svg id="special-reticle" class="reticle" data-testid="special-reticle" viewBox="-60 -60 120 120" aria-hidden="true"><circle r="44"/><path d="M-58 0H-16M16 0H58M0 -58V-16M0 16V58M-6 30H6M-4 44H4"/><circle class="dot" r="1.800"/></svg>
+        <div id="halo-dial" data-testid="halo-altimeter" role="img" aria-label="고도계" hidden><div class="scale"><i class="band" data-testid="halo-band"></i><i class="needle"></i></div><b data-testid="halo-alt"></b><span data-testid="halo-call"></span></div>
+        <p id="mount-offzone" data-testid="mount-offzone" role="alert" hidden><i aria-hidden="true"></i><b>작전 구역 이탈 · 적 방공망 노출</b><span></span></p>
+        <i id="mount-hurt" data-testid="mount-hurt" aria-hidden="true"></i>
         <svg id="special-hit" class="hit" data-testid="special-hit" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-15 -15L-6 -6M15 -15L6 -6M-15 15L-6 6M15 15L6 6"/></svg>
         <div class="aim" data-testid="special-panel"><p class="pair"><b data-testid="special-stage"></b><b data-testid="special-cover" hidden></b><b data-testid="special-count"></b></p><p class="goal" data-testid="special-objective" role="status"></p><p id="strike-counter" data-testid="strike-counter" role="status"></p><ol class="guide" data-testid="strike-guide"><li>① 표적 지정</li><li>② 발사</li><li>③ 결과</li></ol><div id="mountain-hud" data-testid="mountain-hud" hidden><p class="pair"><b data-testid="mountain-phase"></b><b data-testid="mountain-alt"></b></p><p data-testid="mountain-objective" role="status"></p><p class="pair"><b data-testid="mountain-lz"></b><b data-testid="mountain-exfil"></b></p><p data-testid="mountain-radio" role="status"></p></div><dl data-testid="special-data" hidden><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div></dl><div class="heat" data-testid="special-gauge" role="meter" aria-valuemin="0" aria-valuemax="100" hidden><span></span><div class="bar"><i></i></div></div><ol class="steps" data-testid="special-steps" hidden><li></li><li></li><li></li><li></li></ol></div>
         <p id="special-warn" class="warn" data-testid="special-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
@@ -391,6 +419,23 @@
       <button id="t-mountain-right" class="op-key" data-testid="touch-mountain-right" type="button" aria-label="오른쪽 줄 당기기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 6 6l6 6-6 6 3 3 9-9Z"/></svg><span>오른쪽</span></button>
       <button id="t-mountain-brake" class="big op-key" data-testid="touch-mountain-brake" type="button" aria-label="줄 당겨 감속"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10a10 8.500 0 0 1 20 0c-2-1.300-4.600-1.300-6.600 0-2-1.300-4.800-1.300-6.800 0C6.600 8.700 4 8.700 2 10ZM11 12h2v5h4l-5 6-5-6h4Z"/></svg><span>감속</span></button>
       <button id="t-mountain-board" class="big op-key" data-testid="touch-mountain-board" type="button" aria-label="헬기 탑승"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v2h-9v2h3a5 5 0 0 1 5 5v3H9l-5-4H1V8h3l2 2h5V5H2ZM7 17h13v2H7ZM15 9v3h4a3 3 0 0 0-3-3Z" fill-rule="evenodd"/></svg><span>탑승</span></button>
+      <button id="t-halo-jump" class="big op-key" data-testid="touch-halo-jump" type="button" aria-label="램프에서 강하"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v3H2ZM11 8h2v7h5l-6 7-6-7h5Z"/></svg><span>강하</span></button>
+      <button id="t-halo-open" class="big op-key" data-testid="touch-halo-open" type="button" aria-label="낙하산 산개"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10a10 8.500 0 0 1 20 0c-2-1.300-4.600-1.300-6.600 0-2-1.300-4.800-1.300-6.800 0C6.600 8.700 4 8.700 2 10ZM3 11l8 8.500 1-1L4.500 10.500ZM21 11l-8 8.500-1-1 7.500-8ZM9.500 18.500h5V23h-5Z"/></svg><span>산개</span></button>
+      <button id="t-halo-reserve" class="big op-key" data-testid="touch-halo-reserve" type="button" aria-label="예비 낙하산 산개"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 7 0 0 1 16 0c-1.700-1.100-3.700-1.100-5.300 0-1.700-1.100-3.800-1.100-5.400 0C7.700 7.900 5.700 7.900 4 9ZM5 10.500l6 7 1-1-5.500-6.500ZM19 10.500l-6 7-1-1 5.500-6.500ZM11 17h2v2h2v2h-2v2h-2v-2H9v-2h2Z"/></svg><span>예비산개</span></button>
+      <button id="t-car-smoke" class="op-key" data-testid="touch-car-smoke" type="button" aria-label="연막 전개"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20a5 5 0 0 1-.6-10A6 6 0 0 1 18 9.200 5.400 5.400 0 0 1 17.500 20ZM3 21h18v2H3Z"/></svg><span>연막</span></button>
+      <button id="t-naval-gun" class="big op-key naval-key" data-testid="touch-naval-gun" type="button" aria-label="주포 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.800 3.200 4 6.200 4 9.500V18H8v-7.500C8 7.200 9.200 4.200 12 1ZM7 19.500h10V23H7Z"/></svg><span>주포</span></button>
+      <button id="t-naval-missile" class="op-key naval-key" data-testid="touch-naval-missile" type="button" aria-label="대함 미사일 수직 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5c2.200 2.300 3 4.700 3 7.500v8l3.500 3v2.500L15 20.500 12 23.500 9 20.500l-3.500 1V19L9 16V8c0-2.800.8-5.200 3-7.500Z"/></svg><span>대함</span></button>
+      <button id="t-naval-ciws" class="op-key naval-key" data-testid="touch-naval-ciws" type="button" aria-label="근접포 자동·수동 전환"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11V6h3v3h5v2h-5v2h5v2h-5v2h-3v-3H3ZM5 18h8v3H5Z"/></svg><span>CIWS</span></button>
+      <button id="t-naval-chaff" class="op-key naval-key" data-testid="touch-naval-chaff" type="button" aria-label="채프 살포"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.600 5.400L19 5.800l-3 4.700 5.500 1.500L16 13.500l3 4.700-5.400-1.600L12 22l-1.600-5.400L5 18.200l3-4.700L2.500 12 8 10.500 5 5.800l5.400 1.600Z"/></svg><span>채프</span></button>
+      <button id="t-naval-passive" class="op-key naval-key" data-testid="touch-naval-passive" type="button" aria-label="수동 소나로 듣기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 16 0v5a3 3 0 0 1-3 3h-2v-7h3v-1a6 6 0 0 0-12 0v1h3v7H7a3 3 0 0 1-3-3Z"/></svg><span>수동소나</span></button>
+      <button id="t-naval-active" class="op-key naval-key" data-testid="touch-naval-active" type="button" aria-label="능동 소나 쏘기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5ZM5.500 5.500 7 7a7 7 0 0 0 0 10l-1.500 1.500a9.200 9.200 0 0 1 0-13ZM18.500 5.500a9.200 9.200 0 0 1 0 13L17 17a7 7 0 0 0 0-10Z"/></svg><span>능동소나</span></button>
+      <button id="t-naval-torpedo" class="big op-key naval-key" data-testid="touch-naval-torpedo" type="button" aria-label="어뢰 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c0-2 1.800-3.500 4.500-3.500H17l4-3v5l1.500 1.500L21 13.500v5l-4-3H6.500C3.800 15.500 2 14 2 12Z"/></svg><span>어뢰</span></button>
+      <button id="t-naval-helo" class="op-key naval-key" data-testid="touch-naval-helo" type="button" aria-label="대잠 헬기 보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v2h-9v2h3a5 5 0 0 1 5 5v2h-9l-3-3H3L2 7h9V5H2ZM8 17h12v2H8Z"/></svg><span>헬기</span></button>
+      <button id="t-naval-decoy" class="op-key naval-key" data-testid="touch-naval-decoy" type="button" aria-label="기만기 투하"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8ZM5 13a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM18 14a3.500 3.500 0 1 1 0 7 3.500 3.500 0 0 1 0-7ZM11 14h2v3h-2Z"/></svg><span>기만</span></button>
+      <button id="t-naval-dive" class="op-key naval-key" data-testid="touch-naval-dive" type="button" aria-label="누르는 동안 잠항"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v13h5l-6 7-6-7h5Z"/></svg><span>잠항</span></button>
+      <button id="t-naval-rise" class="op-key naval-key" data-testid="touch-naval-rise" type="button" aria-label="누르는 동안 부상"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l6 7h-5v13h-2V9H6Z"/></svg><span>부상</span></button>
+      <button id="t-naval-crash" class="op-key naval-key" data-testid="touch-naval-crash" type="button" aria-label="긴급 잠항"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12l7-7v5l-7 7-7-7V5ZM12 19l7-7v4l-7 7-7-7v-4Z"/></svg><span>긴급잠항</span></button>
+      <button id="t-naval-intercept" class="big op-key naval-key" data-testid="touch-naval-intercept" type="button" aria-label="요격 미사일 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l3 6v7l4 4v4l-7-3-7 3v-4l4-4V7Z"/></svg><span>요격</span></button>
       <button id="t-jammer-gun" class="op-key cuas-key" data-testid="touch-jammer-gun" type="button" aria-label="휴대용 재머 건" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h9V7h3v3h2V7h2v10h-2v-3h-2v3h-3v-3H8l-2 6H3l1.500-6H3ZM20.500 8c1.300 2.400 1.300 5.600 0 8l1.500 1c1.700-3 1.700-7 0-10Z"/></svg><span>재머</span></button>
       <button id="t-adshotgun" class="op-key cuas-key" data-testid="touch-adshotgun" type="button" aria-label="대드론 산탄총" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9h15V7h2v2h5v3h-9l-2 3H8l-2 5H2l2-8H1ZM19 14l3 1-3 1ZM19 18l3 1-3 1Z"/></svg><span>산탄총</span><em></em></button>
       <button id="t-netgun" class="op-key cuas-key" data-testid="touch-netgun" type="button" aria-label="그물포" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13l6-6 3 3-6 6H2ZM12 3h10v10h-2V9h-3v3h-2V9h-3V7h3V5h-3ZM17 5v2h3V5Z"/></svg><span>넷건</span><em></em></button>
@@ -434,21 +479,29 @@
       <p id="pause-key-guide" data-testid="pause-key-guide" aria-label="지금 임무의 조작 키" hidden></p>
       <ul class="keys special strike"><li><kbd>마우스</kbd><span>표적 지정</span></li><li><kbd>좌클릭 · Space</kbd><span>발사 · 일제 발사</span></li><li><kbd>우클릭</kbd><span>쌍안경</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys special defense"><li><kbd>마우스</kbd><span>대공포 조준</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>연사</span></li><li><kbd>E</kbd><span>엄폐호로 숨기 · 나오기</span></li><li><kbd>Q</kbd><span>요격탄 · 미사일과 드론</span></li><li><kbd>R</kbd><span>철우산 · 포탄 요격</span></li><li><kbd>T</kbd><span>철우산 자동 전환</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-      <ul class="keys special mountain"><li><kbd>W A S D</kbd><span>낙하산 활공</span></li><li><kbd>마우스</kbd><span>둘러보기 · 활공 방향</span></li><li><kbd>Space 누르기</kbd><span>줄 당겨 감속</span></li><li><kbd>E</kbd><span>헬기 탑승</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys special mountain"><li><kbd>W A S D</kbd><span>낙하 이동 · 낙하산 활공</span></li><li><kbd>마우스</kbd><span>둘러보기 · 활공 방향</span></li><li><kbd>Space</kbd><span>강하 → 산개 → 줄 당겨 감속</span></li><li><kbd>X</kbd><span>예비산개 (주 낙하산 이상)</span></li><li><kbd>E</kbd><span>차량 · 헬기 탑승 / 연막</span></li><li><kbd>좌클릭</kbd><span>차량 퇴출 사격</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys bomber"><li><kbd>마우스</kbd><span>터렛 조준</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>쌍열 기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys drop"><li><kbd>Space</kbd><span>문에서 강하</span></li><li><kbd>W A S D · 방향키</kbd><span>낙하산 조종</span></li><li><kbd>마우스</kbd><span>둘러보기</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-      <ul class="keys dogfight"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>W S</kbd><span>속도 올리기 · 줄이기</span></li><li><kbd>Shift 누르기</kbd><span>부스트</span></li><li><kbd>Ctrl 누르기</kbd><span>감속</span></li><li><kbd>A D</kbd><span>선회 보조</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-      <ul class="keys modern"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>A D</kbd><span>선회</span></li><li><kbd>W S</kbd><span>스로틀</span></li><li><kbd>Shift 누르기</kbd><span>애프터버너 부스트</span></li><li><kbd>Space · 좌클릭</kbd><span>기관포</span></li><li><kbd>E · 우클릭</kbd><span>락온 뒤 미사일</span></li><li><kbd>F</kbd><span>플레어</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-      <ul class="keys antitank"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>조준</span></li><li><kbd>좌클릭</kbd><span>로켓 발사 · 드론 돌진</span></li><li><kbd>우클릭 누르기 · V</kbd><span>조준경 확대</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li><kbd>6</kbd><span>자폭 드론 띄우기 · 복귀</span></li><li><kbd>7</kbd><span>지뢰 묻기</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>숙이기 · 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys dogfight"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>W S</kbd><span>속도 올리기 · 줄이기</span></li><li><kbd>Shift 누르기</kbd><span>부스트</span></li><li><kbd>C 누르기</kbd><span>감속</span></li><li><kbd>A D</kbd><span>선회 보조</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys modern"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>A D</kbd><span>선회</span></li><li><kbd>W S</kbd><span>스로틀</span></li><li><kbd>C 누르기</kbd><span>감속</span></li><li><kbd>Shift 누르기</kbd><span>애프터버너 부스트</span></li><li><kbd>Space · 좌클릭</kbd><span>기관포</span></li><li><kbd>E · 우클릭</kbd><span>락온 뒤 미사일</span></li><li><kbd>F</kbd><span>플레어</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys navalop n1"><li><kbd>마우스</kbd><span>주포 조준</span></li><li><kbd>좌클릭 · Space</kbd><span>주포 · 수동 CIWS</span></li><li><kbd>E</kbd><span>락온 뒤 대함 미사일 · 요격</span></li><li><kbd>R</kbd><span>CIWS 자동 · 수동</span></li><li><kbd>F</kbd><span>채프</span></li><li><kbd>A D</kbd><span>키</span></li><li><kbd>우클릭 누르기</kbd><span>쌍안경</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys navalop n2"><li><kbd>W S</kbd><span>속력</span></li><li><kbd>A D</kbd><span>키</span></li><li><kbd>마우스</kbd><span>둘러보기</span></li><li><kbd>Q</kbd><span>수동 소나 · 은신</span></li><li><kbd>R</kbd><span>능동 소나 · 거리 확인</span></li><li><kbd>T</kbd><span>대잠 헬기 물속 소나</span></li><li><kbd>E</kbd><span>어뢰 · 바로 위면 폭뢰</span></li><li><kbd>F</kbd><span>기만기</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys navalop n3"><li><kbd>W S</kbd><span>속력 · 느릴수록 조용함</span></li><li><kbd>A D</kbd><span>키</span></li><li><kbd>C</kbd><span>잠항</span></li><li><kbd>Space</kbd><span>부상</span></li><li><kbd>V</kbd><span>긴급잠항</span></li><li><kbd>E</kbd><span>유선 어뢰 · 보는 쪽 유도</span></li><li><kbd>F</kbd><span>기만기</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys navalop n4"><li><kbd>E</kbd><span>유선 어뢰</span></li><li><kbd>마우스</kbd><span>어뢰 유도 · 요격 조준</span></li><li><kbd>Space</kbd><span>요격 미사일</span></li><li><kbd>F</kbd><span>기만기</span></li><li><kbd>W S</kbd><span>속력</span></li><li><kbd>A D</kbd><span>키</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys antitank"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>조준</span></li><li><kbd>좌클릭</kbd><span>로켓 발사 · 드론 돌진</span></li><li><kbd>우클릭 누르기 · V</kbd><span>조준경 확대</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li><kbd>6</kbd><span>자폭 드론 띄우기 · 복귀</span></li><li><kbd>7</kbd><span>지뢰 묻기</span></li><li><kbd>Shift · W A S D 두 번</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C</kbd><span>숙이기 · 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys tank"><li><kbd>W S</kbd><span>전진 · 후진</span></li><li><kbd>A D</kbd><span>차체 회전</span></li><li><kbd>마우스</kbd><span>포탑 조준</span></li><li><kbd>좌클릭 · Space</kbd><span>주포</span></li><li><kbd>우클릭 누르기</kbd><span>망원 + 기관총</span></li><li><kbd>E 누르기</kbd><span>기관총만</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-      <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C · Ctrl</kbd><span>숙이기 · 달리며 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li class="aagun"><kbd>E</kbd><span>대공포 탑승 · 하차</span></li><li class="door"><kbd>E</kbd><span>문 밀기 · 닫기</span></li><li class="door"><kbd>Q</kbd><span>문 당기기</span></li><li class="nvg"><kbd>N</kbd><span>야간투시경 (정전 뒤)</span></li><li class="quiet"><kbd>E</kbd><span>제압 · 폭파 · 탑승 · 길게 눌러 설치와 레이저</span></li><li class="squad"><kbd>X</kbd><span>분대 명령</span></li><li class="squad"><kbd>V</kbd><span>정찰 드론</span></li><li class="squad"><kbd>F</kbd><span>지원 요청</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift · W A S D 두 번</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C</kbd><span>숙이기 · 달리며 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li class="aagun"><kbd>E</kbd><span>대공포 탑승 · 하차</span></li><li class="door"><kbd>E</kbd><span>문 밀기 · 닫기</span></li><li class="door"><kbd>Q</kbd><span>문 당기기</span></li><li class="nvg"><kbd>N</kbd><span>야간투시경 (정전 뒤)</span></li><li class="quiet"><kbd>E</kbd><span>제압 · 폭파 · 탑승 · 길게 눌러 설치와 레이저</span></li><li class="squad"><kbd>X</kbd><span>분대 명령</span></li><li class="squad"><kbd>V</kbd><span>정찰 드론</span></li><li class="squad"><kbd>F</kbd><span>지원 요청</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <p class="touch-help special strike">화면을 끌어 표적에 조준점을 맞추고 붉은 단추로 쏩니다. 확대 단추로 멀리 봅니다.</p>
       <p class="touch-help special defense">화면을 끌어 겨누고 붉은 단추를 누르는 동안 연사합니다. 엄폐 단추로 숨고 다시 눌러 나옵니다. 요격 단추는 조준점에 가까운 표적으로 요격탄을 보냅니다. 포탄은 기관포로 못 막습니다. 철우산 단추로 가장 급한 포탄을 요격하고, 자동 단추로 맡겨 둘 수 있습니다.</p>
-      <p class="touch-help special mountain">왼쪽 스틱이나 왼쪽·오른쪽 단추로 활공하고, 땅이 가까우면 감속 단추를 누르세요. 초록 원 안에 내리면 걸어서 임무를 시작합니다. 목표를 이루면 퇴출 지점으로 가서 헬기에 탑승하세요.</p>
+      <p class="touch-help special mountain">초록 불에 강하, 고도계 초록 띠에서 산개, 주 낙하산이 찢기면 예비산개를 누르세요. 왼쪽 스틱으로 활공하고 땅이 가까우면 감속합니다. 구역을 벗어나면 사격을 받습니다. 목표를 이루면 헬기나 전술 차량으로 빠져나오세요.</p>
       <p class="touch-help bomber">화면을 끌어 터렛을 돌리고 붉은 단추를 누르는 동안 연사합니다. 노란 고리가 적기 앞의 예상 조준점입니다. 과열되면 식을 때까지 기다리세요.</p>
       <p class="touch-help drop">초록 불이 켜지면 강하 단추를 누릅니다. 낙하산이 펴지면 왼쪽 스틱으로 당기고 화면을 끌어 둘러봅니다. 빛줄기를 피해 초록 원 안에 내리세요.</p>
       <p class="touch-help modern">왼쪽 스틱으로 선회와 상승·하강, 놓으면 수평을 잡습니다. 적을 조준선에 두면 락온이 차고, 다 차면 미사일 단추를 누르세요. 경보가 울리면 플레어, 화살표 단추는 부스트입니다.</p>
       <p class="touch-help dogfight">왼쪽 스틱을 좌우로 밀면 선회, 위로 밀면 상승, 아래로 당기면 하강합니다. 놓으면 저절로 수평을 잡습니다. 오른쪽 붉은 단추로 연사하고 화살표 단추를 누르는 동안 부스트입니다.</p>
+      <p class="touch-help navalop n1">화면을 끌어 주포를 겨누고 [주포]로 쏩니다. 조준선에 적함을 두면 락온이 차고, 다 차면 [대함]을 누르세요. 적 미사일이 오면 [채프]를 뿌리거나 조준해 [대함]으로 요격합니다. [CIWS]는 자동과 수동을 바꿉니다. 왼쪽 스틱은 키입니다.</p>
+      <p class="touch-help navalop n2">왼쪽 스틱으로 배를 몹니다. [수동소나]는 들키지 않고 방위만, [능동소나]는 거리까지 알지만 들킵니다. [헬기]를 보내 접촉을 확인한 뒤 [어뢰]를 누르세요. 바로 위면 폭뢰가 떨어집니다. 적 어뢰가 오면 [기만]을 던지고 꺾으세요.</p>
+      <p class="touch-help navalop n3">왼쪽 스틱으로 잠수함을 몹니다. [잠항]과 [부상]은 누르는 동안 움직입니다. 120m 약층 밑에서 천천히 가면 잘 들키지 않습니다. 들키면 [긴급잠항]과 [기만]을 쓰고, [어뢰]는 화면을 끌어 보는 쪽으로 이끕니다.</p>
+      <p class="touch-help navalop n4">물속에서는 [어뢰]를 쏘고 화면을 끌어 발사관까지 이끕니다. 적 어뢰가 오면 [기만]을 누르세요. 탄이 물 밖으로 솟으면 노란 고리에 조준선을 얹고 [요격]을 누릅니다.</p>
       <p class="touch-help antitank">화면을 끌어 겨누고 붉은 단추로 로켓을 쏩니다. ×3 단추는 조준경 켜고 끄기입니다. 재장전은 저절로 됩니다. 정면은 튕기니 옆과 뒤를 노리세요. 드론 단추를 누르면 자폭 드론을 직접 몹니다. 스틱으로 날고 화면을 끌어 겨눈 뒤 붉은 단추로 들이받으세요. 아래 화살표는 숙이기, 지뢰 단추는 바로 앞에 묻습니다. 오른쪽 아래 그림을 누르면 투척무기를 고릅니다.</p>
       <p class="touch-help tank">왼쪽 스틱을 위아래로 밀면 전진·후진, 좌우로 밀면 차체가 돕니다. 오른쪽 화면을 끌어 포탑을 돌리고 붉은 단추로 주포를 쏩니다. 망원 단추는 켜고 끄기, 기관총 단추는 누르는 동안 연사입니다.</p>
       <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 조준선을 적에게 맞추면 저절로 쏘고, 끄려면 일시정지에서 「자동 발사」를 누릅니다. 스틱을 끝까지 밀면 달립니다. 오른쪽 아래 무기 그림을 누르면 총과 투척무기를 고르고, 탄약 숫자를 누르면 재장전합니다. 깃발은 분대 명령과 정찰 드론입니다. 아래 화살표는 숙이기이고 달리는 중에는 슬라이딩입니다. 슬라이딩 중에 위 화살표를 누르면 더 멀리 뜁니다. 문 앞에서는 밀지 당길지 고르는 단추가 뜹니다.</p>
@@ -595,6 +648,25 @@
       <footer>
         <button id="modern-quit" class="btn" data-testid="modern-quit" type="button">타이틀로</button>
         <button id="modern-retry" class="btn main" data-testid="modern-retry" type="button">다시 하기</button>
+      </footer>
+    </dialog>
+
+    <dialog id="naval-brief" class="sheet" data-testid="naval-brief" role="dialog" aria-modal="true" aria-labelledby="naval-brief-title">
+      <header><div><p class="kicker"></p><h2 id="naval-brief-title" data-testid="naval-brief-title"></h2></div></header>
+      <div class="pages" tabindex="-1"></div>
+      <footer>
+        <button id="naval-back" class="btn" data-testid="naval-back" type="button">뒤로</button>
+        <button id="naval-go" class="btn main" data-testid="naval-go" type="button">출격</button>
+      </footer>
+    </dialog>
+
+    <dialog id="naval-result" class="sheet" data-testid="naval-result" role="dialog" aria-modal="true" aria-labelledby="naval-result-title">
+      <header><div><p class="kicker"></p><h2 id="naval-result-title" data-testid="naval-result-title"></h2></div></header>
+      <div class="pages" tabindex="-1"></div>
+      <footer>
+        <button id="naval-quit" class="btn" data-testid="naval-quit" type="button">타이틀로</button>
+        <button id="naval-retry" class="btn" data-testid="naval-retry" type="button">다시 하기</button>
+        <button id="naval-next" class="btn main" data-testid="naval-next" type="button">다음 막</button>
       </footer>
     </dialog>
 

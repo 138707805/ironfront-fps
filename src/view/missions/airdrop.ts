@@ -1,16 +1,13 @@
 import * as THREE from 'three';
-import { AA_KINDS, AA_POSTS, AA_SEAT, AA_SPECS, type AaNo, type AaPlayer } from '../../core/aaplayer';
+import { AA_KINDS, AA_POSTS, AA_SPECS, tubeOfPost, type AaNo, type AaPlayer } from '../../core/aaplayer';
 import type { Airdrop, Jumper } from '../../core/airdrop';
 import { escortAt, escortClock, ESCORTS, HORIZON, horizonAt } from '../../core/armada';
 import { GUNS, GUN_Y, TRIO, type Battery } from '../../core/battery';
 import { clamp, smooth, type Vec3 } from '../../core/math';
+import { PIT, tubeOfGun, type Tube } from '../../core/muzzle';
 import { barrelGeo, pitGeo, Tracers, yoke } from '../aa';
 import { Chutes, clothOf, Discs, farChuteGeo, farTransportGeo, Fleet, Swarm } from '../planes';
 
-/** 상륙 해변의 대공포(view/aa)를 줄여 쓴다: 크기, 총열 하나가 가운데서 벌어진 거리 */
-const PIT = { scale: 0.72, side: 0.36 } as const;
-/** 플레이어가 앉는 세 문의 총열 굵기와 길이. 88mm는 하나가 길고 굵다. */
-const TUBE = [[0.62, 0.66], [1.12, 1.7], [0.62, 0.6]] as const;
 /** 총열들이 한 묶음 안에서 시작하는 차례 */
 const FIRST = AA_KINDS.map((_, i) => GUNS.length * 2 + AA_KINDS.slice(0, i).reduce((n, k) => n + AA_SPECS[k].barrels.length, 0));
 const TUBES = FIRST[2]! + AA_SPECS.quad.barrels.length;
@@ -85,32 +82,22 @@ export class AirdropView {
     const { y, z } = battery.plane(0);
     return clamp(1 - Math.hypot(ear.x, y - ear.y, z - ear.z) / 330, 0, 1);
   }
-  fired(gun: number): void {
-    this.kick[gun * 2] = this.kick[gun * 2 + 1] = 1;
+  /** 총열이 뒤로 튄다. 총구의 자리는 규칙(core/muzzle)이 셈한다. */
+  fired(gun: number, side: number): void {
+    this.kick[gun * 2 + side] = 1;
   }
-  /** 총구의 자리. 두 총열이 번갈아 쏜다. */
-  muzzle(gun: number, side: number, out: THREE.Vector3): THREE.Vector3 {
-    return this.mouth(gun * 2 + side, out);
-  }
-  /** 플레이어의 포가 한 발 쏜다. 그 총구의 자리를 돌려준다. */
-  shoot(gun: AaNo, barrel: number, out: THREE.Vector3): THREE.Vector3 {
+  shoot(gun: AaNo, barrel: number): void {
     this.kick[FIRST[gun]! + barrel] = 1;
-    return this.mouth(FIRST[gun]! + barrel, out);
-  }
-  private mouth(tube: number, out: THREE.Vector3): THREE.Vector3 {
-    this.barrels.getMatrixAt(tube, this.m);
-    return out.set(0, -0.56, -3.35).applyMatrix4(this.m);
   }
   /** 총열 하나를 놓는다. x, y는 회전축에서 벗어난 자리, w와 l은 굵기와 길이의 배율. */
-  private tube(i: number, p: { x: number; z: number }, x: number, y: number, back: number, w: number, l: number, dt: number): void {
+  private tube(i: number, p: { x: number; z: number }, { x, y, w, l }: Tube, back: number, dt: number): void {
     const k = (this.kick[i] = Math.max(0, this.kick[i]! - dt * (back > 0.3 ? 3 : 12)));
     const at = new THREE.Vector3(x, y, k * back).applyQuaternion(this.q);
     this.barrels.setMatrixAt(i, this.m.compose(at.add(new THREE.Vector3(p.x, GUN_Y, p.z)), this.q, new THREE.Vector3(w, w, l)));
   }
 
   update(drop: Airdrop, battery: Battery, aa: AaPlayer, dt: number, time: number, eye: THREE.Vector3): void {
-    const seat = AA_POSTS[aa.gun ?? 0]!;
-    this.tracers.update(aa.rounds, eye, { x: seat.x, y: AA_SEAT.eye, z: seat.z });
+    this.tracers.update(aa.rounds, eye);
     this.discs.begin();
     this.fleet.begin();
     if (battery.t >= 0) battery.slots.forEach(([x], id) => {
@@ -136,16 +123,14 @@ export class AirdropView {
     battery.guns.forEach((g, i) => {
       this.seats.setMatrixAt(i, this.m.compose(new THREE.Vector3(g.x, 0, g.z), this.q.setFromEuler(new THREE.Euler(0, g.yaw, 0)), this.unit));
       this.q.setFromEuler(new THREE.Euler(g.pitch, g.yaw, 0, 'YXZ'));
-      for (const s of [0, 1]) this.tube(i * 2 + s, g, (s * 2 - 1) * PIT.side, 0, 0.14, PIT.scale, PIT.scale, dt);
+      for (const s of [0, 1]) this.tube(i * 2 + s, g, tubeOfGun(s), 0.14, dt);
     });
     AA_POSTS.forEach((g, i) => {
       const pose = this.pose[i]!;
       if (aa.gun === i) Object.assign(pose, { yaw: aa.yaw, pitch: aa.pitch });
       this.mounts.setMatrixAt(i, this.m.compose(new THREE.Vector3(g.x, 0, g.z), this.q.setFromEuler(new THREE.Euler(0, pose.yaw, 0)), this.unit));
       this.q.setFromEuler(new THREE.Euler(pose.pitch, pose.yaw, 0, 'YXZ'));
-      const [w, l] = TUBE[i]!;
-      // 총열은 회전축 아래에 달려 있어, 굵게 키운 만큼 들어 올린다
-      AA_SPECS[AA_KINDS[i]!].barrels.forEach(([x, y], n) => this.tube(FIRST[i]! + n, g, x, y + 0.56 * (w - PIT.scale), i === 1 ? 0.7 : 0.14, w, l, dt));
+      AA_SPECS[AA_KINDS[i]!].barrels.forEach((_, n) => this.tube(FIRST[i]! + n, g, tubeOfPost(i as AaNo, n), i === 1 ? 0.7 : 0.14, dt));
     });
     this.seats.instanceMatrix.needsUpdate = this.barrels.instanceMatrix.needsUpdate = this.mounts.instanceMatrix.needsUpdate = true;
 

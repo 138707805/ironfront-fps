@@ -316,7 +316,8 @@ kbd {
 .toggle[aria-pressed="true"] i::after {
   translate: 18px 0;
 }
-body:not(.touch) .js-assist {
+body:not(.touch) .js-assist,
+body:is(.touch, :not(.lockable)) .js-full {
   display: none;
 }
 @keyframes rise {
@@ -3286,6 +3287,51 @@ body:not(.touch) #btn-pause {
 #landing-duck-fb.bad {
   color: #ff9a86;
 }
+/* v0.19.0 고속 상륙: 선체와 침수, 실제 초의 카운트다운, 내려선 뒤의 탄막 안내 */
+/* 이름표(data-label)가 단추 이름을 대신한다 */
+:is(#t-landing-pump, #t-landing-duck) > span {
+  display: none;
+}
+#landing-hull {
+  position: relative;
+  padding-bottom: 8px;
+}
+#landing-hull i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  background: linear-gradient(90deg, #6fd3ff calc(var(--flood) * 100%), transparent 0) 0 100% / 100% 2px no-repeat, linear-gradient(90deg, #e8dcc0 calc(var(--hull) * 100%), rgba(246, 236, 216, 0.16) 0);
+}
+#landing-hull.torn :is(b, em) {
+  color: #ff9a86;
+}
+#landing-call:not([hidden]) {
+  font: 900 46px/1 "Arial Black", var(--num);
+  color: var(--amber);
+  animation: landing-call 0.5s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes landing-call {
+  0% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+#landing-cover {
+  position: absolute;
+  top: calc(30% + var(--st));
+  left: 50%;
+  translate: -50% 0;
+  padding: 5px 18px 6px;
+  font-size: 17px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(196, 44, 26, 0.86);
+  clip-path: var(--cut);
+}
+#landing-cover.safe {
+  background: rgba(38, 104, 168, 0.86);
+}
 :is(#t-landing-pump, #t-landing-duck) {
   position: absolute;
   display: none;
@@ -6052,6 +6098,7 @@ body:not([data-view="modern"]) :is(#t-modern-gun, #t-modern-missile, #t-modern-f
   background: var(--panel);
 }
 /* 점프 신호등: 기내 등과 같은 빛 */
+#drop-hud .card p.low b { color: #ff8a72; }
 #drop-light {
   --lamp: #ff3b2c;
   top: calc(14px + var(--st));
@@ -6602,6 +6649,21 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   margin: 0;
   text-align: right;
 }
+#atk-fpv dd[data-wear="smoke"] {
+  color: var(--amber);
+}
+#atk-fpv dd:is([data-wear="cripple"], [data-wear="down"]) {
+  color: var(--enemy);
+}
+#atk-fpv.hurt {
+  box-shadow: inset 0 0 0 5px var(--enemy);
+  animation: fpv-hit 0.28s ease-out forwards;
+}
+@keyframes fpv-hit {
+  to {
+    box-shadow: inset 0 0 0 5px transparent;
+  }
+}
 #atk-fpv .bar {
   left: calc(36px + var(--sl));
   bottom: calc(158px + var(--sb));
@@ -6632,7 +6694,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 }
 .touch #atk-fpv .bar {
   left: calc(19px + var(--sl));
-  top: calc(83px + var(--st));
+  top: calc(104px + var(--st));
   bottom: auto;
 }
 .touch #atk-fpv small {
@@ -8531,7 +8593,7 @@ body:not([data-ct]) .keys .nvg {
 #bomber-hud #bomber-friendly-hp {
   top: auto;
   left: calc(16px + var(--sl));
-  bottom: calc(118px + var(--sb));
+  bottom: calc(140px + var(--sb));
   width: 168px;
   padding: 6px 10px 8px;
 }
@@ -8694,12 +8756,12 @@ body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
     top: calc(262px + var(--st));
   }
   body[data-mountain][data-sky] #special-hud .msg {
-    top: calc(304px + var(--st));
+    top: calc(298px + var(--st));
   }
 }
 @media (max-height: 480px) {
   /* 낮은 화면에서는 퇴출 길의 네 칸을 접어 조준점을 비운다. 경계 막대는 남는다. */
-  :is([data-mountain="exfil"], [data-mountain="board"]) #special-hud .aim dl {
+  :is([data-mountain="drop"], [data-mountain="exfil"], [data-mountain="board"]) #special-hud .aim dl {
     display: none;
   }
   body[data-mountain][data-sky] #special-hud .warn {
@@ -9555,5 +9617,1093 @@ body:not(.touch) .sys button[data-label]::after,
   }
   [data-sky="airdrop"] #banner {
     margin-top: 46px;
+  }
+}
+
+/* ---------- v0.19.0: 고고도 강하와 차량 퇴출 ---------- */
+body:not([data-halo="cabin"]) #t-halo-jump,
+body:not([data-halo="freefall"]) #t-halo-open,
+body:not([data-halo="torn"]) #t-halo-reserve,
+body:not([data-mountain="ride"]) #t-car-smoke,
+:is([data-halo="cabin"], [data-halo="freefall"], [data-halo="opening"], [data-halo="torn"]) #t-mountain-brake,
+[data-halo="cabin"] :is(#t-mountain-left, #t-mountain-right, #stick),
+[data-mountain="ride"] #stick {
+  display: none !important;
+}
+[data-mountain="ride"] #t-special-fire {
+  display: grid;
+}
+#t-car-smoke {
+  --x: 128px;
+  --y: 98px;
+}
+#t-halo-open {
+  background: rgba(30, 132, 74, 0.9) !important;
+}
+#touch #t-halo-reserve {
+  animation: call 0.35s linear infinite alternate;
+}
+#halo-dial {
+  left: calc(16px + var(--sl));
+  top: calc(50% - 140px);
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  width: 92px;
+  padding: 9px 6px 8px;
+  text-align: center;
+  background: var(--panel);
+}
+#halo-dial .scale {
+  position: relative;
+  width: 26px;
+  height: 180px;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.55) 0 1px, transparent 1px calc(100% / 7)), rgba(255, 255, 255, 0.08);
+  border-left: 2px solid rgba(255, 255, 255, 0.6);
+}
+#halo-dial .band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--lo) * 100%);
+  height: calc((var(--hi) - var(--lo)) * 100%);
+  background: rgba(70, 224, 126, 0.55);
+  outline: 1px solid #7dffb0;
+}
+#halo-dial .needle {
+  position: absolute;
+  left: 2px;
+  bottom: calc(var(--alt, 1) * 100% - 7px);
+  width: 34px;
+  height: 14px;
+  background: #fff;
+  clip-path: polygon(0 50%, 34% 0, 100% 0, 100% 100%, 34% 100%);
+}
+#halo-dial b {
+  font: 800 19px/1.2 var(--num);
+}
+#halo-dial span {
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--dim);
+}
+#halo-dial[data-call="ok"] :is(b, span) {
+  color: #8dffbb;
+}
+#halo-dial[data-call="low"] {
+  background: rgba(156, 28, 14, 0.88);
+}
+#halo-dial[data-call="low"] span {
+  color: #fff;
+}
+#mount-offzone {
+  left: 50%;
+  top: calc(200px + var(--st));
+  translate: -50% 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0 9px;
+  padding: 5px 15px;
+  font-size: 16px;
+  white-space: nowrap;
+  background: rgba(156, 28, 14, 0.92);
+  animation: call 0.35s linear infinite alternate;
+}
+#mount-offzone i {
+  width: 18px;
+  height: 16px;
+  background: #fff;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+#mount-offzone span {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-weight: 800;
+  color: #ffd9a0;
+}
+#mount-offzone.fire {
+  outline: 2px solid rgba(255, 214, 190, 0.8);
+}
+/* 구역 이탈 경고가 떠 있는 동안에는 그 자리의 다른 경고를 접는다 */
+#special-hud:has(#mount-offzone:not([hidden])) .warn,
+body:has(#mount-offzone:not([hidden])) #timing-tip {
+  visibility: hidden;
+}
+#mount-hurt {
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(200, 22, 8, 0.75) 100%);
+}
+#mount-hurt.show {
+  animation: mount-hurt 0.7s ease-out;
+}
+@keyframes mount-hurt {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (min-width: 761px) and (min-height: 481px) {
+  body[data-mountain][data-sky]:has(#mount-offzone:not([hidden])) #banner {
+    top: calc(266px + var(--st));
+  }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  body[data-halo][data-sky]:has(#hud) #banner {
+    top: calc(342px + var(--st));
+  }
+  #halo-dial {
+    left: calc(10px + var(--sl));
+    top: calc(392px + var(--st));
+    padding: 6px 4px 5px;
+    width: 84px;
+  }
+  #halo-dial .scale {
+    height: 100px;
+  }
+  #mount-offzone {
+    top: calc(238px + var(--st));
+  }
+}
+@media (max-height: 480px) {
+  .touch #touch :is(#t-halo-jump, #t-halo-open, #t-halo-reserve) {
+    --y: 78px;
+  }
+  /* 왼쪽 위는 경고가, 가운데는 산악 칸이 쓴다 */
+  #halo-dial {
+    left: auto;
+    right: calc(92px + var(--sr));
+    top: calc(8px + var(--st));
+    padding: 6px 4px 5px;
+  }
+  #halo-dial .scale {
+    height: 90px;
+  }
+  #mount-offzone {
+    top: calc(148px + var(--st));
+    font-size: 14.5px;
+  }
+  body[data-mountain][data-sky]:has(#mount-offzone:not([hidden])) #banner {
+    top: calc(204px + var(--st));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mount-offzone,
+  #touch #t-halo-reserve {
+    animation: none;
+  }
+}
+/* 미니맵 아래쪽에 얹는 길 안내 */
+#way-chip {
+  position: absolute;
+  top: calc(172px + var(--st));
+  left: calc(16px + var(--sl));
+  width: 184px;
+  padding: 2px 6px 3px;
+  text-align: center;
+  font: 800 14px/1.4 var(--num);
+  white-space: nowrap;
+  color: #a4ffcb;
+  background: rgba(6, 30, 18, 0.85);
+}
+#way-chip.there {
+  color: #06170e;
+  background: #5dffa0;
+}
+.touch #way-chip {
+  top: calc(110px + var(--st));
+  width: 118px;
+  font-size: 12.5px;
+}
+#way-chip.arrive,
+.aim.arrive {
+  animation: arrive 0.4s ease-out 3;
+}
+@keyframes arrive {
+  0% {
+    box-shadow: 0 0 0 3px #5dffa0, 0 0 26px 8px rgba(93, 255, 160, 0.8);
+  }
+}
+@media (max-width: 760px) {
+  #way-chip,
+  .touch #way-chip {
+    top: calc(158px + var(--st));
+    left: 10px;
+    width: 118px;
+  }
+}
+@media (max-height: 480px) {
+  .touch #way-chip {
+    top: calc(90px + var(--st));
+    left: calc(10px + var(--sl));
+    width: 104px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #way-chip.arrive,
+  .aim.arrive {
+    animation: none;
+    outline: 3px solid #5dffa0;
+  }
+}
+/* 상륙 연출에서는 위쪽을 출력·선체 판이 쓰므로 팁이 갑판 쪽으로 내려온다 */
+@media (min-aspect-ratio: 1/1) {
+  body.landing #timing-tip {
+    top: 68% !important;
+  }
+}
+/* 넓은 화면에서는 피격 방향 표시와 겹치지 않게 조준선 아래에 둔다 */
+@media (min-width: 761px) and (min-height: 481px) {
+  #landing-cover {
+    top: 61%;
+  }
+}
+/* ---------- 현대전 · 해전 네 막 「심연의 봉쇄선」 ---------- */
+[data-view="navalop"] #navalop-hud {
+  display: block;
+}
+[data-view="navalop"] #hud > :not(#navalop-hud, .sys, #banner),
+[data-view="navalop"] #pause .js-score,
+body:not([data-view="navalop"]) :is(.naval-key, .keys.navalop, .touch-help.navalop),
+[data-view="navalop"] #touch > :not(#look, #stick, .naval-key),
+[data-view="navalop"] #pause :is(.keys, .touch-help):not(.navalop),
+body:not([data-sub="naval-op-1"]) :is(#t-naval-gun, #t-naval-missile, #t-naval-ciws, #t-naval-chaff, .navalop.n1),
+body:not([data-sub="naval-op-2"]) :is(#t-naval-passive, #t-naval-active, #t-naval-helo, .navalop.n2),
+body:not([data-sub="naval-op-3"]) :is(#t-naval-dive, #t-naval-rise, #t-naval-crash, .navalop.n3),
+body:not([data-sub="naval-op-4"], [data-sub="naval-op-sky"]) .navalop.n4,
+body:is([data-sub="naval-op-1"], [data-sub="naval-op-sky"]) :is(#t-naval-torpedo, #t-naval-decoy),
+body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
+[data-sub="naval-op-sky"] #stick,
+#navalop-hud > [hidden],
+#navalop-hud .arms p[hidden],
+#navalop-hud .arms .bar[hidden],
+#navalop-hud .hull .meter[hidden] {
+  display: none !important;
+}
+#navalop-hud {
+  --row: 26px;
+}
+#navalop-marks,
+#navalop-fall {
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+#navalop-hud .main b {
+  display: block;
+  white-space: nowrap;
+}
+#navalop-hud .foe.main {
+  --s: 34px;
+}
+#navalop-hud .foe.goal i {
+  --c: #7dffb0;
+}
+#navalop-hud .foe.danger i {
+  --c: #ffb03a;
+}
+#navalop-hud .foe.danger b {
+  background: rgba(150, 82, 6, 0.86);
+}
+/* 포탄이 떨어질 자리: 납작한 고리와 낙하 시간 */
+#navalop-fall:not(.show),
+#navalop-reticle:not(.show),
+#navalop-threat:not(.show) {
+  visibility: hidden;
+}
+#navalop-fall i {
+  position: absolute;
+  width: 46px;
+  height: 18px;
+  translate: -50% -50%;
+  border: 2.5px solid #8fd8ff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(8, 10, 16, 0.7);
+}
+#navalop-fall b {
+  position: absolute;
+  left: 30px;
+  top: -11px;
+  padding: 0 6px;
+  font: 800 14px/22px var(--num);
+  white-space: nowrap;
+  color: #cfeeff;
+  background: rgba(8, 26, 40, 0.8);
+}
+#navalop-reticle .gauge {
+  stroke: #7dffb0;
+  stroke-width: 3.4;
+  stroke-dasharray: 276.46;
+  stroke-dashoffset: 276.46;
+  rotate: -90deg;
+}
+#navalop-reticle.lock .gauge {
+  stroke: #ff5a3c;
+}
+#navalop-threat {
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  rotate: var(--a);
+}
+#navalop-threat::before {
+  content: "";
+  position: absolute;
+  left: -19px;
+  top: -128px;
+  width: 38px;
+  height: 26px;
+  background: #ff3a22;
+  clip-path: polygon(50% 0, 100% 100%, 50% 68%, 0 100%);
+  opacity: var(--k);
+}
+#navalop-alert.close {
+  background: #d3260f;
+}
+/* 위 가운데: 국면과 할 일, 그 밑에 초읽기 */
+#navalop-hud .mid {
+  left: 50%;
+  top: calc(14px + var(--st));
+  bottom: auto;
+  translate: -50% 0;
+  width: max-content;
+  min-width: 230px;
+  max-width: calc(100vw - 460px);
+  text-align: center;
+}
+#navalop-hud .mid b {
+  display: block;
+  color: var(--amber);
+}
+#navalop-hud .mid span {
+  font-size: 15px;
+  font-weight: 700;
+}
+#navalop-hud .count {
+  left: 50%;
+  top: calc(92px + var(--st));
+  bottom: auto;
+  translate: -50% 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: max-content;
+  padding: 3px 16px 5px;
+}
+#navalop-hud .count b {
+  font-size: 27px;
+  line-height: 1.15;
+}
+#navalop-hud .count span {
+  font-size: 14px;
+  font-weight: 700;
+}
+#navalop-hud .count.hot {
+  color: #fff;
+  background: rgba(186, 40, 20, 0.9);
+}
+#navalop-hud .warn {
+  top: calc(100px + var(--st));
+}
+#navalop-hud .count:not([hidden]) ~ .warn,
+#navalop-hud:has(.count:not([hidden])) #navalop-alert {
+  top: calc(148px + var(--st));
+}
+#navalop-hud #navalop-warn {
+  top: calc(50% + 84px);
+  padding-block: 3px;
+  font-size: 16px;
+  animation: none;
+}
+#navalop-hud .msg {
+  top: calc(50% + 126px);
+}
+/* 왼쪽 아래: 뱃머리가 위인 원형 화면, 그 위에 선체 */
+#navalop-hud .scope {
+  left: calc(16px + var(--sl));
+  width: 190px;
+  height: 206px;
+  padding: 5px 10px 8px;
+}
+#navalop-hud .scope b {
+  display: block;
+  font-size: 14.5px;
+  line-height: 20px;
+  text-align: center;
+}
+#navalop-hud .scope svg {
+  display: block;
+  width: 100%;
+  height: calc(100% - 20px);
+  fill: none;
+  stroke: rgba(125, 255, 176, 0.34);
+  stroke-width: 0.8;
+}
+#navalop-hud .scope svg > circle:first-child {
+  fill: rgba(6, 34, 24, 0.55);
+  stroke: rgba(125, 255, 176, 0.7);
+}
+#navalop-hud .scope .beam {
+  fill: rgba(125, 255, 176, 0.16);
+  stroke: none;
+  animation: navalop-sweep 3.2s linear infinite;
+}
+#navalop-hud .scope[data-mode="passive"] .beam {
+  display: none;
+}
+@keyframes navalop-sweep {
+  to {
+    rotate: 360deg;
+  }
+}
+#navalop-hud .scope .me {
+  fill: #eafff2;
+  stroke: none;
+}
+#navalop-hud .dot {
+  --d: #ff6a4d;
+  fill: var(--d);
+  stroke: var(--d);
+}
+#navalop-hud .dot path {
+  stroke-width: 1.6;
+  stroke-dasharray: 3 2.4;
+}
+#navalop-hud .dot.line circle {
+  fill: none;
+  stroke-width: 1.4;
+}
+#navalop-hud .dot:is([data-kind="crow"], [data-kind="eel"]) {
+  --d: #ffb03a;
+  animation: call 0.3s linear infinite alternate;
+}
+#navalop-hud .dot:is([data-kind="ship"], [data-kind="helo"], [data-kind="torp"], [data-kind="shot"], [data-kind="spear"], [data-kind="decoy"]) {
+  --d: #7ab8ff;
+}
+#navalop-hud .dot[data-kind="goal"] {
+  --d: #7dffb0;
+}
+#navalop-hud .dot[data-kind="buoy"] {
+  --d: #ffe08a;
+}
+#navalop-hud .hull {
+  bottom: calc(240px + var(--sb));
+  display: grid;
+  gap: 5px;
+}
+#navalop-hud .hull b {
+  font-size: 17px;
+  line-height: 1.2;
+}
+#navalop-hud .hull .bar {
+  margin-top: 1px;
+}
+/* 원형 화면 곁의 깊이 자: 위가 수면, 붉은 끝이 압괴 심도 */
+#navalop-hud .depth {
+  left: calc(214px + var(--sl));
+  width: 104px;
+  height: 206px;
+  padding: 7px 10px;
+}
+#navalop-hud .depth b {
+  display: block;
+  font-size: 22px;
+  line-height: 1.1;
+}
+#navalop-hud .depth span {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  word-break: keep-all;
+}
+#navalop-hud .depth[data-state="low"] {
+  color: #7dffb0;
+}
+#navalop-hud .depth:is([data-state="crush"], [data-state="warn"]) {
+  color: #ff7a60;
+}
+#navalop-hud .scale {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 70px;
+  bottom: 10px;
+  background: linear-gradient(rgba(122, 184, 255, 0.5), rgba(20, 60, 110, 0.55) 36%, rgba(125, 255, 176, 0.3) 37%, rgba(8, 44, 60, 0.6) 78%, rgba(214, 48, 26, 0.75) 80%);
+}
+#navalop-hud .scale u {
+  position: absolute;
+  left: -5px;
+  right: -5px;
+  top: calc(var(--at, 0) * 100%);
+  height: 3px;
+  background: #fff;
+}
+/* 오른쪽 위: 잡고 있는 접촉. 오른쪽 아래: 무장 */
+#navalop-hud .contact {
+  right: calc(16px + var(--sr));
+  top: calc(74px + var(--st));
+  bottom: auto;
+  width: 214px;
+  border-left: 4px solid #7a8696;
+}
+#navalop-hud .contact :is(b, span, em) {
+  display: block;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.32;
+  white-space: nowrap;
+}
+#navalop-hud .contact b {
+  font-size: 17px;
+  font-weight: 800;
+}
+#navalop-hud .contact :is(span, em) {
+  font-size: 14px;
+}
+#navalop-hud .contact em {
+  color: var(--dim);
+}
+#navalop-hud .contact[data-state="weak"] {
+  border-color: #ffb03a;
+}
+#navalop-hud .contact[data-state="good"] {
+  border-color: #ff5a3c;
+}
+#navalop-hud .contact .bar i {
+  background: #ffb03a;
+}
+#navalop-hud .contact[data-state="good"] .bar i {
+  background: #ff5a3c;
+}
+#navalop-hud .arms {
+  width: 214px;
+}
+#navalop-hud .arms p {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  min-height: var(--row);
+}
+#navalop-hud .arms b {
+  font-size: 17px;
+}
+#navalop-hud .arms .bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin: 0 0 3px;
+}
+#navalop-hud .arms .bar i {
+  display: block;
+  height: 100%;
+  background: #ffb03a;
+}
+#navalop-hud .arms [data-state="ready"] {
+  color: #b9ffd6;
+}
+#navalop-hud .arms [data-state="ready"] .bar i {
+  background: #7dffb0;
+}
+#navalop-hud .arms [data-state="empty"] {
+  color: #ff8a74;
+}
+#navalop-radio {
+  left: 50%;
+  bottom: calc(26px + var(--sb));
+  translate: -50% 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 11px;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 660px));
+  padding: 6px 16px 8px;
+  font-size: 16.5px;
+  line-height: 1.4;
+  background: var(--panel);
+  border-left: 4px solid var(--by, var(--ally));
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+#navalop-radio.show {
+  opacity: 1;
+}
+#navalop-radio[data-by="cic"] {
+  --by: #ffb03a;
+}
+#navalop-radio[data-by="sonar"] {
+  --by: #7dffb0;
+}
+#navalop-radio[data-by="helo"] {
+  --by: #ff9ad0;
+}
+#navalop-radio b {
+  font-size: 14px;
+  color: var(--by, var(--ally));
+}
+#navalop-radio span {
+  grid-column: 1 / -1;
+  font-weight: 700;
+  word-break: keep-all;
+}
+#navalop-radio i {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+}
+#navalop-radio s {
+  width: 3px;
+  height: 14px;
+  background: var(--by, var(--ally));
+  animation: modern-talk 0.36s ease-in-out infinite alternate;
+}
+#navalop-radio s:nth-child(2) {
+  animation-delay: -0.2s;
+}
+/* 엄지가 그리는 활: 큰 단추 둘레에 네 자리 */
+#touch .naval-key:not(.big) {
+  width: 62px;
+  height: 62px;
+}
+:is(#t-naval-chaff, #t-naval-decoy, #t-naval-dive) {
+  --x: 126px;
+  --y: 76px;
+}
+:is(#t-naval-missile, #t-naval-helo, #t-naval-rise) {
+  --x: 126px;
+  --y: 145px;
+}
+:is(#t-naval-ciws, #t-naval-active, #t-naval-crash) {
+  --x: 14px;
+  --y: 196px;
+}
+#t-naval-passive,
+[data-sub="naval-op-3"] #t-naval-decoy {
+  --x: 83px;
+  --y: 214px;
+}
+#touch :is(#t-naval-crash, #t-naval-chaff) {
+  background: rgba(196, 128, 24, 0.7);
+}
+:is(#naval-brief, #naval-result) {
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+}
+#naval-brief .goal {
+  margin-top: 14px;
+  padding: 9px 14px;
+  font-weight: 700;
+  background: rgba(255, 190, 92, 0.16);
+  border-left: 4px solid var(--amber);
+}
+.ops.naval + .ops.carrier {
+  margin-top: 22px;
+}
+@media (min-width: 761px) and (min-height: 481px) {
+  [data-view="navalop"] #banner {
+    top: calc(196px + var(--st));
+  }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  #navalop-hud .mid {
+    left: calc(10px + var(--sl));
+    top: calc(10px + var(--st));
+    translate: none;
+    min-width: 0;
+    max-width: calc(100vw - 150px);
+    padding: 4px 11px 6px;
+    text-align: left;
+  }
+  #navalop-hud .mid b {
+    font-size: 16px;
+  }
+  #navalop-hud .mid span {
+    display: block;
+    font-size: 13px;
+    line-height: 1.25;
+    word-break: keep-all;
+  }
+  #navalop-hud .scope {
+    left: calc(10px + var(--sl));
+    top: calc(72px + var(--st));
+    bottom: auto;
+    width: 122px;
+    height: 136px;
+    padding: 3px 5px 4px;
+  }
+  #navalop-hud .scope b {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  #navalop-hud .scope svg {
+    height: calc(100% - 18px);
+  }
+  #navalop-hud .hull {
+    left: calc(138px + var(--sl));
+    right: calc(10px + var(--sr));
+    top: calc(72px + var(--st));
+    bottom: auto;
+    gap: 1px;
+    width: auto;
+    padding: 4px 11px 6px;
+  }
+  #navalop-hud .hull .meter {
+    display: grid;
+    grid-template-columns: 116px 1fr;
+    align-items: center;
+    gap: 10px;
+  }
+  #navalop-hud .hull p {
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+  #navalop-hud .hull b {
+    font-size: 14px;
+    line-height: 19px;
+  }
+  #navalop-hud .hull .bar {
+    margin: 0;
+  }
+  #navalop-hud .contact {
+    left: calc(138px + var(--sl));
+    right: calc(10px + var(--sr));
+    top: calc(146px + var(--st));
+    width: auto;
+    padding: 3px 11px 6px;
+  }
+  #navalop-hud .contact b {
+    font-size: 14.5px;
+  }
+  #navalop-hud .contact :is(span, em) {
+    display: inline;
+    margin-right: 6px;
+    font-size: 13px;
+  }
+  #navalop-hud .contact .bar {
+    height: 4px;
+    margin-top: 2px;
+  }
+  #navalop-hud .arms {
+    top: calc(214px + var(--st));
+    left: calc(10px + var(--sl));
+    right: calc(10px + var(--sr));
+    bottom: auto;
+    display: flex;
+    gap: 9px;
+    width: auto;
+    padding: 2px 10px 5px;
+  }
+  #navalop-hud .arms p {
+    flex: 1;
+    grid-template-columns: 1fr;
+    align-content: start;
+    gap: 0;
+    min-height: 0;
+    font-size: 12.5px;
+    line-height: 17px;
+    text-align: center;
+  }
+  #navalop-hud .arms b {
+    font-size: 14.5px;
+    line-height: 18px;
+  }
+  #navalop-hud .arms .bar {
+    margin: 0;
+  }
+  #navalop-hud .depth {
+    left: calc(10px + var(--sl));
+    top: calc(262px + var(--st));
+    bottom: auto;
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    width: auto;
+    height: 32px;
+    padding: 3px 10px;
+  }
+  #navalop-hud .depth span {
+    white-space: nowrap;
+  }
+  #navalop-hud .scale {
+    display: none;
+  }
+  #navalop-hud .count {
+    left: auto;
+    right: calc(10px + var(--sr));
+    top: calc(262px + var(--st));
+    translate: none;
+    gap: 7px;
+    height: 32px;
+    padding: 0 11px;
+  }
+  #navalop-hud .count b {
+    font-size: 21px;
+    line-height: 32px;
+  }
+  #navalop-hud .count span {
+    font-size: 12.5px;
+  }
+  #navalop-hud .warn,
+  #navalop-hud:has(.count:not([hidden])) #navalop-alert {
+    top: calc(262px + var(--st));
+    padding: 3px 12px;
+    font-size: 15px;
+  }
+  #navalop-hud:has(.depth:not([hidden])) #navalop-alert,
+  #navalop-hud:has(.count:not([hidden])) #navalop-alert {
+    top: calc(300px + var(--st));
+  }
+  [data-view="navalop"] #banner {
+    top: calc(334px + var(--st));
+  }
+  #navalop-threat::before {
+    top: -104px;
+  }
+  #navalop-hud #navalop-warn {
+    top: calc(50% + 62px);
+    font-size: 14.5px;
+  }
+  #navalop-hud .msg {
+    top: calc(50% + 98px);
+    font-size: 14.5px;
+    word-break: keep-all;
+  }
+  #navalop-radio {
+    bottom: calc(8px + var(--sb));
+    width: calc(100vw - 20px);
+    max-width: 460px;
+    padding: 3px 12px 5px;
+    font-size: 14.5px;
+    line-height: 1.35;
+  }
+}
+@media (max-height: 480px) {
+  #navalop-hud .mid {
+    top: calc(8px + var(--st));
+    min-width: 0;
+    max-width: calc(100vw - 660px + 60px);
+    padding: 2px 11px 4px;
+  }
+  #navalop-hud .mid b {
+    font-size: 15px;
+  }
+  #navalop-hud .mid span {
+    display: block;
+    font-size: 12.5px;
+    line-height: 1.25;
+    word-break: keep-all;
+  }
+  #navalop-hud .scope {
+    left: calc(12px + var(--sl));
+    top: calc(8px + var(--st));
+    bottom: auto;
+    width: 112px;
+    height: 126px;
+    padding: 2px 5px 4px;
+  }
+  #navalop-hud .scope b {
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+  #navalop-hud .scope svg {
+    height: calc(100% - 17px);
+  }
+  #navalop-hud .hull {
+    left: calc(130px + var(--sl));
+    top: calc(8px + var(--st));
+    bottom: auto;
+    gap: 0;
+    width: 168px;
+    padding: 3px 10px 5px;
+  }
+  #navalop-hud .hull :is(p, b) {
+    font-size: 13px;
+    line-height: 16px;
+  }
+  #navalop-hud .hull .bar {
+    height: 4px;
+    margin: 0;
+  }
+  #navalop-hud .contact {
+    left: calc(130px + var(--sl));
+    right: auto;
+    top: calc(79px + var(--st));
+    width: 168px;
+    padding: 0 9px 3px;
+  }
+  #navalop-hud .contact b {
+    font-size: 13px;
+    line-height: 17px;
+  }
+  #navalop-hud .contact :is(span, em) {
+    font-size: 11.5px;
+    line-height: 14px;
+  }
+  #navalop-hud .contact .bar {
+    height: 3px;
+    margin: 0;
+  }
+  #navalop-hud .arms {
+    top: calc(140px + var(--st));
+    left: calc(12px + var(--sl));
+    right: auto;
+    bottom: auto;
+    display: flex;
+    gap: 8px;
+    width: 286px;
+    padding: 1px 9px 3px;
+  }
+  #navalop-hud .arms p {
+    flex: 1;
+    grid-template-columns: 1fr;
+    align-content: start;
+    gap: 0;
+    min-height: 0;
+    font-size: 11.5px;
+    line-height: 14px;
+    text-align: center;
+  }
+  #navalop-hud .arms b {
+    font-size: 12.5px;
+    line-height: 15px;
+  }
+  #navalop-hud .arms .bar {
+    height: 3px;
+    margin: 0;
+  }
+  #navalop-hud .depth {
+    left: auto;
+    right: calc(12px + var(--sr));
+    top: calc(62px + var(--st));
+    bottom: auto;
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    width: auto;
+    height: 27px;
+    padding: 1px 10px;
+  }
+  #navalop-hud .depth b {
+    font-size: 18px;
+  }
+  #navalop-hud .depth span {
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  #navalop-hud .scale {
+    display: none;
+  }
+  #navalop-hud .count {
+    top: calc(62px + var(--st));
+    gap: 8px;
+    padding: 0 11px;
+  }
+  #navalop-hud .count b {
+    font-size: 19px;
+    line-height: 27px;
+  }
+  #navalop-hud .count span {
+    font-size: 12px;
+  }
+  #navalop-hud .warn {
+    top: calc(64px + var(--st));
+    padding: 1px 12px;
+    font-size: 14.5px;
+  }
+  #navalop-hud:has(.count:not([hidden])) #navalop-alert {
+    top: calc(94px + var(--st));
+  }
+  #navalop-threat::before {
+    top: -80px;
+    left: -15px;
+    width: 30px;
+    height: 21px;
+  }
+  #navalop-hud #navalop-warn {
+    top: calc(50% + 58px);
+    font-size: 14px;
+  }
+  #navalop-hud .msg {
+    top: auto;
+    bottom: calc(76px + var(--sb));
+    max-width: calc(100vw - 480px);
+    font-size: 14px;
+    word-break: keep-all;
+  }
+  [data-view="navalop"] #banner {
+    top: calc(100px + var(--st));
+  }
+  /* 초읽기 아래로 비킨다 */
+  :is([data-sub="naval-op-4"], [data-sub="naval-op-sky"]) #timing-tip {
+    margin-top: 12px;
+  }
+  #navalop-radio {
+    bottom: calc(6px + var(--sb));
+    max-width: calc(100vw - 420px);
+    padding: 2px 12px 4px;
+    font-size: 14px;
+    line-height: 1.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #navalop-hud :is(.beam, .dot),
+  #navalop-radio s {
+    animation: none;
+  }
+}
+.ops.naval .stages {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+
+/* 제6막 세로 화면: 편대 사수 줄이 늘어난 칸 아래로 권유와 알림이 한 줄씩 내려선다 */
+@media (max-width: 760px) and (min-height: 481px) {
+  [data-view="bomber"] #rotate-tip {
+    top: calc(104px + var(--st));
+  }
+  [data-view="bomber"]:has(#hud) #banner {
+    top: calc(212px + var(--st));
+  }
+}
+/* 제6막 가로 화면: 과열 막대와 알림 사이를 띄운다 */
+@media (max-height: 480px) {
+  body.touch[data-view="bomber"] #banner {
+    bottom: calc(56px + var(--sb));
+  }
+}
+/* 제7막: 안내나 착지 결과가 떠 있는 동안 알림은 그 아래에 선다 */
+@media (min-width: 761px) and (min-height: 481px) {
+  [data-view="drop"]:has(#drop-hud .msg.show) #banner {
+    top: calc(178px + var(--st));
+  }
+}
+@media (max-height: 480px) {
+  body.touch:has(#drop-hud .result.show):has(#hud) #banner {
+    top: calc(124px + var(--st));
+  }
+  /* 안내 글이 떠 있는 동안에는 낙하점의 거리표를 접는다. 괄호는 남는다. */
+  #drop-hud:has(.hint:not(:empty)) #drop-mark b {
+    visibility: hidden;
+  }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  /* 처치 기록 석 줄과 알림 사이 */
+  body:not([data-view]) #drop-hud .result {
+    top: calc(270px + var(--st));
+  }
+}
+/* 상륙 직후 세로 화면: 엄폐 안내가 떠 있는 동안 처치 기록은 한 줄만 둔다 */
+@media (max-width: 760px) and (min-height: 481px) {
+  #landing-cover {
+    top: calc(262px + var(--st));
+  }
+  body:has(#landing-cover:not([hidden])) #killfeed li:nth-child(n + 2) {
+    display: none;
   }
 }

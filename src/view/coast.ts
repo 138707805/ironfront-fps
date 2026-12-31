@@ -293,8 +293,9 @@ export class CoastView {
       const w = (i === 1 && act?.sinking) || wave?.wreck(i);
       const sway = act && !w ? act.weave : null;
       const k = i ? 0.7 : 1;
+      const rock = act && !w ? act.rock(i) : null;
       const down = lerp(Math.PI * 0.5, -Math.atan2(CRAFT.deck, CRAFT.ramp), Math.min(ramp, w?.ramp ?? 1));
-      hull.copy(at(c.x - far, bob + (act && i !== 1 ? act.lift : 0) - (w?.drop ?? 0), c.z + (i ? 0 : (sway?.z ?? 0)), w?.roll ?? (sway?.roll ?? 0) * k, (sway?.yaw ?? 0) * k, bob * 0.4 + (w?.pitch ?? 0)));
+      hull.copy(at(c.x - far, bob + (act && i !== 1 ? act.lift : 0) + (rock?.y ?? 0) - (w?.drop ?? 0), c.z + (i ? 0 : (sway?.z ?? 0)), w?.roll ?? (sway?.roll ?? 0) * k, (sway?.yaw ?? 0) * k, bob * 0.4 + (rock?.pitch ?? 0) + (w?.pitch ?? 0)));
       this.hulls.setMatrixAt(i, hull);
       this.ramps.setMatrixAt(i, at(CRAFT.len / 2, CRAFT.deck, 0, 0, 0, down).premultiply(hull));
     });

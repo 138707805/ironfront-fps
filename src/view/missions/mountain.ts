@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { clamp, lerp, noise2, smooth, yawTo, type Vec3 } from '../../core/math';
+import { GARAGE, GETAWAY } from '../../core/getaway';
+import { WAY, type Guideway } from '../../core/guideway';
 import { DOOR, MOUNT, type MountainOp, type MountainStealth, type MountainTel } from '../../core/mountain';
 import { massif, SITE, TOWER, trail, type Massif, type Sheet } from '../../core/mountmap';
+import { NESTS, nests } from '../../core/offzone';
 import { AIR, HAZE_GLSL } from '../atmosphere';
 import { GeoBuilder, NOISE_GLSL } from '../build';
-import { chuteGeo, Discs, Fleet } from '../planes';
+import { Nests } from '../nests';
+import { chuteGeo, Discs, Fleet, specTransportGeo, Swarm } from '../planes';
 import { beamMaterial, glow } from '../searchlights';
+import { COLUMN, CONVOY, eyeZ, RampCabin } from './cabin';
+import { CarView, muzzleOf } from './getaway';
 import { StealthView, TelView } from './infil';
 
 /** 착지할 때부터 캐노피가 주저앉아 접히기까지(초) */
@@ -33,7 +39,8 @@ function terrainGeo(m: Massif): THREE.BufferGeometry {
       const n = noise2(x * 0.11 + 7, z * 0.11);
       c.copy(TURF).lerp(SCREE, smooth(16, 52, y + n * 16));
       if (!hole) c.lerp(DUST, 1 - smooth(-0.4, 1.8, trail(x, z).gap - n * 0.8));
-      c.lerp(CLIFF, smooth(0.6, 0.95, slope)).lerp(SNOW, smooth(96, 170, y + n * 40) * (1 - smooth(0.7, 1.3, slope)));
+      // 막힌 벼랑은 드러난 바위, 걸을 수 있는 비탈은 풀빛이 남는다
+      c.lerp(CLIFF, hole ? smooth(0.6, 0.95, slope) : m.steep(x, z) ? 1 : smooth(0.6, 0.95, slope) * 0.3).lerp(SNOW, smooth(96, 170, y + n * 40) * (1 - smooth(0.7, 1.3, slope)));
       // 둘레보다 낮은 골은 어둡다
       const round = (at(i + reach, j) + at(i - reach, j) + at(i, j + reach) + at(i, j - reach)) / 4;
       const k = clamp(1 - ((round - y) / (reach * s.cell)) * 0.55, 0.5, 1.15) * (0.9 + n * 0.2);
@@ -80,6 +87,13 @@ function terrain(): THREE.Mesh {
   ground.matrixAutoUpdate = false;
   return ground;
 }
+
+/** 땅에 눕힌 꺾쇠. −z가 앞이다. */
+function chevronGeo(): THREE.BufferGeometry {
+  const s = new THREE.Shape([[0, 0.42], [0.46, -0.08], [0.46, -0.34], [0, 0.14], [-0.46, -0.34], [-0.46, -0.08]].map(([x, y]) => new THREE.Vector2(x, y)));
+  return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
+}
+const DUMMY = new THREE.Object3D();
 
 /* ---------- 안개 ---------- */
 /** 계곡에 고인 안개의 높이들과, 강하 때 뚫고 내려오는 낮은 구름 */
@@ -229,8 +243,19 @@ export class MountainView {
   private readonly pool: THREE.Mesh;
   private readonly bulb = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0xe6f0ff, ...additive }));
   /** 방금 뛰어내린 수송기 */
-  private readonly discs = new Discs(4);
-  private readonly plane = new Fleet('transport', 1, this.discs);
+  private readonly discs = new Discs(2 * (CONVOY.length + 2));
+  private readonly plane = new Fleet('transport', CONVOY.length + 1, this.discs);
+  /** 뒤로 길게 이어지는 편대와 그것을 노리는 땅의 총좌 */
+  private readonly convoys = new Swarm(specTransportGeo(), COLUMN.length, { emissive: 0x33424f, haze: 0.3, lamps: 2.8 });
+  private readonly nests = new Nests(NESTS.length);
+  private readonly cabin = new RampCabin();
+  private readonly car = new CarView(GETAWAY.foes);
+  /** 다음 굽이로 이끄는 바닥의 화살표 */
+  private readonly marks = new THREE.InstancedMesh(chevronGeo(), new THREE.MeshBasicMaterial({ color: 0x5dffa0, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }), WAY.marks);
+  /** 기다리는 차를 알리는 고리 */
+  private readonly spot: THREE.Mesh;
+  /** 수송기가 나아가는 쪽 */
+  private course = 0;
   private readonly left = new THREE.Vector3();
   private jumped: MountainOp | null = null;
   readonly stealth: StealthView | null;
@@ -244,6 +269,7 @@ export class MountainView {
     this.tel = op === 'tel' ? new TelView(130) : null;
     this.stealth?.group.position.setY(SITE.depot.y);
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6dffa8, opacity: 0.4, side: THREE.DoubleSide, ...additive }));
+    this.spot = new THREE.Mesh(this.ring.geometry, this.ring.material);
     this.column = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 40, 1, true).translate(0, 0.5, 0), new THREE.ShaderMaterial({
       ...additive, side: THREE.DoubleSide,
       vertexShader: 'varying float vY; varying vec3 vN; varying vec3 vE; void main() { vY = position.y; vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vE = p.xyz; gl_Position = projectionMatrix * p; }',
@@ -266,7 +292,9 @@ export class MountainView {
     this.chute.rotation.order = 'YXZ';
     this.over.frustumCulled = false;
     this.over.renderOrder = 9;
-    this.group.add(this.ground, this.mist.mesh, this.helo.group, this.chute, this.over, this.ring, this.column, this.beam, this.pool, this.bulb, this.plane.mesh, this.discs.mesh);
+    this.group.add(this.ground, this.mist.mesh, this.helo.group, this.chute, this.over, this.ring, this.column, this.beam, this.pool, this.bulb, this.plane.mesh, this.discs.mesh, this.convoys.mesh, this.nests.mesh, this.cabin.group, this.car.group, this.spot, this.marks);
+    this.marks.frustumCulled = false;
+    this.marks.visible = false;
     for (const v of [this.stealth, this.tel]) if (v) this.group.add(v.group);
   }
 
@@ -279,26 +307,73 @@ export class MountainView {
     this.mist.update(thick, drop);
     this.helo.update(m, time);
     this.leave(m, time);
+    this.nests.update(drop && m.halo ? nests() : [], m);
+    this.cabin.group.visible = m.cabin;
+    if (m.cabin) this.cabin.update(m.halo!, m, this.course + Math.PI, dt);
+    // 차는 길섶에서 기다리다가, 타고 나면 산을 빠져나간다
+    this.car.group.visible = !!m.wheels && !drop && m.phase !== 'failed' && !(m.aboard && !m.riding);
+    if (this.car.group.visible) this.car.update(m.wheels!, m.riding ? eye : null, dt, time);
     this.canopy(m, camera, rise, time);
     this.marker(m, time);
     this.search(m);
     if (this.stealth) this.plant(m as MountainStealth, time);
     if (this.tel) this.launcher(m as MountainTel, camera, eye, dt, time);
   }
+  /** 걸어갈 길을 땅에 비춘다. 물결치듯 앞으로 흐른다. */
+  guide(r: Guideway, me: Vec3, time: number): void {
+    const { height } = massif();
+    const all = r.path.length && !r.arrived ? r.marks(me) : [];
+    this.marks.visible = !!all.length;
+    this.marks.count = all.length;
+    all.forEach((p, i) => {
+      const y = height(p.x, p.z);
+      const k = 0.72 + 0.28 * Math.max(0, Math.sin(time * 5 - i * 0.7));
+      DUMMY.position.set(p.x, y + 0.16, p.z);
+      DUMMY.rotation.set(-Math.atan2(y - height(p.x + p.dx, p.z + p.dz), 1), Math.atan2(-p.dx, -p.dz), 0, 'YXZ');
+      DUMMY.scale.setScalar(k);
+      DUMMY.updateMatrix();
+      this.marks.setMatrixAt(i, DUMMY.matrix);
+    });
+    this.marks.instanceMatrix.needsUpdate = true;
+  }
+  /** 기내에서 내 눈의 자리 */
+  eye(m: MountainOp): THREE.Vector3 {
+    this.cabin.group.position.set(m.x, m.y, m.z);
+    this.cabin.group.updateMatrixWorld();
+    return this.cabin.indoors(0, 1.62, eyeZ(m.halo!));
+  }
+  /** 차에서 쏘는 총구. 쏠 때마다 총이 튄다. */
+  muzzle(m: MountainOp, aim: { yaw: number; pitch: number }): THREE.Vector3 {
+    this.car.kick = 1;
+    return muzzleOf(m.wheels!.pose, aim);
+  }
+  /** 편대는 내 기체와 함께 난다 */
+  private convoy(at: Vec3, time: number): void {
+    const [s, c] = [Math.sin(this.course), Math.cos(this.course)];
+    const put = ([x, y, z]: readonly [number, number, number], i: number) => ({ x: at.x + c * x - s * z, y: at.y + y + Math.sin(time * 0.6 + i) * 0.7, z: at.z - s * x - c * z, yaw: this.course, bank: Math.sin(time * 0.5 + i * 2) * 0.025 });
+    CONVOY.forEach((p, i) => this.plane.put(put(p, i), time * 21 + i));
+    COLUMN.forEach((p, i) => this.convoys.put(put(p, i)));
+  }
   /** 수송기는 뛰어내린 자리에서 앞으로 멀어진다 */
   private leave(m: MountainOp, time: number): void {
     this.discs.begin();
     this.plane.begin();
-    if (this.jumped !== m) {
+    this.convoys.begin();
+    if (m.cabin) {
+      this.course = yawTo(m.vx, m.vz);
+      this.convoy({ x: m.x, y: m.y + 1.4, z: m.z }, time);
+    } else if (this.jumped !== m) {
       this.jumped = m;
-      this.left.set(m.x, m.y + 5, m.z);
+      this.left.set(m.x, m.y + (m.halo ? 1.4 : 5), m.z);
     }
-    if (m.phase === 'drop' && m.t < 10) {
-      const yaw = yawTo(m.lz.x - this.left.x, m.lz.z - this.left.z);
+    if (m.phase === 'drop' && !m.cabin && m.t < (m.halo ? 16 : 10)) {
+      const yaw = m.halo ? this.course : yawTo(m.lz.x - this.left.x, m.lz.z - this.left.z);
       // 처음에는 몸도 기체의 빠르기를 지니고 있어 천천히 멀어진다
       const d = 15 + (62 * m.t * m.t) / (m.t + 2);
       this.plane.put({ x: this.left.x - Math.sin(yaw) * d, y: this.left.y + m.t * 2, z: this.left.z - Math.cos(yaw) * d, yaw, pitch: 0.05 }, time * 21);
+      if (m.halo) this.convoy({ x: this.left.x - Math.sin(yaw) * d, y: this.left.y + m.t * 2, z: this.left.z - Math.cos(yaw) * d }, time);
     }
+    this.convoys.end();
     this.plane.end();
     this.discs.end();
   }
@@ -315,18 +390,27 @@ export class MountainView {
     this.chute.rotation.set(Math.sin(time * 0.8) * sway, 0, Math.cos(time * 0.7) * sway);
     this.chute.scale.set(1 - flat * 0.35, 1 - flat * 0.95, 1 - flat * 0.45);
     // 눈앞의 자락은 화면 비율에 맞춰 늘 위쪽 가장자리에 걸린다
-    this.over.visible = drop && m.canopy > 0.02;
+    // 찢긴 천은 반쯤만 걸려 미친 듯이 펄럭인다
+    const wild = drop ? m.halo?.wild ?? 0 : 0;
+    const cloth = Math.max(m.canopy, wild * 0.62);
+    this.over.visible = drop && cloth > 0.02;
     if (!this.over.visible) return;
     const h = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.6;
     const pull = clamp((m.vx * Math.cos(camera.rotation.y) - m.vz * Math.sin(camera.rotation.y)) * 0.008, -0.12, 0.12);
     const drag = m.braking ? 0.05 : 0;
     this.over.scale.set((h * camera.aspect) / 1.72, h / 1.1, 1);
-    this.over.position.set(Math.sin(time * 0.9) * 0.03 - pull, (1 - m.canopy) * 0.9 - drag * h + Math.sin(time * 1.3) * 0.012, -1.6).applyQuaternion(camera.quaternion).add(camera.position);
-    this.over.quaternion.copy(camera.quaternion).multiply(this.q.setFromAxisAngle(this.dir.set(0, 0, 1), pull * 0.7 + Math.sin(time * 0.7) * 0.02));
+    this.over.position.set(Math.sin(time * 0.9) * 0.03 - pull, (1 - cloth) * 0.9 - drag * h + Math.sin(time * 1.3) * 0.012 + Math.sin(time * 31) * 0.05 * wild, -1.6).applyQuaternion(camera.quaternion).add(camera.position);
+    this.over.quaternion.copy(camera.quaternion).multiply(this.q.setFromAxisAngle(this.dir.set(0, 0, 1), pull * 0.7 + Math.sin(time * 0.7) * 0.02 + wild * (0.34 + Math.sin(time * 17) * 0.09)));
   }
   private marker(m: MountainOp, time: number): void {
     const drop = m.phase === 'drop';
-    const on = drop || (m.phase === 'exfil' && !m.aboard);
+    const on = (drop && !m.cabin) || (m.phase === 'exfil' && !m.aboard);
+    this.spot.visible = m.phase === 'exfil' && !!m.wheels && !m.aboard && m.helo === 'none';
+    if (this.spot.visible) {
+      const r = 2.9 + Math.sin(time * 3) * 0.08;
+      this.spot.position.set(GARAGE.x, massif().height(GARAGE.x, GARAGE.z) + 0.3, GARAGE.z);
+      this.spot.scale.set(r, 1, r);
+    }
     this.ring.visible = this.column.visible = on;
     if (!on) return;
     const board = m.helo === 'ready';

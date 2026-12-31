@@ -3,6 +3,7 @@ import { LINE_X } from './fieldmap';
 import { anglesTo } from './flight';
 import { Losses, type LossEvent, type LossPlan, type Tumble } from './losses';
 import { damp, lerp, mulberry32, wrapAngle, type Vec3 } from './math';
+import { AXIS_Y, mouthOf, tubeOfGun } from './muzzle';
 
 /** 적 수송기 편대가 지나는 길: 북(-z)에서 남(+z)으로. life는 하늘에 떠 있는 시간. */
 export const PASS = { y: 96, speed: 64, from: -230, life: 11, lead: 3.4 } as const;
@@ -30,11 +31,13 @@ export const GUNS: readonly { x: number; z: number; tracer: number }[] = [
   { x: LINE_X - 6.5, z: 17.5, tracer: 0xff2408 },
 ];
 /** 포좌의 회전축 높이 */
-export const GUN_Y = 1.75;
+export const GUN_Y = AXIS_Y;
 /** 무리마다 대공포가 떨어뜨리는 수송기(TRIO의 차례)와 맞는 때. 이미 낙하산을 뿌리러 들어온 뒤라 내리는 수는 같다. */
 const KILLS: readonly Readonly<Record<number, number>>[] = [{ 2: 1.9 }, {}, { 1: 2.4 }, { 0: 2.1 }, { 1: 1.8, 2: 2.9 }];
 /** 한 줄기의 길이와 쉬는 시간, 발 사이(초). 수송기가 없으면 멀리 내려오는 무리를 이따금 쏜다. */
 const BURST = { on: 1.15, off: 0.5, gap: 0.12, idle: [9, 3.6] } as const;
+/** 총열이 표적에서 이보다 벌어져 있으면(라디안) 돌리기만 하고 쏘지 않는다 */
+const LINED = 0.14;
 
 export interface Gun extends Vec3 {
   yaw: number;
@@ -42,14 +45,16 @@ export interface Gun extends Vec3 {
   firing: boolean;
   /** 다음 발까지 */
   cool: number;
+  /** 이번에 쏠 총열(0 왼쪽, 1 오른쪽). 번갈아 쏜다. */
+  side: number;
 }
 export type BatteryEvent =
-  | { t: 'shot'; gun: number; to: Vec3; /** 표적 곁에서 터지는 탄 */ burst: boolean }
+  | { t: 'shot'; gun: number; /** 쏜 총열과 그 총구의 자리 */ side: number; from: Vec3; to: Vec3; /** 표적 곁에서 터지는 탄 */ burst: boolean }
   | LossEvent;
 
 /** 제5막의 아군 대공포. 적 수송기만 노리며, 낙하산·방어선 규칙과 점수에는 끼지 않는다. */
 export class Battery {
-  readonly guns: Gun[] = GUNS.map(({ x, z }) => ({ x, y: GUN_Y, z, yaw: -Math.PI / 2, pitch: 0.7, firing: false, cool: 0 }));
+  readonly guns: Gun[] = GUNS.map(({ x, z }) => ({ x, y: GUN_Y, z, yaw: -Math.PI / 2, pitch: 0.7, firing: false, cool: 0, side: 0 }));
   /** 이번 편대가 나타난 뒤 지난 시간. 하늘이 비었으면 -1. */
   t = -1;
   /** 검증용 명령: true는 계속 쏘기, false는 멈추기, null이면 스스로 정한다 */
@@ -149,9 +154,12 @@ export class Battery {
     if (!g.firing) return;
     // 느린 기기에서 한 걸음이 길어도 한 번에 한 발씩만 낸다
     if ((g.cool -= dt) > 0) return;
+    if (Math.hypot(wrapAngle(want.yaw - g.yaw) * Math.cos(want.pitch), want.pitch - g.pitch) > LINED) return;
     g.cool = BURST.gap;
+    const { side } = g;
+    g.side = 1 - side;
     const off = (k: number): number => (this.rng() * 2 - 1) * k;
     const miss = plane ? 7 : 26;
-    out.push({ t: 'shot', gun: i, to: { x: at.x + off(miss), y: at.y + off(miss), z: at.z + off(miss) + (plane ? 6 : 0) }, burst: this.rng() < 0.34 });
+    out.push({ t: 'shot', gun: i, side, from: mouthOf(g, g.yaw, g.pitch, tubeOfGun(side)), to: { x: at.x + off(miss), y: at.y + off(miss), z: at.z + off(miss) + (plane ? 6 : 0) }, burst: this.rng() < 0.34 });
   }
 }
