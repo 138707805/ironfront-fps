@@ -139,6 +139,8 @@ export class TrenchMission implements Mission {
   struck = 0;
   cover: Cover = 'trench';
   jamming = false;
+  /** 길목마다 네 반응 장면을 저절로 틀지 */
+  scenic = true;
   private huntT: number = TRENCH.hunt.first;
   private serial = 0;
   private ready = false;
@@ -199,7 +201,7 @@ export class TrenchMission implements Mission {
     else this.outro += dt;
     const p = sim.player;
     this.cover = coverAt(p);
-    for (const kind of REACTIONS) if (!this.over && !this.scenes.has(kind) && p.x > SPOTS[kind].from && p.x < SPOTS[kind].from + 24) this.play(kind);
+    for (const kind of REACTIONS) if (this.scenic && !this.over && !this.scenes.has(kind) && p.x > SPOTS[kind].from && p.x < SPOTS[kind].from + 24) this.play(kind);
     for (const d of this.drones) {
       const was = { x: d.x, y: d.y, z: d.z };
       d.t += dt;

@@ -23,6 +23,8 @@ export const DOOR_PULL_KEY = 'KeyQ';
 /** 대전차전의 공격 드론과 지뢰 */
 export const DRONE_KEY = 'Digit6';
 export const MINE_KEY = 'Digit7';
+/** 엔진룸에 소이탄 붙이기: 누르고 있는다 */
+export const ATTACH_KEY = 'KeyE';
 
 /** 「철우산」 수동 발사, 자동 전환, 야간투시경 */
 export const SHIELD_KEY = 'KeyR';
@@ -30,17 +32,20 @@ export const AUTO_KEY = 'KeyT';
 export const NVG_KEY = 'KeyN';
 /** 참호의 안티드론 장비와 공격 드론 */
 export const CUAS_KEYS = { jammer: 'KeyJ', netgun: 'Digit3', shotgun: 'Digit4', interceptor: 'KeyT', cdef: 'KeyK', drone: 'KeyV', detonate: 'Space' } as const;
+/** 참호전의 아군 포격 요청: 한 번 눌러 겨누고 다시 눌러 부른다 */
+export const ARTILLERY_KEY = 'KeyH';
 /** 닫힌 문의 브리칭: 폭약과 발차기 */
 export const BREACH_KEY = 'KeyF';
 export const KICK_KEY = 'KeyB';
 /** 터치 단추가 대신하는 글쇠 */
 const KEYS_OF = [
-  ['t-jammer-gun', CUAS_KEYS.jammer], ['t-netgun', CUAS_KEYS.netgun], ['t-adshotgun', CUAS_KEYS.shotgun], ['t-interceptor', CUAS_KEYS.interceptor], ['t-cdef', CUAS_KEYS.cdef], ['t-fpv-drone', CUAS_KEYS.drone], ['t-fpv-detonate', CUAS_KEYS.detonate], ['t-breach', BREACH_KEY], ['t-kick', KICK_KEY],
+  ['t-jammer-gun', CUAS_KEYS.jammer], ['t-netgun', CUAS_KEYS.netgun], ['t-adshotgun', CUAS_KEYS.shotgun], ['t-interceptor', CUAS_KEYS.interceptor], ['t-cdef', CUAS_KEYS.cdef], ['t-fpv-drone', CUAS_KEYS.drone], ['t-fpv-detonate', CUAS_KEYS.detonate], ['t-artillery', ARTILLERY_KEY], ['t-atk-attach', ATTACH_KEY], ['t-breach', BREACH_KEY], ['t-kick', KICK_KEY],
   ['t-defense-shield', SHIELD_KEY], ['t-defense-auto', AUTO_KEY], ['t-nvg', NVG_KEY],
   ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],
   ['t-halo-jump', 'Space'], ['t-halo-open', 'Space'], ['t-halo-reserve', 'KeyX'], ['t-car-smoke', MG_KEY],
   ['t-naval-missile', MG_KEY], ['t-naval-ciws', 'KeyR'], ['t-naval-chaff', 'KeyF'], ['t-naval-passive', 'KeyQ'], ['t-naval-active', 'KeyR'], ['t-naval-torpedo', MG_KEY], ['t-naval-helo', 'KeyT'], ['t-naval-decoy', 'KeyF'],
   ['t-naval-dive', 'KeyC'], ['t-naval-rise', 'Space'], ['t-naval-crash', 'KeyV'], ['t-naval-intercept', 'Space'],
+  ['t-air-gun', 'Digit1'], ['t-air-missile', 'Digit2'], ['t-air-gate', 'Digit3'], ['t-air-swap', 'KeyQ'], ['t-air-reload', 'KeyR'],
 ] as const;
 
 export interface InputHooks {
@@ -135,7 +140,7 @@ export class Input {
   }
   setAds(on: boolean): void {
     this.state.ads = on;
-    for (const id of ['t-ads', 't-atk-zoom', 't-special-zoom']) document.getElementById(id)!.setAttribute('aria-pressed', String(on));
+    for (const id of ['t-ads', 't-atk-zoom', 't-special-zoom', 't-air-zoom']) document.getElementById(id)!.setAttribute('aria-pressed', String(on));
   }
 
   /** 배치 화면에서 커서를 쓰도록 잠금을 푼다. 일시정지로 이어지지 않게 먼저 표시를 지운다. */
@@ -362,7 +367,7 @@ export class Input {
       });
     };
     button('t-fire', () => this.trigger(), () => (s.fire = false));
-    for (const id of ['t-ads', 't-atk-zoom', 't-special-zoom']) button(id, () => this.setAds(!s.ads));
+    for (const id of ['t-ads', 't-atk-zoom', 't-special-zoom', 't-air-zoom']) button(id, () => this.setAds(!s.ads));
     for (const id of ['t-use', 't-aa-mount']) button(id, () => (this.pressed.use = true));
     button('t-atk-drone', () => (this.pressed.drone = true));
     // 특수작전의 두 단추는 E·Q와 같다. E는 누르고 있는 일(설치, 레이저)에도 쓴다.
@@ -396,7 +401,7 @@ export class Input {
     button('t-squad', () => this.hooks.panel(!this.hooks.ordering()));
     button('t-tank-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
     button('t-tank-zoom', () => (this.pressed.ads = true));
-    for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire', 't-modern-gun', 't-naval-gun']) button(id, () => this.trigger(), () => (s.fire = false));
+    for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire', 't-modern-gun', 't-air-fire', 't-naval-gun']) button(id, () => this.trigger(), () => (s.fire = false));
     button('t-drop-jump', () => (this.pressed.fire = true));
     for (const id of ['t-dogfight-boost', 't-modern-boost']) button(id, () => this.keys.add(BOOST_KEY), () => this.keys.delete(BOOST_KEY));
     button('t-modern-missile', () => (this.pressed.use = true));

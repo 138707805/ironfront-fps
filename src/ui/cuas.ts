@@ -1,6 +1,7 @@
 import { CUAS, IMMUNE_TEXT, LAYER_NAME, LAYERS, type Contact, type Cuas } from '../core/cuas';
 import { FOE_NAME, FPV, type FpvDroner } from '../core/fpvdroner';
 import { sideOf, type Incoming, type TrenchDefense } from '../core/trenchcuas';
+import type { TrenchWar } from '../core/trenchwar';
 import type { Vec3 } from '../core/math';
 
 const el = <T extends Element = HTMLElement>(id: string): T => document.querySelector<T>(`[data-testid="${id}"]`)!;
@@ -35,7 +36,7 @@ export class CuasUi {
   private readonly drone = document.getElementById('drone-hud')!;
   private readonly cross = el<SVGElement>('drone-crosshair');
   private readonly noise = document.getElementById('fpv-feed')!;
-  private readonly keys = new Map(['jammer-gun', 'netgun', 'adshotgun', 'interceptor', 'cdef', 'fpv-drone', 'fpv-detonate'].map((k) => [k, document.getElementById(`t-${k}`)!]));
+  private readonly keys = new Map(['jammer-gun', 'netgun', 'adshotgun', 'interceptor', 'cdef', 'fpv-drone', 'fpv-detonate', 'artillery'].map((k) => [k, document.getElementById(`t-${k}`)!]));
 
   close(): void {
     this.warn.classList.remove('show');
@@ -51,7 +52,7 @@ export class CuasUi {
     b.setAttribute('aria-pressed', String(on));
   }
 
-  update(m: TrenchDefense, p: Vec3 & { yaw: number }, immune: boolean): void {
+  update(m: TrenchWar, p: Vec3 & { yaw: number }, immune: boolean, plotting = false): void {
     const { cuas: c, fpv } = m;
     const list = m.over ? [] : m.incoming(p);
     this.scope(c, p.yaw);
@@ -87,6 +88,8 @@ export class CuasUi {
     this.key('interceptor', String(interceptors.left), interceptors.live.length > 0, !interceptors.left);
     this.key('cdef', String(cdef.ammo), cdef.on, !cdef.ammo);
     this.key('fpv-drone', fpv.cooldown > 0 ? `${Math.ceil(fpv.cooldown)}초` : String(fpv.available), false, fpv.state !== 'ready' || !fpv.available);
+    const { battery: b } = m;
+    this.key('artillery', b.called ? `${Math.ceil(b.called.t)}초` : b.cooldown > 0 ? `${Math.ceil(b.cooldown)}초` : String(b.left), plotting, !!b.called || b.cooldown > 0 || !b.left);
     this.incoming(near, m, p);
     this.pilot(fpv);
   }

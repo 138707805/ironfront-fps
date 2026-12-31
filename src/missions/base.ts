@@ -66,6 +66,10 @@ export abstract class SkyMission<V extends MissionView = MissionView> implements
   protected abstract tick(dt: number): void;
   protected abstract load(): Promise<V>;
   abstract record(): object;
+  /** 결과 카드에 적을 까닭. 비우면 카드가 기본 문구를 쓴다. */
+  get reason(): string {
+    return '';
+  }
   /** 바로 이긴다 (자동 검증용) */
   abstract complete(): boolean;
   abstract state(): object;

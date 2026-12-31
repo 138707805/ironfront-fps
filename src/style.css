@@ -10662,6 +10662,521 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
 }
 
+/* ---------- 현대전 · 도시 방공 ---------- */
+[data-view="airdef"] #airdef-hud {
+  display: block;
+}
+[data-view="airdef"] #hud > :not(#airdef-hud, .sys, #banner),
+[data-view="airdef"] #pause .js-score,
+body:not([data-view="airdef"]) :is(.air-key, .keys.airdef, .touch-help.airdef),
+[data-view="airdef"] #touch > :not(#look, .air-key),
+[data-view="airdef"] #pause :is(.keys, .touch-help):not(.airdef),
+.touch #airdef-hud .systems {
+  display: none !important;
+}
+#airdef-marks {
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+#airdef-hud .foe.danger {
+  --s: 34px;
+}
+#airdef-hud .foe.danger b {
+  display: block;
+  white-space: nowrap;
+}
+#airdef-hud .foe:not(.danger) i {
+  --c: #ffb03a;
+}
+#airdef-reticle:not(.show) {
+  visibility: hidden;
+}
+#airdef-reticle .gauge {
+  stroke: #7dffb0;
+  stroke-width: 3.4;
+  stroke-dasharray: 276.46;
+  stroke-dashoffset: 276.46;
+  rotate: -90deg;
+}
+#airdef-hud:not([data-mode="missile"]) .gauge {
+  stroke: #ffb03a;
+}
+#airdef-hud .reticle.lock .gauge {
+  stroke: #ff5a3c;
+}
+#airdef-hud .mid {
+  left: 50%;
+  top: calc(14px + var(--st));
+  bottom: auto;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100vw - 520px);
+  text-align: center;
+}
+#airdef-hud .mid :is(b, span) {
+  display: block;
+}
+#airdef-hud .mid b {
+  color: var(--amber);
+}
+#airdef-hud .mid span {
+  font-size: 15px;
+  font-weight: 700;
+  word-break: keep-all;
+}
+#airdef-hud .warn {
+  top: calc(98px + var(--st));
+}
+#airdef-hud #airdef-warn {
+  top: calc(50% + 84px);
+  padding-block: 3px;
+  font-size: 16px;
+  animation: none;
+}
+#airdef-hud .msg {
+  top: calc(50% + 126px);
+}
+/* 왼쪽 위: 도시 방호율과 세 구역. 왼쪽 아래: 레이더 */
+#airdef-hud .guard {
+  left: calc(16px + var(--sl));
+  top: calc(14px + var(--st));
+  bottom: auto;
+  width: 230px;
+}
+#airdef-hud .guard b {
+  font-size: 27px;
+  line-height: 1.1;
+  color: #7dffb0;
+}
+#airdef-hud .guard .bar i {
+  display: block;
+  height: 100%;
+  background: #7dffb0;
+}
+#airdef-hud .guard.low b {
+  color: #ff7a60;
+}
+#airdef-hud .guard.low .bar i {
+  background: #ff5a3c;
+}
+#airdef-hud .guard.hurt {
+  animation: air-hurt 0.5s;
+}
+@keyframes air-hurt {
+  from {
+    background: rgba(214, 48, 26, 0.85);
+  }
+}
+#airdef-hud .zones {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 6px;
+}
+#airdef-hud .zones i {
+  display: block;
+  height: 4px;
+  background: linear-gradient(90deg, #7dffb0 calc(var(--k, 1) * 100%), rgba(255, 255, 255, 0.2) 0);
+}
+#airdef-hud .zones .low i {
+  background: linear-gradient(90deg, #ff5a3c calc(var(--k, 1) * 100%), rgba(255, 255, 255, 0.2) 0);
+}
+#airdef-hud .zones em {
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+}
+#airdef-hud .small {
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+#airdef-hud .radar {
+  left: calc(16px + var(--sl));
+  bottom: calc(16px + var(--sb));
+  width: 190px;
+  height: 190px;
+  padding: 6px;
+}
+#airdef-hud .radar svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: rgba(125, 255, 176, 0.34);
+  stroke-width: 0.8;
+}
+#airdef-hud .radar svg > circle:first-child {
+  fill: rgba(6, 34, 24, 0.55);
+  stroke: rgba(125, 255, 176, 0.7);
+}
+#airdef-hud .radar .cone {
+  fill: rgba(125, 255, 176, 0.13);
+  stroke: none;
+}
+#airdef-hud .radar .me {
+  fill: #eafff2;
+  stroke: none;
+}
+#airdef-hud .dot {
+  --d: #ffd24a;
+  fill: var(--d);
+  stroke: none;
+}
+#airdef-hud .dot[data-kind="cruise"] {
+  --d: #ff8a3c;
+}
+#airdef-hud .dot[data-kind="ballistic"] {
+  --d: #ff4f3a;
+}
+#airdef-hud .dot[data-kind="shell"] {
+  --d: #f4f0e6;
+}
+#airdef-hud .dot path,
+#airdef-hud .dot.high circle {
+  display: none;
+}
+#airdef-hud .dot.high path {
+  display: block;
+}
+#airdef-hud .focus {
+  right: calc(16px + var(--sr));
+  top: calc(74px + var(--st));
+  bottom: auto;
+  width: 214px;
+  border-left: 4px solid #ff5a3c;
+}
+#airdef-hud .focus.none {
+  border-color: #7a8696;
+}
+#airdef-hud .focus :is(b, span, em) {
+  display: block;
+  min-height: 1.32em;
+  font-style: normal;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.32;
+  white-space: nowrap;
+}
+#airdef-hud .focus b {
+  font-size: 17px;
+  font-weight: 800;
+}
+#airdef-hud .focus em {
+  color: var(--dim);
+}
+#airdef-hud .focus .bar i {
+  background: #ff5a3c;
+}
+#airdef-hud .systems {
+  right: calc(16px + var(--sr));
+  top: auto;
+  bottom: calc(16px + var(--sb));
+  width: 224px;
+}
+#airdef-hud .systems p {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding: 2px 8px;
+  border-left: 4px solid transparent;
+}
+#airdef-hud .systems .on {
+  background: rgba(255, 190, 92, 0.18);
+  border-color: var(--amber);
+}
+#airdef-hud .systems b {
+  font-size: 17px;
+}
+#airdef-hud .systems .bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin: 0 0 3px;
+}
+#airdef-hud .systems .bar i {
+  display: block;
+  height: 100%;
+  background: #ffb03a;
+}
+#airdef-hud .systems :is([data-state="hot"], [data-state="empty"]) {
+  color: #ff8a74;
+}
+#airdef-hud .systems [data-state="hot"] .bar i {
+  background: #ff5a3c;
+}
+#airdef-radio {
+  left: 50%;
+  bottom: calc(26px + var(--sb));
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 520px));
+  padding: 5px 16px 7px;
+  font-size: 16.5px;
+  line-height: 1.4;
+  background: var(--panel);
+  border-left: 4px solid var(--by, #ffb03a);
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+#airdef-radio.show {
+  opacity: 1;
+}
+#airdef-radio[data-by="radar"] {
+  --by: #7dffb0;
+}
+#airdef-radio[data-by="fire"] {
+  --by: #ff7a60;
+}
+#airdef-radio b {
+  display: block;
+  font-size: 14px;
+  color: var(--by, #ffb03a);
+}
+#airdef-radio span {
+  font-weight: 700;
+  word-break: keep-all;
+}
+/* 오른손은 쏘고 바꾸고, 왼손은 체계를 고른다 */
+#touch .air-key:not(.big) {
+  width: 62px;
+  height: 62px;
+}
+#t-air-swap {
+  --x: 126px;
+  --y: 76px;
+}
+#t-air-reload {
+  --x: 126px;
+  --y: 145px;
+}
+#t-air-zoom {
+  --x: 14px;
+  --y: 196px;
+}
+#touch .air-key.pick {
+  right: auto;
+  left: calc(14px + var(--sl));
+}
+#t-air-gun {
+  --y: 162px;
+}
+#t-air-missile {
+  --y: 94px;
+}
+#t-air-gate {
+  --y: 26px;
+}
+#touch .air-key.pick em {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: 50%;
+  translate: 0 -50%;
+  padding: 0 6px;
+  font: 800 13px/20px var(--num);
+  font-style: normal;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(8, 14, 20, 0.72);
+}
+#touch .air-key.pick[aria-pressed="true"] {
+  color: #1c1406;
+  background: #ffc14d;
+}
+:is(#airdef-brief, #airdef-result) {
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+}
+#airdef-brief .goal {
+  margin-top: 14px;
+  padding: 9px 14px;
+  font-weight: 700;
+  background: rgba(255, 190, 92, 0.16);
+  border-left: 4px solid var(--amber);
+}
+.ops.airdef + .ops.carrier {
+  margin-top: 22px;
+}
+.ops.airdef .stages {
+  grid-template-columns: 1fr;
+}
+@media (min-width: 761px) and (min-height: 481px) {
+  [data-view="airdef"] #banner {
+    top: calc(196px + var(--st));
+  }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  #airdef-hud .mid {
+    left: calc(10px + var(--sl));
+    top: calc(10px + var(--st));
+    translate: none;
+    width: calc(100vw - 150px);
+    max-width: none;
+    padding: 4px 11px 6px;
+    text-align: left;
+  }
+  #airdef-hud .mid b {
+    font-size: 16px;
+  }
+  #airdef-hud .mid span {
+    font-size: 13px;
+    line-height: 1.25;
+  }
+  #airdef-hud .radar {
+    left: calc(10px + var(--sl));
+    top: calc(78px + var(--st));
+    bottom: auto;
+    width: 122px;
+    height: 122px;
+  }
+  #airdef-hud .guard {
+    left: calc(140px + var(--sl));
+    top: calc(78px + var(--st));
+    width: calc(100vw - 150px);
+    padding: 3px 10px 5px;
+  }
+  #airdef-hud .guard b {
+    font-size: 21px;
+  }
+  #airdef-hud .focus {
+    left: calc(10px + var(--sl));
+    right: auto;
+    top: calc(206px + var(--st));
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 10px;
+    width: calc(100vw - 20px);
+    padding: 2px 10px 5px;
+  }
+  #airdef-hud .focus b {
+    font-size: 14.5px;
+  }
+  #airdef-hud .focus span {
+    text-align: right;
+  }
+  #airdef-hud .focus em {
+    font-size: 13px;
+  }
+  #airdef-hud .focus .bar {
+    align-self: center;
+    width: 110px;
+  }
+  #airdef-hud .warn {
+    top: calc(258px + var(--st));
+  }
+  [data-view="airdef"] :is(#timing-tip, #banner) {
+    top: calc(308px + var(--st));
+  }
+  body:has(#timing-tip:not([hidden]))[data-view="airdef"] #banner {
+    top: calc(346px + var(--st));
+  }
+  #airdef-hud #airdef-warn {
+    top: calc(50% + 53px);
+    font-size: 15px;
+  }
+  #airdef-hud .msg {
+    top: calc(50% + 84px);
+    padding-block: 2px;
+    max-width: calc(100vw - 40px);
+    font-size: 15px;
+  }
+  #airdef-radio {
+    bottom: calc(262px + var(--sb));
+    width: calc(100vw - 24px);
+    max-width: none;
+    padding: 3px 12px 5px;
+    font-size: 14px;
+  }
+  #airdef-radio b {
+    font-size: 13px;
+    line-height: 1.2;
+  }
+}
+@media (max-height: 480px) {
+  #airdef-hud .mid {
+    top: calc(8px + var(--st));
+    max-width: calc(100vw - 580px);
+    padding: 2px 11px 4px;
+  }
+  #airdef-hud .mid b {
+    font-size: 15px;
+  }
+  #airdef-hud .mid span {
+    font-size: 12.5px;
+    line-height: 1.25;
+  }
+  #airdef-hud .radar {
+    left: calc(8px + var(--sl));
+    top: calc(8px + var(--st));
+    bottom: auto;
+    width: 118px;
+    height: 118px;
+    padding: 3px;
+  }
+  #airdef-hud .guard {
+    left: calc(132px + var(--sl));
+    top: calc(8px + var(--st));
+    width: 142px;
+    padding: 2px 8px 4px;
+  }
+  #airdef-hud .guard b {
+    font-size: 18px;
+  }
+  #airdef-hud .guard p:first-child span,
+  #airdef-hud .zones em,
+  #airdef-hud .small {
+    font-size: 12px;
+  }
+  #airdef-hud .small {
+    display: block;
+    line-height: 1.25;
+  }
+  #airdef-hud .small span {
+    display: block;
+  }
+  #airdef-hud .focus {
+    right: calc(8px + var(--sr));
+    top: calc(61px + var(--st));
+    width: 176px;
+    padding: 2px 8px 4px;
+  }
+  #airdef-hud .focus b {
+    font-size: 14px;
+  }
+  #airdef-hud .focus :is(span, em) {
+    font-size: 12.5px;
+  }
+  #airdef-hud .warn {
+    top: calc(70px + var(--st));
+    font-size: 14px;
+  }
+  [data-view="airdef"] #timing-tip,
+  [data-view="airdef"] #banner {
+    top: calc(116px + var(--st));
+  }
+  body:has(#timing-tip:not([hidden]))[data-view="airdef"] #banner {
+    top: calc(152px + var(--st));
+  }
+  body:not(.touch) #airdef-radio {
+    translate: -50% -22px;
+  }
+  #airdef-hud #airdef-warn {
+    top: calc(50% + 58px);
+    font-size: 14px;
+  }
+  #airdef-hud .msg {
+    top: calc(50% + 86px);
+    max-width: calc(100vw - 440px);
+    font-size: 14px;
+  }
+  #airdef-radio {
+    bottom: calc(6px + var(--sb));
+    max-width: calc(100vw - 420px);
+    padding: 2px 12px 4px;
+    font-size: 14px;
+    line-height: 1.3;
+  }
+}
+
 /* 제6막 세로 화면: 편대 사수 줄이 늘어난 칸 아래로 권유와 알림이 한 줄씩 내려선다 */
 @media (max-width: 760px) and (min-height: 481px) {
   [data-view="bomber"] #rotate-tip {
@@ -10705,5 +11220,108 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
   }
   body:has(#landing-cover:not([hidden])) #killfeed li:nth-child(n + 2) {
     display: none;
+  }
+}
+
+/* ---------- v0.20.0: 제병협동 참호전 ---------- */
+#touch #t-artillery {
+  --x: 126px;
+  --y: 452px;
+}
+@media (max-width: 760px) {
+  /* 계기판이 처치 알림의 자리까지 쓴다 */
+  [data-sub="trench"] #killfeed {
+    display: none;
+  }
+}
+@media (max-height: 480px) {
+  #touch #t-artillery {
+    --x: 172px;
+    --y: 224px;
+  }
+  [data-sub="trench"]:not([data-view]) #timing-tip {
+    top: calc(152px + var(--st)) !important;
+    margin-top: 0;
+  }
+}
+
+/* ---------- v0.20.0: 슬랫아머와 소이탄 최종전 ---------- */
+#atk-hud .slat {
+  display: inline-flex;
+  gap: 3px;
+}
+#atk-hud .slat[hidden] {
+  display: none;
+}
+#atk-hud .slat i {
+  width: 18px;
+  font-size: 12px;
+  font-style: normal;
+  line-height: 18px;
+  text-align: center;
+  color: #12151c;
+  background: #b9c2b4;
+}
+#atk-hud .slat [data-state="crack"] {
+  background: #f0b23e;
+}
+#atk-hud .slat [data-state="torn"] {
+  background: #ff8a4c;
+}
+/* 노출된 면은 바탕을 비우고 붉은 테두리만 남긴다 */
+#atk-hud .slat [data-state="bare"] {
+  color: #ff7a60;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px #ff7a60;
+}
+#atk-gear [data-state="spotted"] :is(b, span) {
+  color: #ff7a60;
+}
+body:not([data-sub="antitank-finale"]) :is(#atk-gear .finale, #atk-engine-mark, #t-atk-attach),
+[data-sub="antitank-finale"] :is(#atk-gear > :not(.finale), #atk-tube, #atk-reticle, #atk-scope, #atk-ladder, #atk-sight, #t-atk-zoom, #t-atk-drone, #t-atk-mine) {
+  display: none !important;
+}
+/* 부착 단추는 드론 단추가 비운 자리에 선다 */
+#touch #t-atk-attach {
+  --x: 90px;
+  --y: 222px;
+  right: auto;
+  left: calc(var(--x) + var(--sl));
+}
+#t-atk-attach span {
+  position: absolute;
+  bottom: 5px;
+  font-size: 11.5px;
+  font-weight: 900;
+  line-height: 1;
+}
+#t-atk-attach svg {
+  margin-bottom: 12px;
+}
+#t-atk-attach.ready {
+  background: rgba(186, 92, 20, 0.92);
+}
+@media (max-height: 480px) {
+  .touch #touch #t-atk-attach {
+    --x: 150px;
+    --y: 130px;
+  }
+}
+/* 팁은 경고 줄과 전차 이름표 사이의 빈 띠에 선다 */
+@media (max-width: 760px) {
+  [data-sky="antitank"]:not([data-view]) #timing-tip {
+    top: calc(272px + var(--st)) !important;
+  }
+}
+@media (max-height: 480px) {
+  [data-sky="antitank"]:not([data-view]) #timing-tip {
+    top: calc(118px + var(--st)) !important;
+    margin-top: 0;
+  }
+}
+/* 넓은 화면에서는 안내 한 줄이 배너와 팁 밑으로 내려선다 */
+@media (min-width: 761px) and (min-height: 481px) {
+  #atk-hud .msg {
+    top: calc(248px + var(--st));
   }
 }

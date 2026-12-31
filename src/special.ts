@@ -101,7 +101,7 @@ export class SpecialOps {
     this.won = won;
     game.input.clear();
     game.setPhase('ended');
-    this.sheet.open(opOf(id), won, statRows(this.fronts[id].record() as Record<string, number | boolean>), nextOp(id));
+    this.sheet.open(opOf(id), won, statRows(this.fronts[id].record() as Record<string, number | boolean>), nextOp(id), this.fronts[id].reason);
     game.campaign.guard();
     if (won) game.sound.win();
     else game.sound.lose();

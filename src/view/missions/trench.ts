@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { CUAS } from '../../core/cuas';
-import type { Foe } from '../../core/fpvdroner';
 import { mulberry32, type Vec3 } from '../../core/math';
 import { GUNNER, TANK, tankAt, turretAt } from '../../core/trench';
 import { GUARD_TANK, MOUTHS, NET_HALF, NET_Y, type TrenchDefense } from '../../core/trenchcuas';
+import type { TrenchWar } from '../../core/trenchwar';
 import { DEPTH } from '../../core/trenchmap';
 import type { Tool } from '../../missions/trench';
 import { GeoBuilder } from '../build';
 import { HIDE, pool } from '../front';
+import { craterGeo } from '../naval';
 import { place, poseOf } from '../ordnance';
 import { Discs, Fleet } from '../planes';
 import { hullGeo, OURS, trackGeo, trackMaterial, turretGeo } from '../tank';
@@ -15,8 +16,9 @@ import { canvasTexture } from '../textures';
 
 const DRONES = 16;
 const REST = { x: 0, y: 0, z: 0, rx: 0, rz: 0 };
-/** 전차 셋: 불타는 전차, 철망을 씌운 아군 전차, 참호 너머의 적 전차 */
-const TANKS = 3;
+/** 불타는 전차, 철망을 씌운 아군 전차, 뒤에서 쏘는 아군 둘, 돌파해 오는 적 넷 */
+const [ALLY_AT, FOE_AT, TANKS] = [2, 4, 8];
+const [PITS, SHELLS] = [48, 20];
 /** 유선 드론의 케이블: 한 가닥의 마디 수와 그릴 가닥 수 */
 const [CORD, CORDS] = [8, 6];
 /** 전파총: 넓적한 상자 몸통과 앞으로 뻗은 안테나 살. 원점은 손, 총구가 -z다. */
@@ -114,6 +116,21 @@ function nestGeo(): THREE.BufferGeometry {
   for (const a of [-0.7, 0.7, 3.14]) b.limb(0, 0.9, 1, Math.sin(a) * 0.6, 0, 1 + Math.cos(a) * 0.6, 0.03, 0.03, 0x3a4248, 5, 0);
   return b.build();
 }
+/** 적 포진지: 흙둑 안의 곡사포. 포신은 남쪽(+z) 하늘을 본다. */
+function howitzerGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder(true, 0.3);
+  for (let i = 0; i < 11; i++) {
+    const a = 0.9 + i * 0.45;
+    b.b(Math.sin(a) * 2.9, 0.35, Math.cos(a) * 2.9, 1.5, 0.8, 0.8, i % 2 ? 0x5d4f38 : 0x6a5a40, 0, a);
+  }
+  b.b(0, 0.75, 0.3, 1.9, 0.12, 0.9, 0x4a4f3c).b(0, 1.25, 0.75, 1.8, 1.05, 0.08, 0x5a5f48, -0.2);
+  for (const s of [-1, 1]) b.tube(s * 0.95, 0.55, 0.2, 0.55, 0.16, 0x23262a, 10).limb(s * 0.25, 0.6, 0, s * 1.1, 0.1, -2.4, 0.09, 0.07, 0x4a4f3c, 6, 0);
+  b.limb(0, 1.05, 0.1, 0, 2.9, 3.1, 0.13, 0.09, 0x3d4236, 8, 0).limb(0, 2.75, 2.92, 0, 3.02, 3.24, 0.16, 0.15, 0x2a2d28, 8, 0);
+  return b.b(1.9, 0.3, -0.9, 0.9, 0.5, 0.6, 0x6d5136).b(-1.7, 0.25, -1.1, 0.5, 0.4, 0.8, 0x7a6a3c).build();
+}
+/** 떨어지는 포탄: 꼬리가 긴 불빛 */
+const shellGeo = (): THREE.BufferGeometry => new THREE.ConeGeometry(0.13, 5, 6, 1).translate(0, 2.5, 0);
+
 /** 그물: 네 귀에 매달려 가운데가 처진다 */
 function netGeo(): THREE.BufferGeometry {
   const g = new THREE.PlaneGeometry(NET_HALF * 2, NET_HALF * 2, 8, 8).rotateX(-Math.PI / 2);
@@ -160,6 +177,8 @@ export interface TrenchLook {
   /** 방금 쏜 반동 0..1 */
   kick: number;
   piloting: boolean;
+  /** 포격을 부르려 겨눈 자리 */
+  mark: Vec3 | null;
 }
 
 /** 참호전의 드론과 전파총, 전차, 방어망. 병사는 보병 화면(TroopView)의 단역으로 선다. */
@@ -185,6 +204,10 @@ export class TrenchView {
   private readonly turret: THREE.InstancedMesh;
   private readonly tracks: THREE.InstancedMesh;
   private readonly rolls = new THREE.InstancedBufferAttribute(new Float32Array(TANKS * 2), 1);
+  private readonly pits: THREE.InstancedMesh;
+  private readonly guns: THREE.InstancedMesh;
+  private readonly shells: THREE.InstancedMesh;
+  private readonly mark: THREE.Mesh;
   private readonly char = new THREE.Color();
   private readonly to = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
@@ -211,6 +234,12 @@ export class TrenchView {
     };
     add(siteGeo());
     this.nests = pool(this.group, nestGeo(), mat, 3);
+    this.guns = pool(this.group, howitzerGeo(), mat, 2);
+    this.pits = pool(this.group, craterGeo(), mat, PITS, false);
+    this.shells = pool(this.group, shellGeo(), new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.8 }), SHELLS, false);
+    this.mark = add(new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff7a3c, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }));
+    this.mark.castShadow = false;
+    this.mark.renderOrder = 6;
     this.awls = pool(this.group, awlGeo(), mat, CUAS.interceptor.count, false);
     const web = mesh();
     this.nets = pool(this.group, netGeo(), new THREE.MeshLambertMaterial({ map: web, alphaTest: 0.4, side: THREE.DoubleSide, emissive: 0x23251c }), MOUTHS.length);
@@ -331,10 +360,40 @@ export class TrenchView {
     discs.setMatrixAt(discs.count++, this.m);
   }
 
+  /** 포병: 구덩이와 떨어지는 포탄, 적 포진지, 겨눈 자리 */
+  private barrage(m: TrenchWar, mark: Vec3 | null, time: number): void {
+    for (let i = 0; i < PITS; i++) {
+      const c = m.craters[i];
+      this.pits.setMatrixAt(i, c ? place(c.x, c.y + 0.02, c.z, c.x * 7, c.r) : HIDE);
+      this.pits.setColorAt(i, this.char.setHex(0x8a7352));
+    }
+    let n = 0;
+    for (const s of m.shells) {
+      if (s.eta > 0.7 || n >= SHELLS) continue;
+      // 적탄은 북쪽, 아군탄은 남쪽에서 비스듬히 떨어진다
+      const lean = s.foe ? -1 : 1;
+      this.shells.setMatrixAt(n++, place(s.x, DEPTH + s.eta * 110, s.z + lean * s.eta * 55, 0, 1, lean * 0.46));
+    }
+    for (; n < SHELLS; n++) this.shells.setMatrixAt(n, HIDE);
+    m.fpv.foes.filter((f) => f.kind === 'battery').forEach((f, i) => {
+      this.guns.setMatrixAt(i, place(f.x, f.y - (f.hp > 0 ? 0 : 0.15), f.z, 0.1 - i * 0.25, 1, f.hp > 0 ? 0 : 0.16));
+      this.guns.setColorAt(i, this.char.setHex(f.hp > 0 ? 0xffffff : 0x3a322b));
+    });
+    for (const o of [this.pits, this.guns, this.shells]) o.instanceMatrix.needsUpdate = true;
+    this.pits.instanceColor!.needsUpdate = this.guns.instanceColor!.needsUpdate = true;
+    const at = mark ?? m.battery.called?.at ?? null;
+    this.mark.visible = !!at;
+    if (at) {
+      this.mark.position.set(at.x, DEPTH + 0.25, at.z);
+      this.mark.scale.setScalar(6.5 + Math.sin(time * 6) * 0.5);
+    }
+  }
+
   /** hand: 전파총을 든 손의 자리 */
-  update(m: TrenchDefense, hand: Vec3 | null, target: Vec3 | null, time: number, look: TrenchLook): void {
+  update(m: TrenchWar, hand: Vec3 | null, target: Vec3 | null, time: number, look: TrenchLook): void {
     this.time.value = time;
     this.defense(m, look, time);
+    this.barrage(m, look.mark, time);
     this.drones.begin();
     for (const d of [...m.active, ...m.raid]) {
       // 비틀거리면 몸통째 흔들리고, 떨어질 때는 뱅뱅 돈다
@@ -373,12 +432,20 @@ export class TrenchView {
     this.cage.visible = cage > 0;
     this.cage.position.set(g.x, DEPTH, g.z);
     this.cage.rotation.y = g.yaw;
-    const foe: Foe | undefined = m.fpv.foes.find((f) => f.kind === 'tank');
-    if (foe) {
+    this.char.setHex(0xffffff);
+    m.allies.forEach((a, i) => this.tank(ALLY_AT + i, place(a.x, DEPTH, a.z), this.seat({ ...REST, z: Math.max(0, 0.35 - (m.time - a.shotAt)) }, a.x, a.z, a.yaw), this.char, 0));
+    for (let i = 0; i < TANKS - FOE_AT; i++) {
+      const t = m.tanks[i];
+      if (!t) {
+        this.tank(FOE_AT + i, HIDE, HIDE, this.char, 0);
+        continue;
+      }
+      const { foe } = t;
       const dead = foe.hp <= 0;
       if (dead) this.char.setHex(0x2c2724);
       else this.char.setRGB(1.5, 0.84, 0.55);
-      this.tank(2, place(foe.x, DEPTH - (dead ? 0.14 : 0), foe.z, Math.PI + 0.3, 1, 0, dead ? 0.06 : 0), this.seat(REST, foe.x, foe.z, Math.PI + 0.1), this.char, 0);
+      const rock = dead || t.breached ? 0 : Math.sin(time * 19 + i) * 0.014;
+      this.tank(FOE_AT + i, place(foe.x, DEPTH - (dead ? 0.14 : 0) + rock, foe.z, Math.PI, 1, 0, dead ? 0.06 : 0), this.seat(REST, foe.x, foe.z, t.aim || m.time - foe.shotAt < 2 ? foe.yaw : Math.PI + 0.06), this.char, foe.z);
     }
     this.rolls.needsUpdate = true;
     for (const o of [this.hull, this.turret, this.tracks]) o.instanceMatrix.needsUpdate = o.instanceColor!.needsUpdate = true;

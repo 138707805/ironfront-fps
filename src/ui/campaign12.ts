@@ -7,6 +7,7 @@ import { LOCK, openedList, said } from './campaign';
 import { CARRIER_OP } from '../core/modern';
 import type { NavalId } from '../core/navalop';
 import { modernOpList } from './modernop';
+import { airDefOpList } from './airdefop';
 import { navalOpList } from './navalop';
 import { showTab, wireTabs } from './tabs';
 
@@ -82,6 +83,7 @@ export class Campaign12Ui {
       else hooks.brief(Number(b.dataset.stage) as Stage12No);
     });
     $('campaign-panel-modern').innerHTML = navalOpList() + modernOpList();
+    $('campaign-panel-modern').insertAdjacentHTML('afterbegin', airDefOpList());
     wireTabs(this.select, (tab) => this.selectTab(tab as CampaignTab));
     // Esc나 뒤로가기로 덮어도 타이틀로 나간다
     for (const d of [this.debrief, this.failed, this.ending]) d.addEventListener('close', () => hooks.leave());
@@ -158,7 +160,9 @@ export class Campaign12Ui {
   openFailed(stage: Stage12No, r: object): void {
     const base = isGround(stage) ? CAMPAIGN12.fails[stage] : isSky(stage) ? CAMPAIGN10.fails[stage] : { ...CAMPAIGN6.fail, again: '다시 전차로' };
     const { again } = base;
-    const { title, text } = 'friendlyFire' in r && r.friendlyFire ? CAMPAIGN10.friendlyFail : base;
+    const { title, text: plain } = 'friendlyFire' in r && r.friendlyFire ? CAMPAIGN10.friendlyFail : base;
+    // 막이 까닭을 적어 보냈으면 그것을 읽어 준다
+    const text = 'why' in r && typeof r.why === 'string' ? ([plain[0], r.why] as const) : plain;
     this.failed.querySelector('.kicker')!.textContent = `${STAGES12[stage]!.no} · ${STAGES12[stage]!.title}`;
     $('campaign6-failed-title').textContent = title;
     $('campaign6-retry').textContent = again;

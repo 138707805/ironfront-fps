@@ -63,7 +63,9 @@ export const FOE_GUN = {
   car: { gap: 0.11, burst: 9, rest: 1.7, damage: 13, spread: 1.05 },
   tank: { speed: 85, reload: 5.2, spread: 0.85, blast: { radius: 6.5, damage: 150, core: 1.4 } as Blast },
 } as const;
-export const WAVES: readonly (readonly [VehicleKind, Branch, gap: number][])[] = [
+/** 파도 하나: 무엇이, 어느 길로, 앞차보다 몇 초 뒤에 */
+export type Wave = readonly (readonly [VehicleKind, Branch, gap: number])[];
+export const WAVES: readonly Wave[] = [
   [['car', 'north', 0], ['car', 'south', 3.2]],
   [['car', 'south', 0], ['tank', 'north', 1.5]],
   [['tank', 'south', 0], ['car', 'north', 3]],
@@ -193,7 +195,7 @@ export function makeVehicle(id: number, kind: VehicleKind, branch: Branch): Vehi
   };
 }
 export const labelOf = (v: Vehicle): string => (v.heavy ? HEAVY.label : VEHICLES[v.kind].label);
-const turnTo = (a: number, to: number, max: number): number => wrapAngle(a + clamp(wrapAngle(to - a), -max, max));
+export const turnTo = (a: number, to: number, max: number): number => wrapAngle(a + clamp(wrapAngle(to - a), -max, max));
 export const muzzleOf = (v: Vehicle): Vec3 => {
   const d = forwardOf(v.turretYaw);
   const len = v.kind === 'tank' ? 3 : 1.6;
@@ -211,6 +213,19 @@ export function rayVehicle(o: Vec3, d: Vec3, v: Vehicle, maxT: number, pad = 0):
   const box = (x: number, z: number, y0: number, y1: number): Solid => ({ x0: -x - pad, y0: y0 - pad, z0: -z - pad, x1: x + pad, y1: y1 + pad, z1: z + pad, mat: 'metal' });
   const hits = [box(w, l, 0.3, h), box(w * 0.62, l * 0.42, h, h + 0.75)].flatMap((b) => raySolid(lo, ld, b, maxT)?.t ?? []);
   return hits.length ? Math.min(...hits) : null;
+}
+
+/** 차에서 본 자리: x는 오른쪽, z는 뒤쪽 */
+export function localOf(v: Vehicle, at: { x: number; z: number }): { x: number; z: number } {
+  const [c, s, dx, dz] = [Math.cos(v.heading), Math.sin(v.heading), at.x - v.x, at.z - v.z];
+  return { x: dx * c - dz * s, z: dx * s + dz * c };
+}
+/** 차체에 닿은 자리가 어느 면인지 */
+export function spotAt(v: Vehicle, at: Vec3): DroneSpot {
+  const { w, l, h } = VEHICLES[v.kind];
+  if (at.y > h - 0.05) return 'top';
+  const { x, z } = localOf(v, at);
+  return Math.abs(x) / w > Math.abs(z) / l ? 'side' : z > 0 ? 'rear' : 'front';
 }
 
 export interface Shell extends Vec3 {
@@ -286,15 +301,20 @@ export class AntitankMission implements Mission {
   stick: DroneStick = { mx: 0, mz: 0, sprint: false };
   /** 드론을 띄우기 전에 서 있었는지 */
   private stood = true;
+  /** 이 판에 나올 대열 */
+  readonly waves: readonly Wave[] = WAVES;
   readonly mines = new MineField();
-  private hp = 100;
-  private nextT: number = PACE.first;
-  private spareT = 0;
-  private readonly queue: { kind: VehicleKind; branch: Branch; t: number }[] = [];
+  protected hp = 100;
+  protected nextT: number = PACE.first;
+  protected spareT = 0;
+  protected readonly queue: { kind: VehicleKind; branch: Branch; t: number }[] = [];
   private ready = false;
 
   get left(): number {
-    return ARMOR_TOTAL - this.killed;
+    return this.total - this.killed;
+  }
+  get total(): number {
+    return this.waves.reduce((n, w) => n + w.length, 0);
   }
   get killed(): number {
     return this.kills.front + this.kills.side + this.kills.rear + this.kills.other;
@@ -307,7 +327,7 @@ export class AntitankMission implements Mission {
   }
   record() {
     const { side, rear } = this.kills;
-    return { kills: this.killed, total: ARMOR_TOTAL, side, rear, bounced: this.hits.front, fired: this.fired, hp: this.hp, sec: this.time };
+    return { kills: this.killed, total: this.total, side, rear, bounced: this.hits.front, fired: this.fired, hp: this.hp, sec: this.time };
   }
   live(points: readonly Point[]): readonly Point[] {
     return points.slice(0, 1);
@@ -354,7 +374,7 @@ export class AntitankMission implements Mission {
       this.shove(sim, v);
       this.shoot(sim, v, dt);
     }
-    if (this.killed >= ARMOR_TOTAL) {
+    if (this.killed >= this.total) {
       this.done = true;
       this.recall();
       this.events.push({ t: 'done' });
@@ -362,23 +382,23 @@ export class AntitankMission implements Mission {
   }
 
   /* ---------- 파도와 보급 ---------- */
-  private flow(dt: number): void {
+  protected flow(dt: number): void {
     for (const q of this.queue) if ((q.t -= dt) <= 0) this.send(q.kind, q.branch);
     this.queue.splice(0, this.queue.length, ...this.queue.filter((q) => q.t > 0));
-    if (this.wave >= WAVES.length || this.queue.length || this.alive.length || (this.nextT -= dt) > 0) return;
-    const list = WAVES[this.wave++]!;
+    if (this.wave >= this.waves.length || this.queue.length || this.alive.length || (this.nextT -= dt) > 0) return;
+    const list = this.waves[this.wave++]!;
     this.escalate(this.wave);
     list.forEach(([kind, branch, gap]) => (gap ? this.queue.push({ kind, branch, t: gap }) : this.send(kind, branch)));
     this.nextT = PACE.between;
     this.events.push({ t: 'wave', no: this.wave, count: list.length, tank: list.some(([k]) => k === 'tank') });
   }
-  private send(kind: VehicleKind, branch: Branch): void {
+  protected send(kind: VehicleKind, branch: Branch): void {
     const v = makeVehicle(this.vehicles.length, kind, branch);
     this.plate(v);
     this.vehicles.push(v);
   }
   /** 지금 단계에 맞는 장갑을 전차에 두른다 */
-  private plate(v: Vehicle): void {
+  protected plate(v: Vehicle): void {
     const heavy = v.kind === 'tank' && stageOf(this.stage).heavy;
     Object.assign(v, { heavy, era: heavy ? 1 : 0 });
   }
@@ -390,12 +410,12 @@ export class AntitankMission implements Mission {
     this.events.push({ t: 'stage', n: no, label });
   }
   /** 반응장갑을 벗긴다. 이미 없으면 아무 일도 없다. */
-  private strip(v: Vehicle, by: 'rocket' | 'drone' | 'mine' | 'fire', left = 0): void {
+  protected strip(v: Vehicle, by: 'rocket' | 'drone' | 'mine' | 'fire', left = 0): void {
     if (!v.era) return;
     v.era = left;
     if (!left) this.events.push({ t: 'era', v, by });
   }
-  private supply(dt: number): void {
+  protected supply(dt: number): void {
     if (this.launcher.left || !this.spareT) return;
     if ((this.spareT -= dt) > 0) return;
     this.spareT = 0;
@@ -455,10 +475,14 @@ export class AntitankMission implements Mission {
       return false;
     });
   }
-  private strike(sim: Sim, v: Vehicle, zone: ArmorZone, at: Vec3): void {
+  /** 장갑 앞에 선 것이 남기는 피해의 몫. 기본 규칙에는 앞에 선 것이 없다. */
+  protected shield(_v: Vehicle, _spot: DroneSpot, _at: Vec3, _by: 'rocket' | 'drone' | 'fire'): number {
+    return 1;
+  }
+  protected strike(sim: Sim, v: Vehicle, zone: ArmorZone, at: Vec3): void {
     // 정면은 원래 튕겨 내므로 반응장갑이 닳지 않는다
     const plated = zone !== 'front' && v.era > 0;
-    const damage = zone === 'front' ? zoneDamage(zone) : rocketOf(v, zoneDamage(zone));
+    const damage = (zone === 'front' ? zoneDamage(zone) : rocketOf(v, zoneDamage(zone))) * this.shield(v, zone, at, 'rocket');
     this.hits[zone]++;
     v.zone = zone;
     v.hp = Math.max(0, v.hp - damage);
@@ -502,19 +526,19 @@ export class AntitankMission implements Mission {
     if (this.stood) sim.player.crouch = false;
   }
   /** 드론이 다가오면 보병과 승무원이 쏜다. 연막과 섬광은 이들의 눈도 가린다. */
-  private resist(sim: Sim, dt: number): void {
+  protected resist(sim: Sim, dt: number): void {
     const { guard: g } = this;
     if (!g) return;
     g.step(dt, this.drone, this.vehicles, sim.solids.filter((s) => s.y1 < 39), (from, to) => sim.smoke.sight(from, to) * sim.flash.sightMult(from));
     for (const e of g.events.splice(0)) this.events.push({ t: 'guard', e });
   }
-  private pilot(sim: Sim, dt: number): void {
+  protected pilot(sim: Sim, dt: number): void {
     if (!this.drone.active) return;
     const e = this.drone.step(dt, this.stick, this.alive, sim.solids.filter((s) => s.y1 < 39));
     if (!e) return;
     if (e.t === 'hit') {
       const { at, v, spot } = e;
-      const damage = this.warhead(v);
+      const damage = this.warhead(v) * this.shield(v, spot, at, 'drone');
       const killed = this.hurt(sim, v, damage, 'drone');
       if (killed) this.drone.kills++;
       this.events.push({ t: 'drone', ev: 'hit', at, v, spot, damage, killed });
@@ -524,21 +548,21 @@ export class AntitankMission implements Mission {
     if (e.t !== 'crash') return;
     // 바로 옆에 떨어져도 차체가 폭풍을 맞는다
     for (const v of this.alive) {
-      if (Math.hypot(v.x - e.at.x, v.z - e.at.z) < VEHICLES[v.kind].l + DRONE.near && this.hurt(sim, v, this.warhead(v) / 2, 'drone')) this.drone.kills++;
+      if (Math.hypot(v.x - e.at.x, v.z - e.at.z) < VEHICLES[v.kind].l + DRONE.near && this.hurt(sim, v, (this.warhead(v) * this.shield(v, armorZone({ x: v.x - e.at.x, z: v.z - e.at.z }, forwardOf(v.heading)), e.at, 'drone')) / 2, 'drone')) this.drone.kills++;
     }
   }
   /** 드론이 그 차에 주는 피해. 요격망과 반응장갑이 깎는다. */
-  private warhead(v: Vehicle): number {
+  protected warhead(v: Vehicle): number {
     return pierceOf(v, DRONE.damage * stageOf(this.stage).drone);
   }
   /** 불길: 중장갑도 달아오르고, 불 속에 있는 동안 반응장갑이 타 없어진다 */
-  private scald(sim: Sim, v: Vehicle, dt: number): void {
+  protected scald(sim: Sim, v: Vehicle, dt: number): void {
     const burn = sim.fire.burn(v, dt, VEHICLES[v.kind].w);
     if (burn > 0) this.strip(v, 'fire', scorch(v, dt));
     this.hurt(sim, v, fireOf(v, burn), 'fire');
   }
   /** 날아가던 소이탄이 차체에 맞았는지. 맞으면 바로 다치고 불이 붙는다. */
-  private douse(sim: Sim, from: Vec3, to: Vec3): { at: Vec3; on: Vehicle } | null {
+  protected douse(sim: Sim, from: Vec3, to: Vec3): { at: Vec3; on: Vehicle } | null {
     const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
     if (len < 1e-6) return null;
     const d = { x: (to.x - from.x) / len, y: (to.y - from.y) / len, z: (to.z - from.z) / len };
@@ -547,7 +571,7 @@ export class AntitankMission implements Mission {
       if (t === null) continue;
       const at = { x: from.x + d.x * t, y: from.y + d.y * t, z: from.z + d.z * t };
       this.events.push({ t: 'ignite', at, v });
-      this.hurt(sim, v, fireOf(v, FIRE.direct), 'fire');
+      this.hurt(sim, v, fireOf(v, FIRE.direct) * this.shield(v, spotAt(v, at), at, 'fire'), 'fire');
       return { at, on: v };
     }
     return null;
@@ -585,7 +609,7 @@ export class AntitankMission implements Mission {
     if (own > 0) sim.damage(sim.player, own, sim.player, false, 'grenade', at);
   }
   /** 로켓이 아닌 피해. 이번에 부서졌으면 true. */
-  private hurt(sim: Sim, v: Vehicle, damage: number, by: 'drone' | 'mine' | 'fire'): boolean {
+  protected hurt(sim: Sim, v: Vehicle, damage: number, by: 'drone' | 'mine' | 'fire'): boolean {
     if (!v.alive || damage <= 0) return false;
     v.hp = Math.max(0, v.hp - damage);
     v.hurtAt = this.time;
@@ -605,7 +629,7 @@ export class AntitankMission implements Mission {
     const [c, s] = [Math.abs(Math.cos(v.heading)), Math.abs(Math.sin(v.heading))];
     const [hx, hz] = [w * c + l * s * 0.85, w * s + l * c * 0.85];
     sim.solids.push({ x0: v.x - hx, y0: 0, z0: v.z - hz, x1: v.x + hx, y1: h, z1: v.z + hz, mat: 'metal' });
-    if (this.alive.length || this.queue.length || this.killed >= ARMOR_TOTAL) return;
+    if (this.alive.length || this.queue.length || this.killed >= this.total) return;
     // 파도 하나를 막으면 로켓과 투척무기를 채우고, 드론과 지뢰도 더 받는다
     this.nextT = PACE.between;
     this.spareT = 0;
@@ -618,7 +642,7 @@ export class AntitankMission implements Mission {
   }
 
   /* ---------- 대열 ---------- */
-  private drive(v: Vehicle, dt: number): void {
+  protected drive(v: Vehicle, dt: number): void {
     const spec = VEHICLES[v.kind];
     v.trackedT = Math.max(0, v.trackedT - dt);
     if ((v.heldT -= dt) > 0 || v.trackedT > 0) {
@@ -662,7 +686,7 @@ export class AntitankMission implements Mission {
     p.x += (dx / d) * (r - d);
     p.z += (dz / d) * (r - d);
   }
-  private shoot(sim: Sim, v: Vehicle, dt: number): void {
+  protected shoot(sim: Sim, v: Vehicle, dt: number): void {
     const spec = VEHICLES[v.kind];
     const p = sim.player;
     const at = chestOf(p);
@@ -789,7 +813,7 @@ export class AntitankMission implements Mission {
    */
   aimZone(sim: Sim, zone: ArmorZone): boolean {
     this.setup(sim);
-    if (!this.alive.length && this.wave < WAVES.length) {
+    if (!this.alive.length && this.wave < this.waves.length) {
       this.nextT = 0;
       this.flow(0);
     }
