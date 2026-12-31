@@ -8,12 +8,12 @@ import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import { CLIFF, SHORE } from '../core/landmap';
 import { HALF_X, HALF_Z, PLAZA_R, ROADS, STREAM, YARD, type Layout, type Rect } from '../core/layout';
 import { CAMP_LANES, LAUNCH_TRACKS } from '../core/opsmap';
-import { CUTS, DEPTH, TANK_ROAD } from '../core/trenchmap';
+import { CUTS, DEPTH, DUGOUTS, STEPS, TANK_ROAD } from '../core/trenchmap';
 import { STAGES, type Frontline, type StageStatus } from '../core/frontline';
 import { clamp, type Vec3 } from '../core/math';
 import type { Pillbox } from '../core/pillbox';
 import { MAX_GRENADES, PLAYER_RESPAWN, SPAWN_IDS, type Cause, type Sim, type Soldier, type SpawnId } from '../core/sim';
-import { markerAlpha, markerSize, pulseAt, THREAT, type Dot, type Marker } from '../core/threat';
+import { markerAlpha, markerSize, pulseAt, THREAT, type Dot, type Marker, type Pip } from '../core/threat';
 import { THROWABLE_ORDER, THROWABLES, type ThrowableId } from '../core/throwables';
 import { scoped, spreadOf, WEAPONS } from '../core/weapons';
 
@@ -302,7 +302,7 @@ export class Hud {
     el.classList.add('deny');
   }
 
-  update(sim: Sim, dt: number, cam: THREE.PerspectiveCamera, look: { foe: number; assist: boolean; range: number }, threat: { dots: readonly Dot[]; markers: readonly Marker[] }): void {
+  update(sim: Sim, dt: number, cam: THREE.PerspectiveCamera, look: { foe: number; assist: boolean; range: number }, threat: { dots: readonly Dot[]; markers: readonly Marker[]; pips?: readonly Pip[] }): void {
     const p = sim.player;
     const g = p.loadout;
     const W = window.innerWidth;
@@ -425,7 +425,7 @@ export class Hud {
 
     this.placeMarkers(sim, cam, W, H);
     this.placeFoes(threat.markers, lens ? H * 0.39 : Infinity, W, H);
-    this.minimap(sim, threat.dots);
+    this.minimap(sim, threat.dots, threat.pips ?? []);
   }
 
   killedBy(by: Soldier, cause: Cause): void {
@@ -652,7 +652,7 @@ export class Hud {
     c.stroke();
     c.fill();
   }
-  private minimap(sim: Sim, dots: readonly Dot[]): void {
+  private minimap(sim: Sim, dots: readonly Dot[], pips: readonly Pip[]): void {
     const c = this.mini;
     const S = c.canvas.width;
     const p = sim.player;
@@ -713,6 +713,7 @@ export class Hud {
       c.fill();
       c.restore();
     }
+    this.pips(c, pips, toMap, S, k);
     // 드러난 적만 붉은 점으로 찍는다. 쏘는 적에게는 퍼지는 고리를 두른다.
     const px = S / 184;
     for (const d of dots) {
@@ -777,6 +778,46 @@ export class Hud {
     c.closePath();
     c.stroke();
     c.fill();
+  }
+
+  /** 전차는 네모, 침투 보병은 빈 동그라미, 드론은 가위표, 포탄은 닿는 범위의 고리. 지도 밖의 적은 가장자리에 걸린다. */
+  private pips(c: CanvasRenderingContext2D, pips: readonly Pip[], toMap: (x: number, z: number) => [number, number], S: number, k: number): void {
+    for (const p of pips) {
+      const ring = p.kind === 'shell' || p.kind === 'strike';
+      const at = toMap(p.x, p.z);
+      const [x, y] = ring || p.kind === 'friend' ? at : (at.map((q) => clamp(q, 13, S - 13)) as [number, number]);
+      c.lineWidth = 3;
+      c.strokeStyle = p.kind === 'shell' ? '#ff7a3c' : p.kind === 'strike' ? '#ffd27c' : '#1a0504';
+      c.fillStyle = p.kind === 'friend' ? '#58b6ff' : p.kind === 'drone' ? '#ffd23c' : '#ff4a30';
+      c.beginPath();
+      if (ring) {
+        c.arc(x, y, (p.kind === 'shell' ? 4 : 6.5) * k, 0, 7);
+        c.stroke();
+      } else if (p.kind === 'tank' || p.kind === 'friend') {
+        c.rect(x - 9, y - 9, 18, 18);
+        c.fill();
+        c.stroke();
+      } else if (p.kind === 'raider') {
+        c.arc(x, y, 6.5, 0, 7);
+        c.strokeStyle = '#1a0504';
+        c.lineWidth = 7;
+        c.stroke();
+        c.strokeStyle = '#ff4a30';
+        c.lineWidth = 4;
+        c.stroke();
+      } else {
+        for (const [w, col] of [[8, '#1a1204'], [4, '#ffd23c']] as const) {
+          c.lineWidth = w;
+          c.strokeStyle = col;
+          c.beginPath();
+          c.moveTo(x - 7, y - 7);
+          c.lineTo(x + 7, y + 7);
+          c.moveTo(x + 7, y - 7);
+          c.lineTo(x - 7, y + 7);
+          c.stroke();
+        }
+      }
+    }
   }
 
   /** 전파 방해: 남은 중계기만큼 지도에 잡음이 끼고, 중계기 자리만 또렷하다 */
@@ -957,7 +998,12 @@ function drawMap(l: Layout): HTMLCanvasElement {
     }
     c.fillStyle = '#33271c';
     for (const r of l.mode === 'trench' ? CUTS : []) c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
-    drawSolids(c, l.mode === 'trench' ? { ...l, solids: l.solids.filter((q) => q.y0 > DEPTH - 0.1) } : l);
+    // 덮개는 초록, 사격 발판은 밝은 줄. 천장의 상자를 그대로 그리면 바위처럼 보인다.
+    c.fillStyle = '#7fd08a';
+    for (const r of l.mode === 'trench' ? DUGOUTS : []) c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
+    c.fillStyle = '#d9b98a';
+    for (const r of l.mode === 'trench' ? STEPS : []) c.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
+    drawSolids(c, l.mode === 'trench' ? { ...l, solids: l.solids.filter((q) => q.y0 > DEPTH - 0.1 && q.y0 < 2 && q.mat !== 'dirt') } : l);
     return el;
   }
   if (l.mode === 'bunker' || l.mode === 'depot') {

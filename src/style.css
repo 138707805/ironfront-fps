@@ -8926,7 +8926,7 @@ body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
 }
 /* ---------- v0.18.0: 참호의 안티드론 방어망 ----------
    미니맵 아래로 왼쪽에 계기판 하나가 서고, 장비 단추는 그 곁의 빈 가장자리에 줄을 선다 */
-body:not([data-sub="trench"]) :is(#cuas-hud, #trench-incoming, #trench-edge, .cuas-key),
+body:not([data-sub="trench"]) :is(#trench-legend, #cuas-hud, #trench-incoming, #trench-edge, .cuas-key),
 body:not([data-view="fpv"]) :is(#drone-crosshair, #fpv-feed, #t-fpv-detonate),
 [data-view="fpv"] #hud > :not(#special-hud, #drone-hud, .sys, #banner, #dialogue),
 [data-view="fpv"] #special-hud > :not(.aim, .msg, .warn, #drone-crosshair, #fpv-feed, .foe, #trench-edge),
@@ -8935,6 +8935,55 @@ body:not([data-view="fpv"]) :is(#drone-crosshair, #fpv-feed, #t-fpv-detonate),
 [data-sub="trench"] .slots > :nth-child(n + 3),
 #drone-hud:not([data-fpv]) dl {
   display: none !important;
+}
+/* 일시정지 화면의 지도 범례. 색과 모양은 작은 지도에 그리는 것과 같다. */
+#trench-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  font-weight: 700;
+}
+#trench-legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#trench-legend i {
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  background: #ff4a30;
+}
+#trench-legend :is(.raider, .shell, .strike) {
+  background: none;
+  border: 3px solid #ff4a30;
+  border-radius: 50%;
+}
+#trench-legend .shell {
+  border-color: #ff7a3c;
+  border-width: 2px;
+}
+#trench-legend .strike {
+  border-color: #ffd27c;
+  border-width: 2px;
+}
+#trench-legend .drone {
+  background: linear-gradient(45deg, transparent 40%, #ffd23c 40% 60%, transparent 60%), linear-gradient(-45deg, transparent 40%, #ffd23c 40% 60%, transparent 60%);
+}
+#trench-legend .friend {
+  background: #58b6ff;
+}
+#trench-legend .roof {
+  background: #7fd08a;
+}
+#trench-legend .step {
+  height: 5px;
+  background: #d9b98a;
 }
 #special-hud .cuas {
   top: calc(212px + var(--st));
@@ -9216,15 +9265,16 @@ body #hud #drone-hud[data-fpv] {
 }
 @media (max-width: 760px) {
   #special-hud .cuas {
-    top: calc(186px + var(--st));
+    /* 목표가 두 줄이어도 위의 자료 칸과 떨어져 선다 */
+    top: calc(199px + var(--st));
     left: calc(10px + var(--sl));
-    grid-template-columns: 78px 1fr 1fr;
+    grid-template-columns: 66px 1fr 1fr;
     width: calc(100vw - 20px - var(--sl) - var(--sr));
     padding: 6px 10px 7px;
   }
   .cuas svg {
-    width: 78px;
-    height: 78px;
+    width: 66px;
+    height: 66px;
   }
   #special-hud .cuas [data-testid="cuas-jammer"] {
     grid-column: auto;
@@ -9232,8 +9282,14 @@ body #hud #drone-hud[data-fpv] {
   #special-hud .cuas .gear {
     display: none;
   }
+  .cuas ol {
+    min-height: 0;
+  }
   .cuas li {
     letter-spacing: -0.04em;
+  }
+  .cuas li:nth-child(3) {
+    display: none;
   }
   body #hud #drone-hud[data-fpv] {
     top: calc(118px + var(--st));
@@ -9326,8 +9382,17 @@ body #hud #drone-hud[data-fpv] {
   }
   body[data-sub="trench"]:not([data-view]) #special-hud .warn {
     left: 50%;
-    top: calc(114px + var(--st));
+    /* 상황판의 아랫단과 닿지 않게 */
+    top: calc(126px + var(--st));
     translate: -50% 0;
+  }
+  /* 상황판과 조준선 사이는 한 줄뿐이다. 경고가 뜨면 배너를 접는다. 국면의 이름은 상황판에 있다. */
+  body[data-sub="trench"]:not([data-view]):has(#special-hud > .warn.show:not(#trench-incoming)) #banner {
+    visibility: hidden;
+  }
+  /* 요령 띠가 표적의 이름표 자리에 뜨는 동안에는 이름표를 접는다 */
+  body[data-sub="trench"]:has(#timing-tip:not([hidden])) #special-hud .lock-on b {
+    visibility: hidden;
   }
   body[data-sub="trench"] #special-hud #trench-incoming {
     left: 50%;
@@ -9584,6 +9649,10 @@ body:not(.touch) .sys button[data-label]::after,
   /* 오른쪽의 공격 드론 단추를 비킨다 */
   [data-sub="trench"] :is(#timing-tip, #banner) {
     margin-left: -50px;
+  }
+  /* 드론이 닿기 직전의 경보가 같은 자리의 배너보다 급하다. 파도의 번호는 상황판에 있다. */
+  [data-sub="trench"]:has(#trench-incoming.show) #banner {
+    visibility: hidden;
   }
   [data-view="dogfight"] #rotate-tip {
     top: calc(244px + var(--st));

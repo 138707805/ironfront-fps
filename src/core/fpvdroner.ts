@@ -22,6 +22,8 @@ export const FPV = {
   /** 이 안에 표적이 들면 기폭하라고 알린다. 폭발은 blast까지 닿는다. */
   reach: 8,
   blast: 9,
+  /** 이만큼 붙은 채 부딪히면 저절로 기폭한다 */
+  touch: 4,
   damage: 125,
   fall: 1.7,
   boom: 1.1,
@@ -198,6 +200,8 @@ export class FpvDroner {
       const m = { x: this.vx / this.speed, y: this.vy / this.speed, z: this.vz / this.speed };
       const wall = rayWorld(this.at, m, len + 0.2, solids);
       if (wall?.solid) {
+        // 전차의 차체처럼 적에게 부딪히면 그 자리에서 터진다
+        if (this.alive.some((f) => distTo(this, f) < FPV.touch)) return void this.detonate();
         // 빠르게 박으면 부서지고, 스치면 튕긴다
         if (this.speed > 13 && this.t > 1) return this.lose('wall');
         [this.vx, this.vy, this.vz] = [-this.vx * 0.3, Math.abs(this.vy) * 0.3 + 1, -this.vz * 0.3];

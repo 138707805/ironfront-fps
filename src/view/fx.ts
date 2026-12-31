@@ -339,6 +339,8 @@ export class Fx {
 
   /** 지붕 아래. 솟는 흙기둥과 오래 남는 연기를 내지 않는다. */
   roofed = false;
+  /** 폭발 자국을 얹을 높이와 반지름. 바닥이 평평하지 않은 전장(참호)만 넣는다. */
+  scorch: ((x: number, y: number, z: number) => { y: number; r: number }) | null = null;
   /** big: 드럼통. 불기둥·불티·짙은 연기가 더해진다. k: 멀리서도 보이게 키우는 배율. glow: 둘레를 비추는 빛의 배율. */
   explosion(x: number, y: number, z: number, onGround: boolean, big: boolean, k = 1, glow = 1): void {
     Object.assign(this.blasts[this.blHead]!, { x, y: y + 0.12, z, t: 0, size: big ? 12 : 9 });
@@ -400,7 +402,10 @@ export class Fx {
     this.debris(x, y + 0.2, z, 0, 1, 0, 0x5a4a3c, 12, 0.13 * k, 7);
     if (onGround) this.debris(x, y + 0.2, z, 0, 1.3, 0, 0x3e3026, 14, 0.1 * k, 8, 2.2);
     if (onGround) {
-      this.decal(this.burns, this.burnHead, x, y - 0.06, z, n3.set(0, 1, 0), 4.6);
+      const at = this.scorch?.(x, y, z);
+      const size = Math.min(4.6, (at?.r ?? 2.3) * 2);
+      if (size < 0.7) return;
+      this.decal(this.burns, this.burnHead, x, at?.y ?? y - 0.06, z, n3.set(0, 1, 0), size);
       this.burnHead = (this.burnHead + 1) % SCORCHES;
     }
   }
