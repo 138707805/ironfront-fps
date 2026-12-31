@@ -3287,6 +3287,51 @@ body:not(.touch) #btn-pause {
 #landing-duck-fb.bad {
   color: #ff9a86;
 }
+/* v0.19.0 고속 상륙: 선체와 침수, 실제 초의 카운트다운, 내려선 뒤의 탄막 안내 */
+/* 이름표(data-label)가 단추 이름을 대신한다 */
+:is(#t-landing-pump, #t-landing-duck) > span {
+  display: none;
+}
+#landing-hull {
+  position: relative;
+  padding-bottom: 8px;
+}
+#landing-hull i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  background: linear-gradient(90deg, #6fd3ff calc(var(--flood) * 100%), transparent 0) 0 100% / 100% 2px no-repeat, linear-gradient(90deg, #e8dcc0 calc(var(--hull) * 100%), rgba(246, 236, 216, 0.16) 0);
+}
+#landing-hull.torn :is(b, em) {
+  color: #ff9a86;
+}
+#landing-call:not([hidden]) {
+  font: 900 46px/1 "Arial Black", var(--num);
+  color: var(--amber);
+  animation: landing-call 0.5s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+@keyframes landing-call {
+  0% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+#landing-cover {
+  position: absolute;
+  top: calc(30% + var(--st));
+  left: 50%;
+  translate: -50% 0;
+  padding: 5px 18px 6px;
+  font-size: 17px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(196, 44, 26, 0.86);
+  clip-path: var(--cut);
+}
+#landing-cover.safe {
+  background: rgba(38, 104, 168, 0.86);
+}
 :is(#t-landing-pump, #t-landing-duck) {
   position: absolute;
   display: none;
@@ -9805,5 +9850,17 @@ body:has(#mount-offzone:not([hidden])) #timing-tip {
   .aim.arrive {
     animation: none;
     outline: 3px solid #5dffa0;
+  }
+}
+/* 상륙 연출에서는 위쪽을 출력·선체 판이 쓰므로 팁이 갑판 쪽으로 내려온다 */
+@media (min-aspect-ratio: 1/1) {
+  body.landing #timing-tip {
+    top: 68% !important;
+  }
+}
+/* 넓은 화면에서는 피격 방향 표시와 겹치지 않게 조준선 아래에 둔다 */
+@media (min-width: 761px) and (min-height: 481px) {
+  #landing-cover {
+    top: 61%;
   }
 }

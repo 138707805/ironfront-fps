@@ -1248,6 +1248,14 @@ export class Sound {
     this.click(t, 700, 0.5);
   }
   /** 기관실 배수 펌프 한 번. 박자가 맞으면 물이 빠지고, 어긋나면 헛돈다. */
+  slam(k: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.55 * (0.5 + 0.5 * k), 0, 0.18);
+    this.tone(o, t, 0.34, 'sine', [[0, 96], [0.3, 38]], 1.4, 0.004);
+    this.hiss(o, t, 0.1, 'lowpass', [[0, 900], [0.1, 240]], 1, 0.8);
+    this.hiss(o, t + 0.04, 0.9, 'bandpass', [[0, 1500], [0.2, 2700], [0.9, 900]], 0.75, 0.7, 0.06);
+  }
   pump(ok: boolean): void {
     const t = this.now();
     if (t < 0) return;

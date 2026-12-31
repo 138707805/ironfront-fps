@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CRAFT } from '../core/landing';
 import { ASSAULT, assaultAt, FLASH_K, LANDERS, landerAt, lstRampAt, NO_ASSAULT, rampAt, tracersAt, trooperAt, TROOPERS, type AssaultState } from '../core/landingassault';
+import { farther } from '../core/landingrush';
 import { boatAt, burstsAt, FAR_SHIPS, flashesAt, lstAt, LSTS, PACE, POOL, smokeAt, WAVE_BOATS, WAVE_LOSS } from '../core/landingwave';
 import { lerp } from '../core/math';
 import { flankGeo, TroopView } from './assault';
@@ -187,6 +188,8 @@ export class LandingWaveView {
   private splashes = 0;
   private afloat = 0;
   private state: AssaultState = NO_ASSAULT;
+  /** 물결의 바다가 넓어진 배율 (core/landingrush). 상륙 전선이 켠다. */
+  stretch = 1;
   /** 마지막으로 그린 상륙 시계 */
   clock = 0;
 
@@ -229,12 +232,14 @@ export class LandingWaveView {
       if (k > 0.05) this.wakes.setMatrixAt(this.wakes.count++, m4.compose(pos.set(x, 0.5, z), quat.setFromAxisAngle(size.set(0, 1, 0), yaw), size.set(k * big, 1, (0.6 + 0.4 * k) * big)));
     };
     const { mesh: ramps } = this.ramps;
+    const far = (x: number): number => farther(x, this.stretch);
     const poses = TROOPERS.map((_, i) => trooperAt(i, t));
     this.boats.begin();
     this.ramps.begin();
     this.troops.begin();
     for (let i = 0, seat = 0; i < LANDERS; i++) {
       const p = landerAt(i, t, time);
+      if (i < WAVE_BOATS.length) p.x = far(p.x);
       const from = seat;
       while (TROOPERS[seat]?.lander === i) seat++;
       if (i === WAVE_BOATS.length) this.afloat = this.boats.mesh.count;
@@ -274,10 +279,10 @@ export class LandingWaveView {
 
     const smoke = smokeAt(t, time);
     this.smokes = smoke.length;
-    for (const s of smoke) this.puff(0, s.x, s.y, s.z, s.w, s.h, s.seed, s.k);
+    for (const s of smoke) this.puff(0, s.kind === 'boat' ? far(s.x) : s.x, s.y, s.z, s.w, s.h, s.seed, s.k);
     for (const l of WAVE_LOSS) {
       const p = boatAt(l.boat, t, time);
-      if (p.burning >= 0 && !p.gone) this.puff(2, p.x - 1, p.y + 1.2, p.z, 5.4, 5.8, l.boat, Math.min(1, p.burning * 2));
+      if (p.burning >= 0 && !p.gone) this.puff(2, far(p.x) - 1, p.y + 1.2, p.z, 5.4, 5.8, l.boat, Math.min(1, p.burning * 2));
     }
     if (live) for (const f of flashesAt(t)) this.puff(1, f.x, f.y - f.size / 2, f.z, f.size, f.size, 0, f.k);
     // 총구의 불빛은 남은 판에만 얹는다
@@ -289,7 +294,7 @@ export class LandingWaveView {
     this.splashes = this.splash.count = bursts.length;
     const life = this.splash.geometry.getAttribute('aLife') as THREE.InstancedBufferAttribute;
     bursts.forEach((b, i) => {
-      this.splash.setMatrixAt(i, m4.makeRotationY(b.x * 3).scale(size.setScalar(b.size)).setPosition(b.x, b.y, b.z));
+      this.splash.setMatrixAt(i, m4.makeRotationY(b.x * 3).scale(size.setScalar(b.size)).setPosition(far(b.x), b.y, b.z));
       life.setXY(i, Math.min(0.999, b.age), b.kind === 'sand' ? 1 : b.kind === 'fire' ? 2 : 0);
     });
     this.splash.visible = bursts.length > 0;

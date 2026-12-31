@@ -833,7 +833,7 @@ export class Game {
     const low = this.boat.offshore && this.boat.act.duck.down;
     team.forEach((s, i) => {
       const at = this.landing.place(i, this.squadAt[i]!);
-      Object.assign(s, { x: at.x + x, y: at.y + y, z: at.z + z, height: low && s !== player ? KNEEL : PHYS.height });
+      Object.assign(s, { x: at.x + x, y: at.y + y + this.boat.tilt(at.x + x), z: at.z + z, height: low && s !== player ? KNEEL : PHYS.height });
     });
   }
   /** 90초 대본(boat)이 흐르다가, 끝의 4.6초를 기존 연출(landing)이 맡는다 */
@@ -870,7 +870,9 @@ export class Game {
   }
   private beginAssault(): void {
     this.sound.engine(null);
+    this.sound.rush(null);
     this.placePlayer();
+    this.boat.ashore();
     this.input.clear();
     this.input.lock();
     this.hud.banner(`전선 1 · ${STAGES[0].place}를 점령하세요`, 'ally');
@@ -1752,7 +1754,7 @@ export class Game {
       phase: this.phase,
       mode: this.mode,
       // 대본이 흐르는 동안 craft는 실제 뱃전의 자리다
-      landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT },
+      landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT, rush: this.boat.rushState() },
       landingAct: this.boat.act.state(),
       /** 화면 아래의 키 안내와 첫 진입 팁 */
       guide: this.guide.state(),
@@ -1996,6 +1998,16 @@ export class Game {
     landingQte: (ok = true): boolean => this.boat.judge(ok),
     /** 숙이기를 켜고 끈다. 비우면 뒤집는다. */
     landingDuck: (on?: boolean): boolean => this.boat.duck(on),
+    /** 상륙정의 선체 내구도(0~100)를 정한다. 바다를 건너는 중일 때만 된다. */
+    landingHull: (n: number): boolean => this.boat.offshore && this.boat.wound(n),
+    /** 뱃전을 뚫는다. 펌프 박자 세 번이면 막힌다. */
+    landingBreach: (): boolean => this.boat.offshore && this.boat.tear(),
+    /** 램프 앞의 탄막을 다시 켠다. 상륙이 끝난 해안에서만 된다. */
+    landingStorm: (): boolean => {
+      if (this.phase !== 'playing' || this.mode !== 'landing' || this.landing.active) return false;
+      this.boat.ashore();
+      return this.boat.storm.active;
+    },
     /** 포탄 한 발. 자리를 비우면 바다 어딘가에 떨어진다. */
     triggerShell: (x?: number, z?: number) => {
       if (this.mode !== 'landing') return null;
