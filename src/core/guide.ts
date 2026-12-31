@@ -28,7 +28,7 @@ const SIGHT = '조준 마우스 · 발사 좌클릭/Space · 쌍안경 우클릭
 /** 자리마다의 한 줄. 그 자리에서 듣는 글쇠만 적는다. */
 export const GUIDES: Readonly<Record<GuideId, string>> = {
   infantry: `${FOOT} · ${THROW} · X 분대 명령 · V 정찰 드론 · F 지원/탑승 · ${DASH}`,
-  boat: '둘러보기 마우스 · 숙이기 C · 펌프 Space · 건너뛰기 Enter',
+  boat: '램프가 열리면 WASD 돌격 · 건너뛰기 Enter/Esc',
   naval: '조준 마우스 · 발사 좌클릭/Space · 확대 우클릭 · Esc 일시정지',
   aa: '조준 마우스 · 연사 좌클릭/Space · Esc 일시정지',
   tank: '전진·후진 W S · 회전 A D · 주포 좌클릭/Space · 망원+기관총 우클릭 · 기관총 E · Esc 일시정지',
@@ -94,7 +94,7 @@ const keyed = (when: string, pc: string, touch: string): Tip => ({ pc: `${when} 
 /** 자리마다 딱 한 번, 언제 무엇을 할지 */
 export const TIPS: Readonly<Partial<Record<GuideId, Tip>>> = {
   infantry: same('수류탄 경고가 뜨면 → 달려서 벗어나기'),
-  boat: keyed('「숙여!」가 뜨면', '[C] 숙이기', '[숙이기]'),
+  boat: same('램프가 열리면 → 첫 엄폐물까지 달리기'),
   naval: keyed('표적이 작으면', '[우클릭] 확대', '[확대]'),
   aa: same('노란 고리에 겹치면 → 발사'),
   tank: keyed('장전이 끝나면', '[좌클릭] 주포', '[주포]'),

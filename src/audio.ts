@@ -1,11 +1,12 @@
 import type { AaKind } from './core/aaplayer';
 import type { CoverKind } from './core/layout';
 import { FADE, LoopBank } from './core/loops';
+import { CABIN_CUT, SHOCK } from './core/shellshock';
 import type { WeaponId } from './core/weapons';
 
 type Curve = [time: number, value: number][];
 /** 끊기지 않고 이어지는 소리들. 모두 LoopBank가 만들고 없앤다. */
-type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | 'chopper' | 'fpv' | 'mine' | 'jamgun' | 'truck' | 'ciws' | 'citygun' | 'gategun' | 'depths' | 'propeller' | 'ascent' | `props-${PropKind}`;
+type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | 'chopper' | 'fpv' | 'mine' | 'jamgun' | 'truck' | 'ciws' | 'citygun' | 'gategun' | 'depths' | 'propeller' | 'ascent' | 'carrier' | `props-${PropKind}`;
 /** 프로펠러가 달린 것들. 넷이 어긋나 도는 폭격기, 둘인 수송기, 하나인 전투기. */
 export type PropKind = 'bomber' | 'transport' | 'fighter';
 const PROPS: Record<PropKind, { notes: readonly number[]; beat: number; cut: number; vol: number }> = {
@@ -1650,6 +1651,113 @@ export class Sound {
     f.setValueAtTime(3000 - 2620 * k, t + 0.12);
     f.exponentialRampToValueAtTime(20000, t + 0.6 + 2.4 * k);
     this.tone(this.out(0.07 * k, 0, 0), t + 0.1, 0.8 + 2 * k, 'sine', [[0, 3650], [2.6, 3500]], 1, 0.05);
+  }
+  /* ---------- 상륙돌격차와 쉘쇼크 ---------- */
+  /** 상륙돌격차의 기관. water 1이면 물 위에서 높게 울고, 0이면 궤도가 낮게 덜컹거린다. null이면 끈다. */
+  carrier(water: number | null, load = 1): void {
+    if (water === null) return this.drop('carrier', 0.5);
+    const v = this.loops?.open('carrier', (c, out) => {
+      const m = this.makeMotor(c, out);
+      // 물을 뿜는 추진기: 얇은 회전음과 물살
+      const jet = c.createGain();
+      jet.gain.value = 0;
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 900;
+      band.Q.value = 0.8;
+      this.bed(c).connect(band).connect(jet);
+      const whine = c.createOscillator();
+      whine.type = 'triangle';
+      whine.connect(jet);
+      whine.start();
+      jet.connect(out);
+      return { ...m, jet, whine };
+    });
+    if (!v) return;
+    const at = this.ctx!.currentTime;
+    const { tones, clack, rattle, jet, whine } = v.knobs;
+    v.out.gain.setTargetAtTime(0.16 + 0.14 * load, at, 0.12);
+    tones.forEach((o, i) => o.frequency.setTargetAtTime([31, 46.8, 62.4][i]! * (1 + 1.35 * water + 0.25 * load), at, 0.16));
+    clack.frequency.setTargetAtTime(3 + 10 * load, at, 0.15);
+    rattle.gain.setTargetAtTime(0.9 * (1 - water) * load, at, 0.1);
+    jet.gain.setTargetAtTime(0.34 * water, at, 0.15);
+    whine.frequency.setTargetAtTime(150 + 130 * water, at, 0.2);
+  }
+  /** 닫힌 차체 안: 바깥 소리가 철판에 뭉개진다 */
+  cabin(on: boolean): void {
+    if (!this.ctx) return;
+    const f = this.ears.frequency;
+    const at = this.ctx.currentTime;
+    f.cancelScheduledValues(at);
+    f.setTargetAtTime(on ? CABIN_CUT : 20000, at, on ? 0.05 : 0.12);
+  }
+  /** 궤도가 모래를 밟는 둔탁한 충격: 배 밑에서 올라오는 낮은 쿵과 쓸리는 모래, 덜컹거리는 쇠붙이 */
+  beached(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.9, 0, 0.12);
+    this.tone(o, t, 0.6, 'sine', [[0, 88], [0.12, 46], [0.6, 26]], 1.7, 0.004);
+    this.tone(o, t + 0.34, 0.4, 'sine', [[0, 66], [0.4, 30]], 1.1, 0.006);
+    this.hiss(o, t, 0.16, 'lowpass', [[0, 1300], [0.16, 190]], 1.2, 0.8);
+    this.hiss(o, t + 0.05, 1.7, 'bandpass', [[0, 420], [0.4, 780], [1.7, 260]], 0.8, 0.6, 0.1);
+    for (const [f, d] of [[212, 0.06], [389, 0.13], [640, 0.22]] as const) this.tone(o, t + d, 0.16, 'triangle', [[0, f], [0.16, f * 0.8]], 0.32, 0.002);
+  }
+  /** 후방 램프의 유압: 빗장이 풀리고, 펌프가 울며, 경첩이 비명을 지르다 모래에 떨어진다. sec: 다 내려올 때까지. */
+  hydraulics(sec: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.6, 0, 0.3);
+    for (const [f, d] of [[176, 0.3], [412, 0.22], [905, 0.12]] as const) this.tone(o, t, d, 'triangle', [[0, f], [d, f * 0.82]], 0.8, 0.002);
+    this.hiss(o, t, 0.4, 'highpass', [[0, 5200], [0.4, 1800]], 0.7, 0.7, 0.01);
+    this.tone(o, t + 0.2, sec - 0.2, 'sawtooth', [[0, 88], [0.3, 236], [sec - 0.2, 168]], 0.13, 0.15);
+    this.hiss(o, t + 0.2, sec - 0.2, 'bandpass', [[0, 620], [0.4, 1500], [sec - 0.2, 780]], 0.3, 1.6, 0.15);
+    for (const at of [0.5, 0.95, 1.35]) this.tone(o, t + at, 0.32, 'sawtooth', [[0, 640 + at * 260], [0.14, 910 + at * 180], [0.32, 560]], 0.07, 0.05);
+    for (const [f, d] of [[52, 0.6], [97, 0.5], [243, 0.35]] as const) this.tone(o, t + sec, d, 'triangle', [[0, f], [d, f * 0.75]], 1.1, 0.002);
+    this.hiss(o, t + sec, 0.55, 'lowpass', [[0, 2400], [0.5, 170]], 1.1);
+  }
+  /** 몸 안에서 들리는 소리는 먹먹한 귀를 거치지 않고 곧장 나간다 */
+  private body(gain: number): GainNode {
+    const g = this.ctx!.createGain();
+    g.gain.value = gain;
+    g.connect(this.master);
+    return g;
+  }
+  /** 숨 한 번. out이면 내쉰다. */
+  breath(sec = 0.7, out = true, vol = 0.24, delay = 0): void {
+    const t = this.now();
+    if (t < 0) return;
+    this.hiss(this.body(vol), t + delay, sec, 'bandpass', out ? [[0, 760], [sec, 380]] : [[0, 520], [sec, 1150]], 1, 0.9, sec * (out ? 0.18 : 0.6));
+  }
+  /** 쉘쇼크(core/shellshock): 로우패스로 귀가 먹먹해지고 전장과 무전이 물러난 사이, 심장과 숨과 여린 이명만 남는다 */
+  shellshock(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const { cut, duck, ring, heart, breath } = SHOCK;
+    for (const [p, line] of [[this.ears.frequency, cut], [this.bus.gain, duck]] as const) {
+      p.cancelScheduledValues(t);
+      for (const [at, value] of line) if (at) p.exponentialRampToValueAtTime(value, t + at); else p.setValueAtTime(value, t);
+    }
+    const c = this.ctx!;
+    const g = c.createGain();
+    for (const [at, value] of ring.level) if (at) g.gain.linearRampToValueAtTime(value, t + at); else g.gain.setValueAtTime(value, t);
+    const o = c.createOscillator();
+    o.frequency.value = ring.hz;
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + SHOCK.sec + 0.05);
+    this.track(o);
+    const chest = this.body(0.5);
+    for (const at of heart) this.tone(chest, t + at, 0.16, 'sine', [[0, 74], [0.14, 42]], 1.2, 0.008);
+    for (const b of breath) this.breath(b.sec, b.out, 0.3, b.at);
+  }
+  /** 연출을 건너뛰거나 나갔다: 귀를 바로 연다 */
+  clearEars(): void {
+    if (!this.ctx) return;
+    const at = this.ctx.currentTime;
+    for (const [p, v] of [[this.ears.frequency, 20000], [this.bus.gain, 1]] as const) {
+      p.cancelScheduledValues(at);
+      p.setTargetAtTime(v, at, 0.05);
+    }
   }
   /** 드론의 영상이 끊긴다: 짧고 거친 잡음 */
   signalLost(): void {

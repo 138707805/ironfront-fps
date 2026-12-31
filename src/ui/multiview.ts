@@ -106,8 +106,8 @@ export class MultiviewUi {
       text($('mv-cut').querySelector('b')!, this.names?.code ?? TIDE.code);
       this.caption(cut, 0);
     }
-    $('landing').querySelector('.dawn small')!.textContent = m.active ? (this.names?.name ?? TIDE.name) : '해안 상륙작전';
-    $('landing').querySelector('.dawn b')!.textContent = m.active ? (this.names?.code ?? TIDE.code) : 'OPERATION DAWN';
+    $('landfall').querySelector('.dawn small')!.textContent = m.active ? (this.names?.name ?? TIDE.name) : '해안 상륙작전';
+    $('landfall').querySelector('.dawn b')!.textContent = m.active ? (this.names?.code ?? TIDE.code) : 'OPERATION DAWN';
     this.say('naval', '');
     this.say('aa', '');
   }
