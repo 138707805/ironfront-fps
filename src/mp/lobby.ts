@@ -1,6 +1,8 @@
 import type { MpClient, Reason } from './client';
+import { GUN_IDS, type GunId } from './loadout';
+import { MAP_IDS, type MapId } from './maps2';
 import { normalizeCode, shareLink, TEAM_NAMES } from './protocol';
-import { defaultNick, MAX_PLAYERS } from './roomcore';
+import { defaultNick, hostOf, MAX_PLAYERS } from './roomcore';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 export const NOTICE: Record<Exclude<Reason, 'bad_msg'>, string> = {
@@ -23,6 +25,9 @@ export interface LobbyHooks {
   join(code: string): void;
   /** 방의 큰 단추: 시작, 돌아가기, 다시 하기 */
   go(): void;
+  /** 방장이 맵을, 누구든 제 총을 고른다 */
+  map(id: MapId): void;
+  gear(id: GunId): void;
   /** 로비가 닫혔다. 방에 있었으면 나간다. */
   closed(): void;
 }
@@ -46,6 +51,8 @@ export class MpLobby {
     on('mp-create', () => hooks.create());
     on('mp-copy', () => void this.share());
     on('mp-start', () => hooks.go());
+    for (const id of MAP_IDS) on(`mp-map-${id}`, () => hooks.map(id));
+    for (const id of GUN_IDS) on(`mp-gun-${id}`, () => hooks.gear(id));
     for (const id of ['mp-leave', 'mp-close']) on(id, () => this.dialog.close());
     this.code.addEventListener('input', () => (this.code.value = normalizeCode(this.code.value)));
     $('mp-join-form').addEventListener('submit', (e) => {
@@ -130,7 +137,21 @@ export class MpLobby {
     this.start.textContent = room.phase === 'playing' ? '전투로 돌아가기' : room.phase === 'ended' ? '다시 하기' : '전투 시작';
     this.start.disabled = client.conn !== 'connected' || (room.phase === 'lobby' && (!ready || counting));
     $('mp-hint').textContent = room.phase === 'playing' ? '전투가 벌어지고 있습니다' : room.phase === 'ended' ? '판이 끝났습니다. 다시 하기를 누르면 모두 로비로 돌아옵니다' : ready ? '누구든 전투 시작을 누르면 3초 뒤에 시작합니다' : '한 명이 더 들어오면 시작할 수 있습니다. 코드나 링크를 보내 주세요';
+    this.setup(counting);
     this.count(counting ? client.countdown : 0);
+  }
+  /** 맵과 무기. 옛 서버의 방에는 맵이 없으니 칸을 감춘다. */
+  private setup(counting: boolean): void {
+    const { players, me, room, conn } = this.client;
+    $('mp-setup').hidden = !room!.map;
+    const host = hostOf(players);
+    for (const id of MAP_IDS) {
+      const b = $<HTMLButtonElement>(`mp-map-${id}`);
+      b.setAttribute('aria-pressed', String(room!.map === id));
+      b.disabled = !me || host !== me || counting || room!.phase !== 'lobby' || conn !== 'connected';
+    }
+    $('mp-map-note').textContent = !host ? '' : host === me ? '내가 방장입니다. 맵을 고를 수 있습니다' : `방장 ${host.name}님이 맵을 고릅니다`;
+    for (const id of GUN_IDS) $(`mp-gun-${id}`).setAttribute('aria-pressed', String(me?.w === id));
   }
   /** 3-2-1. 세는 동안에만 시계를 돌린다. */
   private count(left: number): void {

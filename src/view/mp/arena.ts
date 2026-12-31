@@ -1,29 +1,29 @@
 import * as THREE from 'three';
-import { EVENING, type Environment } from '../../core/environment';
-import { fitFov, mulberry32, type Vec3 } from '../../core/math';
+import { fitFov, type Vec3 } from '../../core/math';
 import type { Pose } from '../../mp/interp';
-import { ARENA, EYE, type Block, type Prop, type Shot } from '../../mp/match';
+import type { Gun, GunId } from '../../mp/loadout';
+import type { MapId } from '../../mp/maps2';
+import { EYE, type Shot } from '../../mp/match';
+import { zoomFov } from '../../mp/motion';
 import type { TeamNo } from '../../mp/protocol';
-import { HALF, SPAWNS } from '../../mp/roomcore';
 import { makeSky, setAir, SUN } from '../atmosphere';
-import { addSurface, GeoBuilder, shadowRange } from '../build';
-import { bagGeo, crateGeo } from '../covers';
+import { GeoBuilder } from '../build';
 import { Figures, type Garb } from '../figures';
 import { Fx } from '../fx';
 import { canvasTexture } from '../textures';
+import { HandsView, SideArms, type Grip } from './guns';
+import { buildStage, stageOf } from './stage';
 
-/** 해가 조금 높은 저녁. 낮은 담벼락 안이라 그림자가 마당을 다 덮지 않게 한다. */
-const LIGHT: Environment = { ...EVENING, label: '참호 마당', sunY: 0.62, fog: 0.0022, lowFog: 0.001, ambient: { ...EVENING.ambient, power: 0.8 }, sky: { ...EVENING.sky, top: 0xb9c6f4, power: 2.2 }, sun: { color: 0xffcf9c, power: 3.7 } };
 const FOV = 74;
 /** 멀리서도 편을 가를 수 있게 팔띠뿐 아니라 옷과 철모까지 다르게 입힌다 */
 const GARBS: readonly [Garb, Garb] = [
   { cloth: 0x3f6d9c, vest: 0x21354a, helmet: 0x2c62a0, accent: 0x5cc0ff },
   { cloth: 0x9c553a, vest: 0x45211a, helmet: 0xa83a28, accent: 0xff7a4a },
 ];
-const TEAM_HEX = [0x4fb0ff, 0xff5b45] as const;
-const [PLANK, PLANK2, POST, STONE, STONE2, EARTH, IRON, SKIN] = [0x8a6540, 0x74532f, 0x4e3822, 0x8d877c, 0x6f6a61, 0x6a5136, 0x2b2f35, 0xc99871];
-const BAG = { w: 0.6, h: 0.235, d: 0.36 };
+const [IRON, SKIN] = [0x2b2f35, 0xc99871];
+const NADES = 8;
 const dummy = new THREE.Object3D();
+const right = new THREE.Vector3();
 const muzzle = new THREE.Vector3();
 
 export interface Seen extends Pose {
@@ -35,93 +35,17 @@ export interface Seen extends Pose {
   stride: number;
   /** 쓰러진 정도 0..1 */
   fall: number;
+  /** 맵을 고른 방에서 든 총과, 질주하는지 */
+  gun?: GunId;
+  run?: boolean;
 }
-const each = (prop: Prop, f: (b: Block, w: number, d: number, x: number, z: number) => void): void =>
-  ARENA.forEach((b) => b.prop === prop && f(b, b.x1 - b.x0, b.z1 - b.z0, (b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2));
-
-/** 움직이지 않는 것 전부: 담, 참호 벽, 벙커, 깃발. 지오메트리 하나로 합친다. */
-function yardGeo(): THREE.BufferGeometry {
-  const rng = mulberry32(0x3a7);
-  const b = new GeoBuilder(true);
-  each('edge', (s, w, d, x, z) => {
-    const long = Math.max(w, d);
-    const along = w > d;
-    b.b(x, 1.4, z, w, 2.8, d, STONE).b(x, 2.9, z, w + (along ? 0 : 0.16), 0.2, d + (along ? 0.16 : 0), STONE2);
-    for (let i = 0.75; i < long; i += 3.6) b.b(along ? s.x0 + i : x, 1.55, along ? z : s.z0 + i, along ? 0.5 : w + 0.24, 3.1, along ? d + 0.24 : 0.5, STONE2);
-  });
-  each('trench', (s, w, d, x, z) => {
-    const along = w > d;
-    const long = Math.max(w, d);
-    b.b(x, 1.05, z, w - 0.16, 2.1, d - 0.16, EARTH);
-    // 널빤지를 켜켜이 대고 기둥을 세운다
-    for (let y = 0.2; y < 2.1; y += 0.42) b.b(x, y, z, w - (along ? 0.06 : 0.02), 0.37, d - (along ? 0.02 : 0.06), rng() < 0.5 ? PLANK : PLANK2);
-    for (let i = 0.12; i < long + 0.1; i += (long - 0.24) / Math.max(1, Math.round(long / 1.7))) b.b(along ? s.x0 + i : x, 1.1, along ? z : s.z0 + i, along ? 0.16 : w + 0.1, 2.2, along ? d + 0.1 : 0.16, POST);
-  });
-  each('bags', (s, w, d, x, z) => b.b(x, s.y1 / 2 - 0.06, z, w - 0.3, s.y1 - 0.2, d - 0.3, 0x6d5a38));
-  each('bunker', (s, w, d, x, z) => {
-    b.b(x, 0.95, z, w, 1.9, d, STONE).b(x, 2.08, z, w + 0.24, 0.44, d + 0.24, STONE2);
-    // 총안과 철문
-    for (const k of [-1, 1]) b.b(x + k * (w / 2), 1.35, z, 0.05, 0.26, d - 1.1, 0x14161a).b(x, 1.35, z + k * (d / 2), w - 1.4, 0.26, 0.05, 0x14161a).b(x + k * 1.2, 3.4, z + k * 0.7, 0.06, 2.3, 0.06, IRON);
-    b.b(x, 4.45, z, 2.6, 0.04, 0.04, IRON, 0, 0.5);
-    void s;
-  });
-  // 진영마다 담에 건 깃발과 바닥의 발판. 어느 쪽이 우리 자리인지 한눈에 보인다.
-  for (const t of [0, 1] as const) {
-    const side = t ? 1 : -1;
-    for (const z of [-6, 0, 6]) b.b(side * (HALF - 0.05), 1.95, z, 0.05, 1.5, 1, TEAM_HEX[t]).b(side * (HALF - 0.09), 1.95, z, 0.05, 0.22, 1, 0xf2ead8);
-    for (const p of SPAWNS[t]) for (let i = -3; i <= 3; i++) b.b(p.x + i * 0.32, 0.03, p.z, 0.26, 0.05, 1.7, i % 2 ? PLANK : PLANK2, 0, rng() * 0.06 - 0.03);
-  }
-  for (let i = 0; i < 26; i++) {
-    const [x, z] = [(rng() * 2 - 1) * (HALF - 2), (rng() * 2 - 1) * (HALF - 2)];
-    b.b(x, 0.02, z, 0.3 + rng() * 0.9, 0.05, 0.18, rng() < 0.5 ? PLANK2 : EARTH, 0, rng() * 3);
-  }
-  // 담 너머로 보이는 무너진 굴뚝과 망루
-  for (const [x, z, h] of [[-26, -30, 11], [31, -24, 8], [24, 33, 12], [-34, 22, 9]] as const) b.b(x, h / 2, z, 2.4, h, 2.4, STONE2).b(x + 0.4, h + 0.5, z, 1.3, 1.4, 2.2, STONE).b(x + 3.4, h * 0.3, z + 1, 5.2, h * 0.6, 4, STONE2);
-  return b.build();
+/** 내 눈. 맵을 고른 방이면 눈높이와 든 총까지 온다. */
+export interface Eye extends Pose {
+  fall: number;
+  pace: number;
+  eyeY?: number;
+  grip?: Grip & { zoom: number };
 }
-/** 모래주머니의 자리: 반 개씩 어긋나게 쌓는다 */
-function bagSpots(): THREE.Matrix4[] {
-  const rng = mulberry32(0x5b1);
-  const out: THREE.Matrix4[] = [];
-  const lay = (x0: number, z0: number, x1: number, z1: number, y0: number, rows: number, depth: number): void => {
-    const along = x1 - x0 > z1 - z0;
-    const long = along ? x1 - x0 : z1 - z0;
-    const wide = along ? z1 - z0 : x1 - x0;
-    const n = Math.floor(long / BAG.w);
-    for (let r = 0; r < rows; r++) for (let q = 0; q < depth; q++) for (let i = 0; i < n - (r % 2); i++) {
-      const a = (long - n * BAG.w) / 2 + BAG.w * (i + 0.5 + (r % 2) / 2);
-      const c = depth > 1 ? BAG.d / 2 + q * (wide - BAG.d) / (depth - 1) : wide / 2;
-      dummy.position.set(along ? x0 + a : x0 + c, y0 + BAG.h * (r + 0.5), along ? z0 + c : z0 + a);
-      dummy.rotation.set(0, (along ? 0 : Math.PI / 2) + (rng() - 0.5) * 0.24, 0);
-      dummy.scale.setScalar(0.96 + rng() * 0.12);
-      dummy.updateMatrix();
-      out.push(dummy.matrix.clone());
-    }
-  };
-  each('bags', (s) => lay(s.x0, s.z0, s.x1, s.z1, 0, 5, 2));
-  each('trench', (s) => lay(s.x0, s.z0, s.x1, s.z1, 2.12, 1, 1));
-  return out;
-}
-/** 짓밟힌 흙바닥. 스폰에서 벙커로 난 길이 밝다. */
-const mud = (): THREE.CanvasTexture => canvasTexture(512, 512, (c) => {
-  const rng = mulberry32(0x91c);
-  c.fillStyle = '#86694a';
-  c.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 420; i++) {
-    c.fillStyle = `rgba(${rng() < 0.5 ? '58,42,28' : '176,146,104'},${0.05 + rng() * 0.1})`;
-    c.beginPath();
-    c.ellipse(rng() * 512, rng() * 512, 6 + rng() * 46, 4 + rng() * 20, rng() * 3, 0, 7);
-    c.fill();
-  }
-  c.strokeStyle = 'rgba(190,160,118,.16)';
-  c.lineWidth = 34;
-  for (const s of [-1, 1]) for (const k of [-1, 1]) {
-    c.beginPath();
-    c.moveTo(256 + s * 220, 256 + k * 56);
-    c.quadraticCurveTo(256 + s * 120, 256 + k * 190, 256, 256 + k * 90);
-    c.stroke();
-  }
-});
 /** 화면에 들고 있는 소총. 벽에 붙어도 파묻히지 않게 깊이를 앞쪽으로 눌러 그린다. */
 function gunMesh(team: TeamNo): THREE.Mesh {
   const sleeve = GARBS[team].vest;
@@ -163,72 +87,61 @@ export class ArenaView {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly fx = new Fx();
-  private readonly teams = GARBS.map((g) => new Figures(2, g, 0x1a1c20)) as [Figures, Figures];
+  private readonly teams: [Figures, Figures];
   private readonly tags = new Map<string, { key: string; sprite: THREE.Sprite }>();
-  private readonly gun: THREE.Mesh;
+  /** 옛 규칙의 총 한 자루, 또는 맵을 고른 방의 다섯 자루 */
+  private readonly gun: THREE.Mesh | null = null;
+  private readonly hands: HandsView | null = null;
+  private readonly arms: SideArms | null = null;
+  private readonly lobbed = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.09, 1), new THREE.MeshLambertMaterial({ color: 0x4d5a3a, emissive: 0x3a2410 }), NADES);
   private readonly time = { value: 0 };
   private kick = 0;
   private sway = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement, team: TeamNo, private readonly mobile: boolean) {
+  constructor(private readonly canvas: HTMLCanvasElement, team: TeamNo, private readonly mobile: boolean, map: MapId | null = null) {
+    const stage = stageOf(map);
+    const { light } = stage;
+    const span = stage.half * 1.5;
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = LIGHT.exposure;
+    r.toneMappingExposure = light.exposure;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
-    setAir(LIGHT);
+    setAir(light);
 
     const { scene } = this;
+    this.teams = [new Figures(2, GARBS[0], 0x1a1c20, !!map), new Figures(2, GARBS[1], 0x1a1c20, !!map)];
     scene.fog = new THREE.Fog(0xffffff);
     scene.add(makeSky(this.time), this.fx.group, ...this.teams.map((t) => t.group));
-    const sun = new THREE.DirectionalLight(LIGHT.sun.color, LIGHT.sun.power);
+    const sun = new THREE.DirectionalLight(light.sun.color, light.sun.power);
     sun.position.copy(SUN).multiplyScalar(60);
     sun.castShadow = true;
     sun.shadow.mapSize.setScalar(mobile ? 1024 : 2048);
-    Object.assign(sun.shadow.camera, { left: -27, right: 27, top: 27, bottom: -27, near: 5, far: 130 });
+    Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 5, far: 130 });
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.05;
     sun.shadow.intensity = 0.85;
-    const fill = new THREE.DirectionalLight(LIGHT.fill.color, LIGHT.fill.power);
+    const fill = new THREE.DirectionalLight(light.fill.color, light.fill.power);
     fill.position.set(-0.7, 0.45, 0.6);
-    scene.add(sun, fill, new THREE.HemisphereLight(LIGHT.sky.top, LIGHT.sky.ground, LIGHT.sky.power), new THREE.AmbientLight(LIGHT.ambient.color, LIGHT.ambient.power));
+    scene.add(sun, fill, new THREE.HemisphereLight(light.sky.top, light.sky.ground, light.sky.power), new THREE.AmbientLight(light.ambient.color, light.ambient.power));
 
-    const wood = new THREE.MeshLambertMaterial({ vertexColors: true });
-    addSurface(wood, false, !mobile);
-    const dirt = new THREE.MeshStandardMaterial({ map: mud(), roughness: 0.95 });
-    addSurface(dirt, true, !mobile);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2 + 2, HALF * 2 + 2).rotateX(-Math.PI / 2), dirt);
-    const yard = new THREE.Mesh(yardGeo(), wood);
-    yard.castShadow = true;
-    const spots = bagSpots();
-    const bag = bagGeo();
-    const bags = new THREE.InstancedMesh(bag.geo, new THREE.MeshLambertMaterial({ vertexColors: true }), spots.length);
-    spots.forEach((m, i) => bags.setMatrixAt(i, m));
-    shadowRange(bags, bag.main, bag.shadow, bag.main);
-    const boxes = ARENA.filter((b) => b.prop === 'crate');
-    const crates = new THREE.InstancedMesh(crateGeo(), wood, boxes.length);
-    boxes.forEach((b, i) => {
-      dummy.position.set((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2);
-      dummy.rotation.set(0, (i % 4) * (Math.PI / 2), 0);
-      dummy.scale.setScalar(b.y1 / 1.02);
-      dummy.updateMatrix();
-      crates.setMatrixAt(i, dummy.matrix);
-    });
-    bags.castShadow = crates.castShadow = true;
-    for (const m of [ground, yard, bags, crates]) {
-      m.receiveShadow = true;
-      scene.add(m);
-    }
-    this.gun = gunMesh(team);
-    this.camera.add(this.gun);
+    scene.add(...buildStage(stage, mobile), this.lobbed);
+    this.lobbed.count = 0;
+    this.lobbed.frustumCulled = false;
+    if (map) {
+      this.hands = new HandsView();
+      this.arms = new SideArms(4);
+      scene.add(this.arms.group);
+      this.camera.add(this.hands.root);
+    } else this.camera.add((this.gun = gunMesh(team)));
     this.camera.rotation.order = 'YXZ';
     scene.add(this.camera);
   }
 
   /** 총구의 자리. 궤적이 눈이 아니라 총에서 나간다. */
   private get tip(): THREE.Vector3 {
-    return this.gun.localToWorld(muzzle.set(0, 0.01, -0.84));
+    return this.hands ? this.hands.muzzle(muzzle) : this.gun!.localToWorld(muzzle.set(0, 0.01, -0.84));
   }
   /** 내가 쏜 한 발 */
   shoot(s: Shot): void {
@@ -237,6 +150,44 @@ export class ArenaView {
     this.fx.muzzle(p, 0.42, 9);
     this.fx.tracerLine(p, s.at, 0xffe0a0);
     this.land(s);
+  }
+  /** 다섯 자루의 한 발. 산탄이면 알마다 궤적이 난다. */
+  fire(shots: readonly Shot[], g: Gun, feet: { x: number; y: number; z: number; vx: number; vz: number }): void {
+    const p = this.tip.clone();
+    this.hands!.fired();
+    // 스코프 안에서는 총구가 보이지 않는다
+    const seen = this.hands!.root.visible;
+    this.fx.muzzle(p, seen ? (g.key === 'shotgun' ? 0.6 : g.key === 'pistol' ? 0.26 : 0.4) : 0, 9);
+    right.setFromMatrixColumn(this.camera.matrixWorld, 0);
+    if (seen) this.fx.casing(g.id, p.clone().lerp(this.camera.position, 0.55).addScaledVector(right, 0.06), right, feet, feet.y);
+    shots.forEach((s, i) => {
+      if (i % 3 === 0) this.fx.tracerLine(p, s.at, 0xffe0a0, g.key === 'dmr' ? 1.5 : 1);
+      this.land(s);
+    });
+  }
+  /** 남이 다섯 자루로 쏜 한 발 */
+  volley3(from: Vec3, d: Vec3, shots: readonly Shot[], team: TeamNo): void {
+    this.volley(from, d, shots[0]!, team);
+    for (const s of shots.slice(1)) this.land(s);
+  }
+  threw(): void {
+    this.hands?.threw();
+  }
+  /** 날아가는 수류탄들. 꽁무니에 옅은 연기를 단다. */
+  nades(list: readonly Vec3[], dt: number): void {
+    this.lobbed.count = Math.min(NADES, list.length);
+    for (let i = 0; i < this.lobbed.count; i++) {
+      const { x, y, z } = list[i]!;
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(this.time.value * 9, i, 0);
+      dummy.updateMatrix();
+      this.lobbed.setMatrixAt(i, dummy.matrix);
+      if ((this.time.value * 25) % 1 < dt * 25) this.fx.emit({ x, y, z, life: 0.5, size: 0.12, grow: 1.4, color: 0xe8dcc6, alpha: 0.4, drag: 2 });
+    }
+    this.lobbed.instanceMatrix.needsUpdate = true;
+  }
+  boom({ x, y, z }: Vec3, onGround: boolean): void {
+    this.fx.explosion(x, y, z, onGround, false, 0.8);
   }
   /** 남이 쏜 한 발 */
   volley(from: Vec3, d: Vec3, s: Shot, team: TeamNo): void {
@@ -250,8 +201,8 @@ export class ArenaView {
     else if (id) this.fx.impact(at.x, at.y, at.z, 0, 0.4, 0, 'flesh');
   }
   /** 쓰러진 자리의 먼지 */
-  down(x: number, z: number): void {
-    for (let i = 0; i < 6; i++) this.fx.emit({ x, y: 0.3, z, vx: Math.sin(i) * 1.4, vy: 0.5, vz: Math.cos(i) * 1.4, life: 0.8, size: 0.4, grow: 1.4, color: 0xb99765, alpha: 0.4, drag: 3 });
+  down(x: number, z: number, y = 0): void {
+    for (let i = 0; i < 6; i++) this.fx.emit({ x, y: y + 0.3, z, vx: Math.sin(i) * 1.4, vy: 0.5, vz: Math.cos(i) * 1.4, life: 0.8, size: 0.4, grow: 1.4, color: 0xb99765, alpha: 0.4, drag: 3 });
   }
 
   resize(): void {
@@ -260,28 +211,44 @@ export class ArenaView {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.mobile ? 1.5 : 2));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.fov = fitFov(FOV, w / h);
+    this.zoom(1);
+  }
+  private zoom(k: number): void {
+    this.camera.fov = fitFov(zoomFov(FOV, k, 1), this.camera.aspect);
     this.camera.updateProjectionMatrix();
   }
   /** eye: 눈의 자리와 방향. fall: 쓰러진 정도. pace: 걷는 빠르기 0..1. foe: 상대 팀. */
-  draw(dt: number, eye: Pose & { fall: number; pace: number }, others: readonly Seen[], mine: TeamNo): void {
+  draw(dt: number, eye: Eye, others: readonly Seen[], mine: TeamNo): void {
     this.time.value += dt;
     this.kick = Math.max(0, this.kick - dt * 9);
     this.sway += dt * 9 * eye.pace;
-    const { camera, gun, teams } = this;
-    camera.position.set(eye.x, EYE - eye.fall * 1.15 + Math.sin(this.sway * 2) * 0.02 * eye.pace, eye.z);
+    const { camera, gun, hands, arms, teams } = this;
+    const { grip } = eye;
+    camera.position.set(eye.x, Math.max((eye.y ?? 0) + 0.35, (eye.eyeY ?? EYE) - eye.fall * 1.15) + Math.sin(this.sway * 2) * 0.02 * eye.pace * (1 - (grip?.ads ?? 0)), eye.z);
     camera.rotation.set(eye.pitch + this.kick * 0.012, eye.yaw, eye.fall * 0.9);
-    gun.visible = eye.fall < 0.2;
-    gun.position.set(0.2 + Math.sin(this.sway) * 0.012 * eye.pace, -0.2 - eye.fall - Math.abs(Math.cos(this.sway)) * 0.012 * eye.pace, -0.5 + this.kick * 0.055);
-    gun.rotation.set(this.kick * 0.05, 0.035, 0);
+    if (gun) {
+      gun.visible = eye.fall < 0.2;
+      gun.position.set(0.2 + Math.sin(this.sway) * 0.012 * eye.pace, -0.2 - eye.fall - Math.abs(Math.cos(this.sway)) * 0.012 * eye.pace, -0.5 + this.kick * 0.055);
+      gun.rotation.set(this.kick * 0.05, 0.035, 0);
+    }
+    if (hands && grip) {
+      this.zoom(grip.zoom);
+      hands.update(grip, dt, camera.fov, camera.aspect);
+      hands.root.visible &&= eye.fall < 0.2;
+    }
     camera.updateMatrixWorld(true);
 
     for (const t of teams) t.begin();
+    arms?.begin();
     for (const p of others) {
-      teams[p.team].put({ x: p.x, y: 0, z: p.z, yaw: p.yaw, aim: p.pitch, stride: p.stride, fall: p.fall });
+      // 앉은 키가 맞는 상자와 같아지게 낮춘다. 조준하면 총을 눈까지 올리고, 달리면 내린다.
+      const c = p.c ?? 0;
+      const held = teams[p.team].put({ x: p.x, y: (p.y ?? 0) - c * 0.39, z: p.z, yaw: p.yaw, aim: p.run ? -0.75 : p.pitch - (p.gun ? 0.16 * (1 - (p.a ?? 0)) : 0), stride: p.stride, fall: p.fall, sit: c });
+      if (held && p.gun) arms?.put(p.gun, held);
       this.tag(p, p.team !== mine);
     }
     for (const t of teams) t.end();
+    arms?.end();
     for (const [id, t] of this.tags) if (!others.some((p) => p.id === id)) this.dropTag(id, t.sprite);
     this.fx.update(dt, camera, this.renderer.domElement.height);
     this.renderer.render(this.scene, camera);
@@ -301,7 +268,7 @@ export class ArenaView {
     sprite.visible = p.alive;
     // 멀어져도 읽히게 조금씩 키운다
     const k = Math.max(1, Math.hypot(p.x - this.camera.position.x, p.z - this.camera.position.z) / 9);
-    sprite.position.set(p.x, 2.08 + 0.12 * k, p.z);
+    sprite.position.set(p.x, (p.y ?? 0) + 2.08 - (p.c ?? 0) * 0.75 + 0.12 * k, p.z);
     sprite.scale.set(1.5 * k, 0.375 * k, 1);
   }
   private dropTag(id: string, s: THREE.Sprite): void {

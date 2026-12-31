@@ -20,7 +20,7 @@ const SLEEVE = 0x566a7e;
 const SLEEVE2 = 0x44566a;
 const ORANGE = 0xff8a2a;
 
-interface Rig {
+export interface Rig {
   root: THREE.Group;
   mag: THREE.Object3D;
   /** 발사 시 뒤로 밀리는 노리쇠/펌프 */
@@ -42,7 +42,7 @@ interface Rest {
 
 const WHITE = new THREE.Color(0xffffff);
 /** 모서리가 깎인 듯 빛을 받는 부품 빌더 */
-const gb = (): GeoBuilder => new GeoBuilder(false, 0.4);
+export const gb = (): GeoBuilder => new GeoBuilder(false, 0.4);
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
 // 차가운 회색은 강철로 본다: 매끈하고 하늘을 비춘다. 따뜻한 색(나무·장갑)과 짙은 색(소매·폴리머)은 무광으로 남는다.
 mat.onBeforeCompile = (s) => {
@@ -54,14 +54,14 @@ mat.onBeforeCompile = (s) => {
     .replace('#include <metalnessmap_fragment>', /* glsl */ `#include <metalnessmap_fragment>
       metalnessFactor = gSteel * mix(0.35, 0.9, smoothstep(0.05, 0.25, gHi));`);
 };
-const mesh = (b: GeoBuilder, parent: THREE.Object3D): THREE.Mesh => {
+export const mesh = (b: GeoBuilder, parent: THREE.Object3D): THREE.Mesh => {
   const m = new THREE.Mesh(b.build(), mat);
   parent.add(m);
   return m;
 };
 
 /** 총과 함께만 움직이는 오른손을 총몸 지오메트리에 합쳐 드로우콜을 줄인다. */
-function weld(root: THREE.Group, hand: THREE.Mesh): void {
+export function weld(root: THREE.Group, hand: THREE.Mesh): void {
   const body = root.children[0] as THREE.Mesh;
   hand.updateMatrix();
   body.geometry = mergeGeometries([body.geometry, hand.geometry.applyMatrix4(hand.matrix)]);
@@ -82,7 +82,7 @@ function hand(right: boolean): GeoBuilder {
   return b;
 }
 
-function rifle(): Rig {
+export function rifle(): Rig {
   const root = new THREE.Group();
   const b = gb();
   // 몸통, 총몸 상·하부
@@ -171,7 +171,7 @@ function bottle(): { root: THREE.Group; wick: THREE.Mesh } {
 }
 
 /** 팔뚝+소매가 화면 아래로 빠지도록 기울인 손 */
-function arm(right: boolean, pitch: number, yaw: number): THREE.Mesh {
+export function arm(right: boolean, pitch: number, yaw: number): THREE.Mesh {
   const b = hand(right);
   const at = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).setPosition(right ? 0.03 : -0.03, -0.012, 0.03);
   const p = new THREE.Vector3();
@@ -205,7 +205,7 @@ function reticle(): THREE.CanvasTexture {
   });
 }
 
-function dmr(): Rig {
+export function dmr(): Rig {
   const root = new THREE.Group();
   const G = 0x59664a;
   const G2 = 0x465139;
@@ -249,7 +249,7 @@ function dmr(): Rig {
   return { root, mag, bolt, left, muzzle: new THREE.Vector3(0, 0.002, -0.79), sight: new THREE.Vector3(0, 0.092, 0), hip: new THREE.Vector3(0.155, -0.175, -0.46), adsZ: -0.2, kick: 0.06 };
 }
 
-function shotgun(): Rig {
+export function shotgun(): Rig {
   const root = new THREE.Group();
   const W = 0xa0592c;
   const W2 = 0x7f4522;
@@ -285,7 +285,7 @@ function shotgun(): Rig {
 }
 
 /** VP-9: 짧은 총열, 앞쪽 탄창, 접이식 골조 개머리판. 가늠자 구멍 속에 가늠쇠가 정확히 겹친다. */
-function smg(): Rig {
+export function smg(): Rig {
   const root = new THREE.Group();
   const P = 0x3d5a66;
   const P2 = 0x2e4650;
