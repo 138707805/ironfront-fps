@@ -8,6 +8,9 @@ import { clamp, dirFromAngles, lerp, smooth, wrapAngle, yawTo, type Rng, type Te
 import { PATROLS, SITE, TOWER, TRAIL_LEN, TRAIL_STOPS, trailAt } from './mountmap';
 import type { OffZone, ZoneEvent } from './offzone';
 import { makeBody } from './physics';
+import { PLANT } from './plantmotion';
+import { RAID, type Raid, type RaidEvent } from './raid';
+import type { HeloFight, HeloGunEvent } from './heloguns';
 import type { Mission, Sim } from './sim';
 import { blocked, type Land, type Solid, type Solids } from './solids';
 import { BOMB } from './stealth';
@@ -48,8 +51,8 @@ export const MOUNT = {
 } as const;
 export type MountPhase = 'drop' | 'infil' | 'exfil' | 'done' | 'failed';
 export type HeloState = 'none' | 'inbound' | 'hover' | 'landing' | 'ready' | 'lift' | 'away';
-export type MountFail = 'down' | 'lockdown' | 'launch' | 'spent' | 'late' | 'crash' | 'shot';
-export const FAIL_TEXT: Record<MountFail, string> = { down: '쓰러졌습니다', lockdown: '탄약고가 봉쇄됐습니다', launch: '발사대가 미사일을 쐈습니다', spent: '남은 출격이 없습니다', late: '퇴출 시간이 지나 헬기가 떠났습니다', crash: '낙하산을 펴지 못하고 추락했습니다', shot: '강하 중 대공 사격에 쓰러졌습니다' };
+export type MountFail = 'down' | 'lockdown' | 'launch' | 'spent' | 'late' | 'crash' | 'shot' | 'downed';
+export const FAIL_TEXT: Record<MountFail, string> = { down: '쓰러졌습니다', lockdown: '탄약고가 봉쇄됐습니다', launch: '발사대가 미사일을 쐈습니다', spent: '남은 출격이 없습니다', late: '퇴출 시간이 지나 헬기가 떠났습니다', crash: '낙하산을 펴지 못하고 추락했습니다', shot: '강하 중 대공 사격에 쓰러졌습니다', downed: '퇴출 헬기가 격추됐습니다' };
 export type MountEvent =
   | { t: 'canopy' }
   | { t: 'lost' }
@@ -64,6 +67,9 @@ export type MountEvent =
   | { t: 'zone'; e: ZoneEvent }
   | { t: 'car'; e: GetawayEvent }
   | { t: 'cover'; from: Vec3; to: Vec3 }
+  // 여러 단계로 늘린 임무와 헬기의 교전
+  | { t: 'raid'; e: RaidEvent }
+  | { t: 'gun'; e: HeloGunEvent }
   // 탄약고
   | { t: 'planting' }
   | { t: 'planted' }
@@ -119,6 +125,27 @@ export const RADIO = {
   gone: ['하늘눈', '추격을 따돌렸다. 매-1 이탈.'],
   crash: ['하늘눈', '매-1 신호 끊김. 매-1!'],
   shot: ['하늘눈', '매-1 피격! 응답하라!'],
+  downed: ['기장', '꼬리를 맞았다! 떨어진다!'],
+  // 여러 단계로 늘린 임무
+  recon: ['하늘눈', '먼저 훑어라. 적과 표적을 표식하라.'],
+  sabotage: ['하늘눈', '표식 확인. 눈과 귀부터 끊어라.'],
+  unlocked: ['하늘눈', '자물쇠가 풀렸다. 탄약고로 가라.'],
+  early: ['매-1', '발사대 발견. 레이더부터 끊겠다.'],
+  skies: ['하늘눈', '하늘이 열렸다. 발사대를 비춰라.'],
+  counter: ['하늘눈', '증원이 몰려온다. 버티거나 따돌려라.'],
+  broken: ['하늘눈', '추격이 끊겼다. 헬기가 뜬다.'],
+  relay: ['매-1', '중계기 침묵. 놈들 무전이 끊겼다.'],
+  dark: ['매-1', '발전기 정지. 등불이 꺼졌다.'],
+  radar: ['매-1', '방공 레이더 파괴. 하늘이 비었다.'],
+  intel: ['매-1', '지도 확보. 증원 길목을 알았다.'],
+  aadown: ['매-1', '대공 진지 하나를 껐다.'],
+  wave: ['하늘눈', '증원 접근. 엄폐하고 맞아라.'],
+  hidden: ['매-1', '흔적을 치웠다.'],
+  rollcall: ['하늘눈', '응답 없는 초소로 순찰이 간다.'],
+  corpse: ['하늘눈', '시체가 발견됐다! 서둘러라.'],
+  scoutup: ['매-1', '정찰 드론을 띄운다.'],
+  gunner: ['기장', '땅에서 쏜다! 문의 총을 잡아라!'],
+  swept: ['기장', '조용해졌다. 그대로 빠진다.'],
 } as const satisfies Record<string, readonly [speaker: string, line: string]>;
 export type RadioKey = keyof typeof RADIO;
 
@@ -208,6 +235,8 @@ export abstract class MountainOp implements Mission {
   halo: Halo | null = null;
   zone: OffZone | null = null;
   wheels: Getaway | null = null;
+  /** 여러 단계로 늘린 임무와 전술 도구, 헬기의 교전. 켜지 않으면 원래의 짧은 작전이다(brief). */
+  raid: Raid | null = null;
   /** 뒤쫓는 차를 겨누는 눈. 방아쇠를 놓았으면 null. */
   aim: { eye: Vec3; yaw: number; pitch: number } | null = null;
   private coverT = 0;
@@ -234,6 +263,19 @@ export abstract class MountainOp implements Mission {
     // 능선 위를 지나도 높이를 잃지 않게 기체의 높이는 뛰어내릴 자리에서 정한 그대로 둔다
     this.radio.length = this.events.length = 0;
   }
+  /** 여러 단계의 복합 임무로 늘린다. setup 다음에 부른다. */
+  brief(raid: Raid, sim: Sim): void {
+    this.raid = raid;
+    sim.solids.push(...raid.solids());
+  }
+  /** 발전기가 멎었다: 탐조등과 등불이 꺼져 어둠이 나를 가린다 */
+  douse(): void {
+    (this.watch.lamps as Vec3[]).length = 0;
+  }
+  /** 탐조등이 아직 도는지 */
+  get lit(): boolean {
+    return this.watch.lamps.length > 0;
+  }
   get cabin(): boolean {
     return this.halo?.phase === 'cabin';
   }
@@ -249,7 +291,7 @@ export abstract class MountainOp implements Mission {
   }
   /** 하늘이나 차에서 쓰러졌는지. 보병 전장의 심판이 보지 못한다. */
   get fallen(): boolean {
-    return this.phase === 'failed' && (this.why === 'crash' || this.why === 'shot' || this.riding);
+    return this.phase === 'failed' && (this.why === 'crash' || this.why === 'shot' || this.aboard);
   }
   /** 걸어서 하는 임무 */
   protected abstract work(sim: Sim, dt: number): void;
@@ -291,6 +333,7 @@ export abstract class MountainOp implements Mission {
     return this.phase === 'infil' ? this.target : this.phase === 'exfil' && this.helo === 'ready' ? { ...DOOR, y: PAD.y } : this.lz;
   }
   get bird(): HeloPose {
+    if (this.raid?.fight) return this.raid.fight.pose(this.helo === 'lift' ? this.heloT : null);
     return heloAt(this.helo, this.heloT);
   }
   lzDist(p: { x: number; z: number }): number {
@@ -337,7 +380,7 @@ export abstract class MountainOp implements Mission {
       if (!this.over) this.time += dt / n;
       this.t += dt / n;
       if (this.riding) this.flee(sim, dt / n);
-      else if (this.aboard) this.ride(dt / n);
+      else if (this.aboard) this.ride(sim, dt / n);
       else if (this.cabin) this.cruise(dt / n);
       else this.fall(sim, dt / n);
     }
@@ -465,6 +508,12 @@ export abstract class MountainOp implements Mission {
     this.events.push({ t: 'land', error: this.error, inside: this.inside, speed });
     this.say(this.inside ? 'land' : 'wide');
     this.say(this.opening);
+    this.raid?.landed(this);
+    this.relay();
+  }
+  /** 늘어난 임무의 일을 밖으로 알린다 */
+  private relay(): void {
+    for (const e of this.raid?.events.splice(0) ?? []) this.events.push({ t: 'raid', e });
   }
   protected pass(to: MountPhase): void {
     this.phase = to;
@@ -483,22 +532,25 @@ export abstract class MountainOp implements Mission {
     if (!this.watch.alarm) this.tread();
     else if (!alarm && this.phase === 'infil') this.say('alarm');
     if (!sim.player.alive) return this.fail('down');
+    this.raid?.step(this, sim, dt);
     if (this.phase === 'infil') this.work(sim, dt);
     else this.leave(sim, dt);
+    this.relay();
   }
   /** 목표를 이루었다. 퇴출 지점이 열린다. */
   protected clear(): void {
     this.pass('exfil');
     this.left = MOUNT.limit;
     this.events.push({ t: 'exfil' });
+    this.raid?.struckMain(this);
     if (!this.wheels) return;
     this.halo?.exfil();
-    this.say('choose');
+    if (!this.raid) this.say('choose');
   }
   private leave(sim: Sim, dt: number): void {
     if ((this.left -= dt) <= 0) return this.fail('late');
     if (this.helo === 'none') {
-      if (this.lzDist(sim.player) <= MOUNT.lz) this.call();
+      if (this.lzDist(sim.player) <= MOUNT.lz && (!this.raid || this.raid.clear)) this.call();
       return;
     }
     this.heloT += dt;
@@ -538,7 +590,7 @@ export abstract class MountainOp implements Mission {
   /** 기다리는 차에 오를 수 있는지 */
   canDrive(sim: Sim): boolean {
     const p = sim.player;
-    return !!this.wheels && !this.aboard && this.phase === 'exfil' && p.alive && Math.hypot(GARAGE.x - p.x, GARAGE.z - p.z) < GETAWAY.reach;
+    return !!this.wheels && !this.aboard && this.phase === 'exfil' && (!this.raid || this.raid.clear) && p.alive && Math.hypot(GARAGE.x - p.x, GARAGE.z - p.z) < GETAWAY.reach;
   }
   canBoard(sim: Sim): boolean {
     const p = sim.player;
@@ -556,6 +608,7 @@ export abstract class MountainOp implements Mission {
       return true;
     }
     this.turn('lift', 'board');
+    if (this.raid?.embark()) this.say('gunner');
     return true;
   }
   /** 뒷자리에서 뒤쫓는 차를 떼어 내며 길 끝까지 달린다 */
@@ -573,11 +626,30 @@ export abstract class MountainOp implements Mission {
       this.finish();
     }
   }
-  private ride(dt: number): void {
+  private ride(sim: Sim, dt: number): void {
     this.heloT += dt;
+    const f = this.raid?.fight;
+    if (f && this.helo === 'away') f.fly(dt);
     if (this.over) return;
     if (this.helo === 'lift' && this.heloT >= MOUNT.lift) this.turn('away', 'away');
-    else if (this.helo === 'away' && this.heloT >= MOUNT.clearing) this.finish();
+    else if (this.helo === 'away' && (f ? f.gone : this.heloT >= MOUNT.clearing)) this.finish();
+    if (f && !this.over) this.battle(sim, f, dt);
+  }
+  /** 땅의 저항과 문의 총. 기체가 버티지 못하거나 내가 쓰러지면 끝이다. */
+  private battle(sim: Sim, f: HeloFight, dt: number): void {
+    this.raid!.thermal.step(dt);
+    const p = this.bird;
+    f.step(dt, { x: p.x, y: p.y + 1.5, z: p.z }, this.aim, sim.solids);
+    this.report(sim, f);
+  }
+  /** 헬기의 교전에서 벌어진 일을 밖으로 알리고 피해를 매긴다 */
+  report(sim: Sim, f: HeloFight): void {
+    for (const e of f.events.splice(0)) {
+      this.events.push({ t: 'gun', e });
+      if (e.t === 'clear') this.say('swept');
+      if (e.t === 'theirs' && e.body && !this.over) this.wound(sim, e.body, 'down');
+    }
+    if (f.hp <= 0) this.fail('downed');
   }
   finish(): void {
     if (this.over) return;
@@ -592,9 +664,17 @@ export abstract class MountainOp implements Mission {
     this.say(why);
     this.events.push({ t: 'fail', why });
   }
+  /** 놓아 두고 아직 터뜨리지 않은 폭약이 있는지 */
+  get primed(): boolean {
+    return !!this.raid?.charge;
+  }
+  /** 주표적에 놓은 폭탄을 터뜨린다. 폭탄이 없는 작전은 늘 false. */
+  detonate(_sim: Sim): boolean {
+    return false;
+  }
   /** E를 한 번 누름 */
   use(sim: Sim): boolean {
-    return !this.over && !this.aloft && (this.board(sim) || this.watch.takedown(sim));
+    return !this.over && !this.aloft && (this.board(sim) || this.watch.takedown(sim) || !!this.raid?.blow(this, sim));
   }
 }
 
@@ -618,31 +698,46 @@ export class MountainStealth extends MountainOp {
     return Math.hypot(this.at.x - p.x, this.at.z - p.z);
   }
   canPlant(sim: Sim): boolean {
-    return this.phase === 'infil' && this.stage === 'infil' && sim.player.alive && this.away(sim.player) < BOMB.reach;
+    return this.phase === 'infil' && this.stage === 'infil' && (!this.raid || this.raid.open) && sim.player.alive && this.away(sim.player) < BOMB.reach;
   }
   canBlow(sim: Sim): boolean {
-    return this.phase === 'infil' && this.stage === 'armed' && this.away(sim.player) >= BOMB.safe;
+    const d = this.away(sim.player);
+    return this.phase === 'infil' && this.stage === 'armed' && d >= BOMB.safe && (!this.raid || this.raid.c4.reaches(d));
+  }
+  override brief(raid: Raid, sim: Sim): void {
+    super.brief(raid, sim);
+    this.lockdown += RAID.lockdown;
+  }
+  override get primed(): boolean {
+    return super.primed || (this.phase === 'infil' && this.stage === 'armed');
   }
   override use(sim: Sim): boolean {
-    if (super.use(sim)) return true;
+    return super.use(sim) || this.detonate(sim);
+  }
+  override detonate(sim: Sim): boolean {
     if (!this.canBlow(sim)) return false;
     this.blow(sim);
     return true;
   }
   protected work(sim: Sim, dt: number): void {
+    const { raid } = this;
     if (this.stage === 'armed') {
-      if ((this.fuse -= dt) <= 0) this.blow(sim);
+      if (raid?.c4.mode !== 'remote' && (this.fuse -= dt) <= 0) this.blow(sim);
       return;
     }
-    const on = this.holding && this.canPlant(sim);
+    // 맞으면 손을 놓치고 놓던 일이 되돌아간다
+    if (raid?.struck) this.plant = Math.max(0, this.plant - PLANT.back);
+    const on = this.holding && this.canPlant(sim) && !raid?.stun;
     if (on && !this.plant) this.events.push({ t: 'planting' });
     this.plant = clamp(this.plant + (on ? dt / BOMB.plant : -dt / 3), 0, 1);
     if (this.plant >= 1) this.arm();
-    else if (this.watch.alarm && (this.lockdown -= dt) <= 0) this.fail('lockdown');
+    // 중계기가 끊겼으면 봉쇄 명령이 닿지 않는다
+    else if (this.watch.alarm && !raid?.site('relay')?.done && (this.lockdown -= dt) <= 0) this.fail('lockdown');
   }
   arm(): void {
     this.plant = 1;
     this.stage = 'armed';
+    if (this.raid) this.fuse = this.raid.c4.delay;
     this.events.push({ t: 'planted' });
     this.say('planted');
   }
@@ -724,6 +819,10 @@ export class MountainTel extends MountainOp {
     return Math.hypot(this.at.x - sim.player.x, this.at.z - sim.player.z);
   }
 
+  override brief(raid: Raid, sim: Sim): void {
+    super.brief(raid, sim);
+    this.countdown += RAID.launch;
+  }
   protected work(sim: Sim, dt: number): void {
     this.drive(dt);
     if (this.stage !== 'bomb' && (this.countdown -= dt) <= 0) {
@@ -767,10 +866,11 @@ export class MountainTel extends MountainOp {
   find(): void {
     this.stage = 'mark';
     this.events.push({ t: 'found' });
-    this.say('found');
+    this.say(this.raid && !this.raid.open ? 'early' : 'found');
   }
   private lase(sim: Sim, dt: number): void {
-    this.lasing = this.holding && this.dist(sim) < TEL.range && this.off(sim) < TEL.aim && this.open(sim);
+    // 레이더가 살아 있으면 항공기를 부를 수 없어 비춰도 소용이 없다
+    this.lasing = this.holding && (!this.raid || this.raid.open) && this.dist(sim) < TEL.range && this.off(sim) < TEL.aim && this.open(sim);
     this.lock = clamp(this.lock + (this.lasing ? dt / TEL.lock : -dt * TEL.slip), 0, 1);
     if (this.stage === 'mark') {
       if (this.lock < 1) return;

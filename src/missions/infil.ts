@@ -4,6 +4,7 @@ import type { Rng, Vec3 } from '../core/math';
 import { MountainStealth, MountainTel, type MountEvent } from '../core/mountain';
 import { SITE, TEL_TRAIL, TRAIL_HIDES } from '../core/mountmap';
 import { BOMB } from '../core/stealth';
+import { C4 } from '../core/tactics';
 import { TEL } from '../core/tel';
 import type { SpecialHud } from '../ui/missions';
 import { at2, r2 } from './base';
@@ -38,9 +39,11 @@ export class StealthFront extends MountainFront<MountainStealth> {
     const away = m.away(sim.player);
     const [plant, blow, prey] = [m.canPlant(sim), m.canBlow(sim), !m.over && !!m.watch.prey(sim)];
     const armed = m.stage === 'armed';
+    const { c4 } = m.raid ?? {};
+    const remote = c4?.mode === 'remote';
     return {
-      stage: '은밀 침투', count: armed ? `폭발 ${Math.ceil(m.fuse)}초` : m.watch.alarm ? `봉쇄 ${Math.ceil(m.lockdown)}초` : `보초 ${m.watch.left}`,
-      goal: !armed ? `탄약고에 폭탄 설치 — ${Math.round(away)}m` : blow ? '폭파하세요' : `물러나세요 — ${Math.ceil(BOMB.safe - away)}m 더`,
+      stage: '은밀 침투', count: armed ? (remote ? '원격 대기' : `폭발 ${Math.ceil(m.fuse)}초`) : m.watch.alarm ? `봉쇄 ${Math.ceil(m.lockdown)}초` : `보초 ${m.watch.left}`,
+      goal: !armed ? `탄약고에 폭탄 설치 — ${Math.round(away)}m` : blow ? '폭파하세요' : away > BOMB.safe ? `원격 신호 밖 — ${Math.ceil(away - C4.range)}m 다가가세요` : `물러나세요 — ${Math.ceil(BOMB.safe - away)}m 더`,
       hint: plant ? `${key}누르기 — 폭탄 설치 ${Math.round(m.plant * 100)}%` : prey ? `${key}제압` : blow ? `${key}폭파` : '', progress: plant ? m.plant : undefined,
       goals: [{ at: { ...m.at, y: m.at.y + 1.4 }, label: `${Math.round(away)}m` }], a: plant ? '설치' : prey ? '제압' : blow ? '폭파' : null,
     };
@@ -60,7 +63,7 @@ export class StealthFront extends MountainFront<MountainStealth> {
   state() {
     const m = this.on ? this.mission : null;
     if (!m) return { state: 'idle' };
-    return { ...this.common(m), plant: r2(m.plant), fuse: r2(m.fuse), lockdown: r2(m.lockdown), bomb: at2(m.at), goal: at2(m.goal) };
+    return { ...this.common(m), plant: r2(m.plant), fuse: r2(m.fuse), lockdown: r2(m.lockdown), bomb: at2(m.at), goal: at2(m.goal), raid: this.brief(m) };
   }
 }
 
@@ -93,6 +96,11 @@ export class TelFront extends MountainFront<MountainTel> {
     const { sound, hud } = game;
     switch (e.t) {
       case 'found':
+        // 레이더가 살아 있으면 항공기를 부를 수 없다
+        if (m.raid && !m.raid.open) {
+          hud.banner('발사대 발견 · 레이더부터 끄세요', 'ally');
+          return sound.captured();
+        }
         hud.banner('발사대 발견 · 레이저로 비추세요', 'ally');
         ui.say(game.input.touch ? '레이저 단추를 누른 채 발사대를 겨누세요' : 'E를 누른 채 발사대를 겨누세요', this.clock, 5);
         return sound.captured();
@@ -137,7 +145,7 @@ export class TelFront extends MountainFront<MountainTel> {
     };
   }
   protected override lead(m: MountainTel): Vec3 | null {
-    return m.phase === 'infil' && m.stage === 'search' ? SITE.overlook : super.lead(m);
+    return m.phase === 'infil' && m.stage === 'search' && (!m.raid || m.raid.open) ? SITE.overlook : super.lead(m);
   }
   protected achieve(m: MountainTel): void {
     m.strike();
@@ -152,7 +160,7 @@ export class TelFront extends MountainFront<MountainTel> {
     const { sim } = this.game;
     return {
       ...this.common(m), tel: { ...at2(m.at), stage: m.stage, moving: m.moving, erect: r2(m.erect), destroyed: m.destroyed, dist: Math.round(m.dist(sim)), clear: m.open(sim) },
-      laser: { on: m.lasing, lock: r2(m.lock) }, eta: m.stage === 'inbound' || m.stage === 'bomb' ? r2(m.eta) : null, sorties: m.sorties, countdown: Math.round(m.countdown),
+      laser: { on: m.lasing, lock: r2(m.lock) }, eta: m.stage === 'inbound' || m.stage === 'bomb' ? r2(m.eta) : null, sorties: m.sorties, countdown: Math.round(m.countdown), raid: this.brief(m),
     };
   }
   /** 발사대가 있는 쪽을 겨눈다 (자동 검증용) */

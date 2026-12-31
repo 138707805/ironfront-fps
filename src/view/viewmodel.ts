@@ -4,6 +4,7 @@ import type { Sim } from '../core/sim';
 import type { Environment } from '../core/environment';
 import { scoped, type WeaponId } from '../core/weapons';
 import { clamp, damp, lerp, smooth } from '../core/math';
+import { PLANT_ORDER, type PlantMotion, type PlantStep } from '../core/plantmotion';
 import { SUN } from './atmosphere';
 import { GeoBuilder } from './build';
 import { canvasTexture, starFlash } from './textures';
@@ -334,6 +335,24 @@ function smg(): Rig {
   return { root, mag, bolt, left, muzzle: new THREE.Vector3(0, 0.006, -0.39), sight: new THREE.Vector3(0, 0.088, 0), hip: new THREE.Vector3(0.145, -0.16, -0.4), adsZ: -0.3, kick: 0.017 };
 }
 
+/** 폭약을 놓는 두 손: 가방(시설을 끊을 때는 배전함), 시계와 확인 등, 잇는 선 셋 */
+function kit(): { root: THREE.Group; bag: THREE.Mesh; box: THREE.Mesh; wires: THREE.Mesh[]; led: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; left: THREE.Mesh; right: THREE.Mesh } {
+  const root = new THREE.Group();
+  const b = gb();
+  b.b(0, 0, 0, 0.32, 0.08, 0.2, 0x5d6b4a).b(0, 0.043, 0, 0.3, 0.01, 0.18, 0x4d5a3d);
+  for (const s of [-0.1, 0, 0.1]) b.b(s, 0.055, -0.035, 0.085, 0.03, 0.09, 0xc9a878).b(s, 0.071, -0.035, 0.089, 0.004, 0.018, DARK);
+  b.b(0, 0.055, 0.055, 0.13, 0.035, 0.06, GUN2).b(0, 0.0735, 0.05, 0.07, 0.003, 0.028, 0x16301f);
+  for (const s of [-1, 1]) b.b(s * 0.13, 0.03, 0.1, 0.025, 0.09, 0.012, TAN2);
+  const bag = mesh(b, root);
+  const box = mesh(gb().b(0, 0, 0, 0.27, 0.06, 0.2, GUN).b(0, 0.032, 0, 0.24, 0.012, 0.17, DARK).b(-0.08, 0.045, -0.04, 0.05, 0.02, 0.05, ORANGE).b(0, 0.045, -0.04, 0.05, 0.02, 0.05, 0xd8d8d8).b(0.08, 0.045, -0.04, 0.05, 0.02, 0.05, ORANGE).b(0, 0.055, 0.055, 0.13, 0.03, 0.05, GUN2), root);
+  const wires = [0xd0382a, 0xe0b04a, 0x3f7fd0].map((c, i) => mesh(gb().limb((i - 1) * 0.09, 0.075, -0.05, (i - 1) * 0.05, 0.098, 0, 0.0045, 0.0045, c, 6).limb((i - 1) * 0.05, 0.098, 0, (i - 1) * 0.035, 0.076, 0.05, 0.0045, 0.0045, c, 6), root));
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3a22, toneMapped: false }));
+  led.position.set(0.05, 0.08, 0.07);
+  const [left, right] = [arm(false, 0.5, -0.42), arm(true, 0.5, 0.42)];
+  root.add(led, left, right);
+  return { root, bag, box, wires, led, left, right };
+}
+
 const tmp = new THREE.Vector3();
 
 /** 1인칭 무기: 별도 씬·카메라로 그려 벽에 박히지 않고, 조명 방향은 월드와 일치한다. */
@@ -363,6 +382,9 @@ export class ViewModel {
   /** 총 대신 쥔 소이탄 병. 붙이는 동안의 진행 0..1, 빈손이면 -1, 없으면 총을 든다. */
   flask: number | null = null;
   private readonly bottle = bottle();
+  /** 총을 내려놓고 폭약을 놓는 몸짓. charge가 아니면 시설의 선을 끊는다. 없으면 총을 든다. */
+  plant: { motion: PlantMotion; charge: boolean } | null = null;
+  private readonly kit = kit();
 
   private readonly sun = new THREE.DirectionalLight();
   private readonly hemi = new THREE.HemisphereLight();
@@ -386,7 +408,8 @@ export class ViewModel {
     }
     this.tube.root.visible = false;
     this.bottle.root.visible = false;
-    this.pivot.add(this.tube.root, this.bottle.root);
+    this.kit.root.visible = false;
+    this.pivot.add(this.tube.root, this.bottle.root, this.kit.root);
     this.flash.visible = false;
     this.pivot.add(this.flash, this.light);
   }
@@ -467,6 +490,13 @@ export class ViewModel {
     this.toss = Math.max(0, this.toss - dt * 2.6);
     this.tube.root.visible = !!this.launcher;
     this.bottle.root.visible = this.flask !== null && this.flask >= 0;
+    this.kit.root.visible = !!this.plant;
+    if (this.plant) {
+      rig.root.visible = false;
+      // 손을 떼면 총을 다시 들어 올린다
+      this.lift = 1;
+      return this.lay(pl, this.plant, cam);
+    }
     if (this.flask !== null) {
       rig.root.visible = false;
       return this.grip(pl, this.flask, move, dt, cam);
@@ -533,6 +563,39 @@ export class ViewModel {
     this.camera.quaternion.copy(cam.quaternion);
   }
 
+  /** 무릎을 꿇고 가방을 꺼내 놓고, 선을 하나씩 잇고, 시계를 눌러 등을 확인한다 */
+  private lay(pl: Sim['player'], { motion: { phase, t, led }, charge }: NonNullable<ViewModel['plant']>, cam: THREE.PerspectiveCamera): void {
+    const { root, bag, box, wires, led: lamp, left, right } = this.kit;
+    const at = PLANT_ORDER.indexOf(phase as PlantStep);
+    const [up, down] = [at > 0 ? 1 : smooth(0, 1, t), at > 1 ? 1 : at === 1 ? smooth(0.1, 0.85, t) : 0];
+    this.pivot.visible = pl.alive;
+    bag.visible = charge;
+    box.visible = !charge;
+    root.position.set(this.sway.x * -0.3, -0.62 + up * 0.44 - down * 0.05 + this.sway.y * 0.2, -0.5 - down * 0.1);
+    root.rotation.set(0.62 + (1 - down) * 0.2, 0, Math.sin(t * Math.PI) * (at === 1 ? 0.06 : 0));
+    // 가방을 내려놓을 때는 두 손이 옆을 쥐고, 이을 때는 오른손이 단자를 오가며, 끝에는 시계를 누른다
+    const work = at === 2 ? 1 : 0;
+    const press = at === 3 ? Math.sin(clamp(t * 1.8, 0, 1) * Math.PI) : 0;
+    const wire = Math.min(2, Math.floor(t * 3));
+    const reach = Math.sin(((t * 3) % 1) * Math.PI);
+    left.position.set(-0.17 + work * 0.03, 0.03 + work * (0.03 + 0.012 * reach), 0.03 + work * 0.03);
+    left.rotation.set(-0.25, 0.1 + work * 0.35, 0.3);
+    right.position.set(lerp(lerp(0.17, 0.04 + (wire - 1) * 0.07, work), 0.06, press), 0.03 + work * (0.1 - reach * 0.035) + press * 0.09, lerp(0.03 + work * (0.05 - reach * 0.06), 0.1, press));
+    right.rotation.set(-0.25 - work * 0.2, -0.1 - work * 0.25, -0.3 + work * 0.2);
+    wires.forEach((w, i) => {
+      const k = at > 2 ? 1 : at === 2 ? clamp(t * 3 - i, 0, 1) : 0;
+      // 끊는 일은 이어 둔 선이 하나씩 사라진다
+      const seen = charge ? k : 1 - k;
+      w.visible = seen > 0.02;
+      w.scale.set(1, seen, 1);
+    });
+    lamp.material.color.setHex(at === 3 ? (led ? 0x5dff7a : 0x123018) : 0xff3a22);
+    lamp.visible = at >= 2;
+    this.flash.visible = false;
+    this.light.intensity = at === 3 && led ? 0.5 : 0;
+    this.light.position.set(0.05, -0.1, -0.5);
+    this.camera.quaternion.copy(cam.quaternion);
+  }
   /** 병을 쥔 자세. 던지면 내려가고, 붙이는 동안 앞으로 뻗는다. */
   private grip(pl: Sim['player'], k: number, move: number, dt: number, cam: THREE.PerspectiveCamera): void {
     const { root, wick } = this.bottle;

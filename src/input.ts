@@ -37,12 +37,17 @@ export const ARTILLERY_KEY = 'KeyH';
 /** 닫힌 문의 브리칭: 폭약과 발차기 */
 export const BREACH_KEY = 'KeyF';
 export const KICK_KEY = 'KeyB';
+/** 특수전의 도구: 열상, 정찰 드론, 돌 던지기, 시체 숨기기(누르고 있는다), 폭약의 기폭 방식, 우회로 안내 */
+export const RAID_KEYS = { thermal: NVG_KEY, scout: 'KeyV', lure: 'KeyL', body: 'KeyF', c4: 'KeyO', detour: 'KeyZ' } as const;
+/** 대테러 작전의 빠른 투척 */
+export const CT_KEYS = { flash: 'KeyT', smoke: 'KeyY' } as const;
 /** 터치 단추가 대신하는 글쇠 */
 const KEYS_OF = [
   ['t-jammer-gun', CUAS_KEYS.jammer], ['t-netgun', CUAS_KEYS.netgun], ['t-adshotgun', CUAS_KEYS.shotgun], ['t-interceptor', CUAS_KEYS.interceptor], ['t-cdef', CUAS_KEYS.cdef], ['t-fpv-drone', CUAS_KEYS.drone], ['t-fpv-detonate', CUAS_KEYS.detonate], ['t-artillery', ARTILLERY_KEY], ['t-atk-attach', ATTACH_KEY], ['t-breach', BREACH_KEY], ['t-kick', KICK_KEY],
   ['t-defense-shield', SHIELD_KEY], ['t-defense-auto', AUTO_KEY], ['t-nvg', NVG_KEY],
   ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],
   ['t-halo-jump', 'Space'], ['t-halo-open', 'Space'], ['t-halo-reserve', 'KeyX'], ['t-car-smoke', MG_KEY],
+  ['t-thermal', RAID_KEYS.thermal], ['t-recon', RAID_KEYS.scout], ['t-lure', RAID_KEYS.lure], ['t-body', RAID_KEYS.body], ['t-c4', RAID_KEYS.c4], ['t-detour', RAID_KEYS.detour], ['t-helo-gun', MG_KEY], ['t-ct-flash', CT_KEYS.flash], ['t-ct-smoke', CT_KEYS.smoke],
   ['t-naval-missile', MG_KEY], ['t-naval-ciws', 'KeyR'], ['t-naval-chaff', 'KeyF'], ['t-naval-passive', 'KeyQ'], ['t-naval-active', 'KeyR'], ['t-naval-torpedo', MG_KEY], ['t-naval-helo', 'KeyT'], ['t-naval-decoy', 'KeyF'],
   ['t-naval-dive', 'KeyC'], ['t-naval-rise', 'Space'], ['t-naval-crash', 'KeyV'], ['t-naval-intercept', 'Space'],
   ['t-air-gun', 'Digit1'], ['t-air-missile', 'Digit2'], ['t-air-gate', 'Digit3'], ['t-air-swap', 'KeyQ'], ['t-air-reload', 'KeyR'],

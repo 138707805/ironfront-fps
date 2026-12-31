@@ -159,8 +159,8 @@ export class Nav {
     return this.nearest(p);
   }
 
-  /** A* 경로를 직선 구간으로 줄인 경유점 목록. 못 가면 빈 배열. */
-  path(from: number, to: number): Vec3[] {
+  /** A* 경로를 직선 구간으로 줄인 경유점 목록. 못 가면 빈 배열. toll: 그 칸을 밟는 데 더 드는 값(0 이상)으로, 있으면 비싼 곳을 돌아간다. */
+  path(from: number, to: number, toll?: (p: Vec3) => number): Vec3[] {
     if (from === to) return [this.nodes[to]!];
     const run = ++this.run;
     const goal = this.nodes[to]!;
@@ -174,12 +174,12 @@ export class Nav {
     this.stamp[from] = run;
     while (heap.length) {
       const [f, n] = pop(heap);
-      if (n === to) return this.simplify(to);
+      if (n === to) return this.simplify(to, toll ? 3 : 14);
       if (f > this.g[n]! + h(n) + 1e-3) continue;
       const p = this.nodes[n]!;
       for (const m of this.neighbors(n)) {
         const q = this.nodes[m]!;
-        const g = this.g[n]! + Math.hypot(q.x - p.x, q.z - p.z);
+        const g = this.g[n]! + Math.hypot(q.x - p.x, q.z - p.z) + (toll ? toll(q) : 0);
         if (this.stamp[m] === run && g >= this.g[m]! - 1e-5) continue;
         this.stamp[m] = run;
         this.g[m] = g;
@@ -190,14 +190,15 @@ export class Nav {
     return [];
   }
 
-  private simplify(to: number): Vec3[] {
+  /** far: 한 번에 건너뛸 칸. 돌아가는 길은 짧게 끊어 비싼 곳을 가로지르지 않게 한다. */
+  private simplify(to: number, far: number): Vec3[] {
     const full: Vec3[] = [];
     for (let n = to; n >= 0; n = this.parent[n]!) full.push(this.nodes[n]!);
     full.reverse();
     const out: Vec3[] = [];
     let i = 0;
     while (i < full.length - 1) {
-      let j = Math.min(full.length - 1, i + 14);
+      let j = Math.min(full.length - 1, i + far);
       while (j > i + 1 && !this.lineClear(full[i]!, full[j]!)) j--;
       out.push(full[j]!);
       i = j;

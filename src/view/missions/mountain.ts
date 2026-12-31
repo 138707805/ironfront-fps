@@ -8,11 +8,12 @@ import { NESTS, nests } from '../../core/offzone';
 import { AIR, HAZE_GLSL } from '../atmosphere';
 import { GeoBuilder, NOISE_GLSL } from '../build';
 import { Nests } from '../nests';
-import { chuteGeo, Discs, Fleet, specTransportGeo, Swarm } from '../planes';
+import { chuteGeo, Discs, Fleet } from '../planes';
 import { beamMaterial, glow } from '../searchlights';
-import { COLUMN, CONVOY, eyeZ, RampCabin } from './cabin';
+import { eyeZ, RampCabin } from './cabin';
 import { CarView, muzzleOf } from './getaway';
 import { StealthView, TelView } from './infil';
+import { RaidView } from './raid';
 
 /** 착지할 때부터 캐노피가 주저앉아 접히기까지(초) */
 const FOLD = 2.4;
@@ -242,18 +243,21 @@ export class MountainView {
   private readonly beam: THREE.InstancedMesh;
   private readonly pool: THREE.Mesh;
   private readonly bulb = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0xe6f0ff, ...additive }));
-  /** 방금 뛰어내린 수송기 */
-  private readonly discs = new Discs(2 * (CONVOY.length + 2));
-  private readonly plane = new Fleet('transport', CONVOY.length + 1, this.discs);
-  /** 뒤로 길게 이어지는 편대와 그것을 노리는 땅의 총좌 */
-  private readonly convoys = new Swarm(specTransportGeo(), COLUMN.length, { emissive: 0x33424f, haze: 0.3, lamps: 2.8 });
+  /** 방금 뛰어내린 수송기. 은밀 강하라 한 대뿐이다. */
+  private readonly discs = new Discs(4);
+  private readonly plane = new Fleet('transport', 1, this.discs);
+  /** 구역을 벗어난 낙하산을 노리는 땅의 총좌 */
   private readonly nests = new Nests(NESTS.length);
   private readonly cabin = new RampCabin();
   private readonly car = new CarView(GETAWAY.foes);
+  /** 늘린 임무의 시설과 표식, 헬기의 교전 */
+  private readonly raid = new RaidView();
   /** 다음 굽이로 이끄는 바닥의 화살표 */
   private readonly marks = new THREE.InstancedMesh(chevronGeo(), new THREE.MeshBasicMaterial({ color: 0x5dffa0, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }), WAY.marks);
   /** 기다리는 차를 알리는 고리 */
   private readonly spot: THREE.Mesh;
+  /** 멀어지는 수송기의 타는 엔진. 성하면 null. */
+  wake: Vec3 | null = null;
   /** 수송기가 나아가는 쪽 */
   private course = 0;
   private readonly left = new THREE.Vector3();
@@ -292,7 +296,7 @@ export class MountainView {
     this.chute.rotation.order = 'YXZ';
     this.over.frustumCulled = false;
     this.over.renderOrder = 9;
-    this.group.add(this.ground, this.mist.mesh, this.helo.group, this.chute, this.over, this.ring, this.column, this.beam, this.pool, this.bulb, this.plane.mesh, this.discs.mesh, this.convoys.mesh, this.nests.mesh, this.cabin.group, this.car.group, this.spot, this.marks);
+    this.group.add(this.ground, this.mist.mesh, this.helo.group, this.chute, this.over, this.ring, this.column, this.beam, this.pool, this.bulb, this.plane.mesh, this.discs.mesh, this.nests.mesh, this.cabin.group, this.car.group, this.raid.group, this.spot, this.marks);
     this.marks.frustumCulled = false;
     this.marks.visible = false;
     for (const v of [this.stealth, this.tel]) if (v) this.group.add(v.group);
@@ -316,6 +320,8 @@ export class MountainView {
     this.canopy(m, camera, rise, time);
     this.marker(m, time);
     this.search(m);
+    this.raid.marked = m.watch.guards.map((g) => g.who);
+    this.raid.update(m, camera, eye, dt, time);
     if (this.stealth) this.plant(m as MountainStealth, time);
     if (this.tel) this.launcher(m as MountainTel, camera, eye, dt, time);
   }
@@ -347,21 +353,21 @@ export class MountainView {
     this.car.kick = 1;
     return muzzleOf(m.wheels!.pose, aim);
   }
-  /** 편대는 내 기체와 함께 난다 */
-  private convoy(at: Vec3, time: number): void {
-    const [s, c] = [Math.sin(this.course), Math.cos(this.course)];
-    const put = ([x, y, z]: readonly [number, number, number], i: number) => ({ x: at.x + c * x - s * z, y: at.y + y + Math.sin(time * 0.6 + i) * 0.7, z: at.z - s * x - c * z, yaw: this.course, bank: Math.sin(time * 0.5 + i * 2) * 0.025 });
-    CONVOY.forEach((p, i) => this.plane.put(put(p, i), time * 21 + i));
-    COLUMN.forEach((p, i) => this.convoys.put(put(p, i)));
+  /** 헬기의 문가에서 쏘는 총구 */
+  doorMuzzle(eye: Vec3, aim: { yaw: number; pitch: number }): Vec3 {
+    return this.raid.muzzle(eye, aim);
+  }
+  /** 내 기체 말고 하늘에 그린 수송기의 수. 은밀 단독 강하라 늘 0이다. */
+  get escort(): number {
+    return Math.max(0, this.plane.mesh.count - 1);
   }
   /** 수송기는 뛰어내린 자리에서 앞으로 멀어진다 */
   private leave(m: MountainOp, time: number): void {
     this.discs.begin();
     this.plane.begin();
-    this.convoys.begin();
+    this.wake = null;
     if (m.cabin) {
       this.course = yawTo(m.vx, m.vz);
-      this.convoy({ x: m.x, y: m.y + 1.4, z: m.z }, time);
     } else if (this.jumped !== m) {
       this.jumped = m;
       this.left.set(m.x, m.y + (m.halo ? 1.4 : 5), m.z);
@@ -370,10 +376,12 @@ export class MountainView {
       const yaw = m.halo ? this.course : yawTo(m.lz.x - this.left.x, m.lz.z - this.left.z);
       // 처음에는 몸도 기체의 빠르기를 지니고 있어 천천히 멀어진다
       const d = 15 + (62 * m.t * m.t) / (m.t + 2);
-      this.plane.put({ x: this.left.x - Math.sin(yaw) * d, y: this.left.y + m.t * 2, z: this.left.z - Math.cos(yaw) * d, yaw, pitch: 0.05 }, time * 21);
-      if (m.halo) this.convoy({ x: this.left.x - Math.sin(yaw) * d, y: this.left.y + m.t * 2, z: this.left.z - Math.cos(yaw) * d }, time);
+      // 엔진 하나가 멎은 기체는 왼쪽으로 기운 채 처지며 불꼬리를 끈다
+      const lame = !!m.halo?.hit.hit;
+      const at = { x: this.left.x - Math.sin(yaw) * d, y: this.left.y + m.t * (lame ? -1.6 : 2), z: this.left.z - Math.cos(yaw) * d };
+      this.plane.put({ ...at, yaw, pitch: lame ? -0.04 : 0.05, bank: lame ? 0.2 : 0 }, time * 21, 1, lame ? 0 : -1);
+      if (lame) this.wake = { x: at.x - Math.cos(yaw) * 6.4, y: at.y + 0.4, z: at.z + Math.sin(yaw) * 6.4 };
     }
-    this.convoys.end();
     this.plane.end();
     this.discs.end();
   }
@@ -422,6 +430,9 @@ export class MountainView {
     this.column.scale.set(r, drop ? 90 : board ? 4 : 26, r);
   }
   private search(m: MountainOp): void {
+    // 발전기가 멎으면 탐조등도 꺼진다
+    this.beam.visible = this.pool.visible = this.bulb.visible = m.lit;
+    if (!m.lit) return;
     const { height } = massif();
     const { x, z } = m.spot;
     this.dir.set(x, height(x, z), z).sub(this.from);

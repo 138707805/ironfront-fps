@@ -11325,3 +11325,263 @@ body:not([data-sub="antitank-finale"]) :is(#atk-gear .finale, #atk-engine-mark, 
     top: calc(248px + var(--st));
   }
 }
+
+/* ---------- v0.22.0: 특수전의 복합 임무, 헬기 교전, 대테러 빠른 투척 ---------- */
+body:not([data-raid]) :is(#t-recon, #t-lure, #t-body, #t-c4, #t-detour),
+body:not([data-raid], [data-mountain="gunner"]) #t-thermal,
+:is(#t-body, #t-c4):not(.ready),
+body:not([data-mountain="gunner"]) #t-helo-gun,
+body:not([data-ct]) :is(#t-ct-flash, #t-ct-smoke),
+[data-mountain="gunner"] #stick {
+  display: none !important;
+}
+[data-mountain="gunner"] #t-special-fire {
+  display: grid;
+}
+/* 왼쪽 기둥에 도구를, 오른쪽에 그때그때 뜨는 단추를 세운다 */
+#touch .raid-key {
+  right: auto;
+  bottom: auto;
+  left: calc(var(--x) + var(--sl));
+  top: calc(var(--y) + var(--st));
+}
+#touch .raid-key em {
+  position: absolute;
+  top: 2px;
+  right: 5px;
+  font: 800 11px/1.2 var(--num);
+  color: var(--amber);
+}
+#touch .raid-key.spent {
+  opacity: 0.5;
+}
+#touch .raid-key[aria-pressed="true"] {
+  color: #06170e;
+  background: #5dffa0;
+}
+#touch #t-thermal[aria-pressed="true"] {
+  color: #1c0b02;
+  background: #ffa04a;
+}
+#touch .raid-key[aria-pressed="true"] em {
+  color: inherit;
+}
+#t-thermal,
+#t-ct-flash {
+  --x: 10px;
+  --y: 230px;
+}
+#t-recon,
+#t-ct-smoke {
+  --x: 10px;
+  --y: 298px;
+}
+#t-lure {
+  --x: 10px;
+  --y: 366px;
+}
+#t-detour {
+  --x: 10px;
+  --y: 434px;
+}
+#touch :is(#t-body, #t-c4, #t-helo-gun) {
+  left: auto;
+  right: calc(var(--x) + var(--sr));
+}
+#t-body {
+  --x: 14px;
+  --y: 340px;
+}
+#t-c4 {
+  --x: 14px;
+  --y: 408px;
+}
+#touch #t-helo-gun {
+  --x: 128px;
+  --y: 98px;
+  top: auto;
+  bottom: calc(var(--y) + var(--sb));
+}
+@media (max-height: 480px) {
+  #touch :is(#t-thermal, #t-recon, #t-lure, #t-detour) {
+    left: auto;
+    right: calc(var(--x) + var(--sr));
+  }
+  #t-thermal,
+  #t-lure {
+    --x: 134px;
+  }
+  #t-recon,
+  #t-detour {
+    --x: 66px;
+  }
+  #t-thermal,
+  #t-recon {
+    --y: 8px;
+  }
+  #t-lure,
+  #t-detour {
+    --y: 76px;
+  }
+  #touch :is(#t-body, #t-c4) {
+    right: auto;
+    left: calc(var(--x) + var(--sl));
+  }
+  /* 발각 경고 아래, 스틱 위 */
+  #t-body,
+  #t-c4 {
+    --y: 150px;
+  }
+  #t-ct-flash,
+  #t-ct-smoke {
+    --y: 132px;
+  }
+  #t-c4,
+  #t-ct-smoke {
+    --x: 82px;
+  }
+}
+/* 세워 든 화면에서는 알림과 배너가 양쪽 단추 기둥 사이에 선다 */
+@media (max-width: 760px) and (min-height: 481px) {
+  .touch:is([data-raid], [data-mountain="gunner"]) #special-hud .msg {
+    left: calc(78px + var(--sl));
+    right: calc(12px + var(--sr));
+    translate: none;
+    width: auto;
+    max-width: none;
+  }
+  /* 두 손이 폭약에 묶인 동안에는 알림이 네 단계 아래로 내려선다 */
+  .touch[data-raid]:has(#special-hud .plant:not([hidden])) #special-hud .msg {
+    top: calc(376px + var(--st));
+  }
+  .touch:is([data-raid], [data-mountain="gunner"]):not(:has(#streak.show)) #banner {
+    max-width: calc(100vw - 160px);
+    width: max-content;
+    padding: 6px 14px;
+    font-size: 17px;
+    white-space: normal;
+  }
+  /* 무전까지 뜬 작전 칸과 알림 사이에 처치 기록 한 줄 */
+  .touch[data-raid][data-sky] #killfeed {
+    top: calc(246px + var(--st));
+  }
+  .touch[data-raid][data-sky] #killfeed li:nth-child(n + 2) {
+    display: none;
+  }
+  /* 문 앞에서 연막을 치면 은폐 표시가 문 안내 아래로 내려선다 */
+  body[data-ct]:has(#breach-prompt:not([hidden])) #conceal {
+    top: calc(50% + 40px);
+  }
+}
+/* 낮은 화면에서는 무전이 뜬 동안 네 칸을 접어 배너 자리를 비운다 */
+@media (max-height: 480px) {
+  .touch[data-ct] #door-hp {
+    left: calc(150px + var(--sl));
+    width: 148px;
+  }
+  /* 긴 안내는 조준점과 오른쪽 단추 사이에서 두 줄로 접힌다 */
+  .touch:is([data-raid], [data-mountain="gunner"]) #special-hud .msg {
+    width: max-content;
+    max-width: 310px;
+  }
+  :is([data-raid], [data-mountain="gunner"]) #special-hud #mountain-hud:has([data-testid="mountain-radio"]:not([hidden], :empty)) ~ dl {
+    display: none;
+  }
+}
+/* 도구 줄까지 붙은 작전 칸은 더 길다 */
+@media (min-width: 761px) and (min-height: 481px) {
+  body[data-raid][data-mountain][data-sky] #special-hud .warn {
+    top: calc(216px + var(--st));
+  }
+  body[data-raid][data-mountain][data-sky]:has(#hud) #banner {
+    top: calc(254px + var(--st));
+    padding-block: 5px;
+    font-size: 26px;
+  }
+}
+/* 폭약을 놓는 네 단계 */
+#special-hud .plant {
+  display: flex;
+  gap: 5px;
+  margin: 5px 0 2px;
+}
+#special-hud .plant[hidden],
+#raid-tools[hidden],
+#special-hud #raid-goals[hidden],
+#thermal-overlay[hidden] {
+  display: none;
+}
+#special-hud .plant li {
+  flex: 1;
+  padding: 1px 8px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--dim);
+  background: rgba(246, 236, 216, 0.14);
+}
+#special-hud .plant .on {
+  color: var(--ink);
+  background: var(--amber);
+}
+#special-hud .plant .done {
+  color: #06170e;
+  background: #8fe08a;
+}
+/* 도구 줄과 목표 목록은 글쇠를 쓰는 화면에서만 보인다 */
+#special-hud #mountain-hud #raid-tools {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px 6px;
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+#raid-tools b {
+  padding: 1px 7px;
+  font-weight: 700;
+  color: var(--dim);
+  background: rgba(246, 236, 216, 0.12);
+}
+#raid-tools .on {
+  color: #ffd9a8;
+  background: rgba(255, 160, 74, 0.28);
+}
+#special-hud #raid-goals {
+  position: absolute;
+  top: calc(206px + var(--st));
+  left: calc(16px + var(--sl));
+  bottom: auto;
+  width: 200px;
+  padding: 7px 10px;
+  display: grid;
+  gap: 1px;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--dim);
+  background: var(--panel);
+}
+#raid-goals li::before {
+  content: "□ ";
+}
+#raid-goals .on {
+  font-weight: 800;
+  color: var(--amber);
+}
+#raid-goals .done {
+  color: #8dffbb;
+}
+#raid-goals .done::before {
+  content: "■ ";
+}
+/* 열상: 그림은 후처리가 그리고, 여기서는 렌즈의 결과 테두리만 얹는다 */
+#thermal-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(4, 6, 14, 0.12) 0 1px, transparent 1px 3px);
+  box-shadow: inset 0 0 0 2px rgba(255, 176, 96, 0.28), inset 0 0 120px rgba(2, 4, 10, 0.75);
+}
+#thermal-overlay.raw {
+  backdrop-filter: grayscale(1) contrast(1.3) brightness(1.15);
+}

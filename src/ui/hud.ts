@@ -621,6 +621,8 @@ export class Hud {
 
   /** 지도에 그을 길. 미션이 켜고 끈다. */
   route: readonly { x: number; z: number }[] | null = null;
+  /** 미니맵에 마름모로 찍을 목표 시설 */
+  pins: readonly { x: number; z: number; optional: boolean }[] = [];
   /** 앞으로 걸을 길과 그 끝. 끝이 지도 밖이면 가장자리에 붙는다. */
   private way(c: CanvasRenderingContext2D, p: { x: number; z: number }, toMap: (x: number, z: number) => [number, number], S: number): void {
     const { route } = this;
@@ -679,6 +681,20 @@ export class Hud {
     };
     c.setTransform(1, 0, 0, 1, 0, 0);
     this.way(c, p, toMap, S);
+    for (const q of this.pins) {
+      const [x, y] = toMap(q.x, q.z);
+      c.save();
+      c.translate(clamp(x, 14, S - 14), clamp(y, 14, S - 14));
+      c.rotate(Math.PI / 4);
+      c.fillStyle = q.optional ? 'rgba(255,194,74,.35)' : '#ffc24a';
+      c.strokeStyle = q.optional ? '#ffc24a' : '#1a1204';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.rect(-7, -7, 14, 14);
+      c.fill();
+      c.stroke();
+      c.restore();
+    }
     for (const s of sim.soldiers) {
       if (!s.alive || !s.brain || s.team === 'enemy') continue;
       const [x, y] = toMap(s.x, s.z);

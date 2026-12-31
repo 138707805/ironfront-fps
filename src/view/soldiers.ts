@@ -153,6 +153,8 @@ export class SoldierView {
   private readonly poses = new Map<number, Pose>();
   private readonly marks: THREE.InstancedMesh;
   private readonly guns: THREE.InstancedMesh;
+  /** 열상으로 보는 정도 0..1. 살아 있는 적의 온몸이 달아오르고, 쓰러지면 천천히 식는다. */
+  heat = 0;
 
   constructor() {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -288,7 +290,15 @@ export class SoldierView {
       else flash.setScalar(1 + hurt * 2.4);
       mesh.torso.setColorAt(i, flash);
       mesh.head.setColorAt(i, flash);
+      // 열상에서는 맞은 빛 대신 체온이 보인다
+      const warm = foe && this.heat ? this.heat * (dead ? Math.max(0, 1 - since / 12) : 1) : 0;
+      if (warm) flash.setRGB(1 + warm * 44, 1 + warm * 38, 1 + warm * 30);
       mesh.arms.setColorAt(i, flash);
+      if (warm) {
+        mesh.torso.setColorAt(i, flash);
+        mesh.head.setColorAt(i, flash);
+      } else flash.setScalar(1);
+      for (const leg of [mesh.thigh, mesh.shin]) for (const side of [0, 1]) leg.setColorAt(i * 2 + side, flash);
 
       if (s.team === 'ally' && s.brain && s.alive && !sim.demo && !extra) {
         const d = camera.position.distanceTo(p.set(s.x, s.y, s.z));

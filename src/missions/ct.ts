@@ -3,7 +3,8 @@ import { foesOf } from '../core/cqb';
 import { DEPOT_PLAN } from '../core/depotmap';
 import type { Dialogue } from '../core/dialogue';
 import { OFFICE, OUTAGE } from '../core/environment';
-import { NVG_KEY } from '../input';
+import { glareOf } from '../core/glare';
+import { CT_KEYS, NVG_KEY } from '../input';
 import type { Line, Scene } from '../story';
 import { NvgUi } from '../ui/opshud';
 import { r2, rnd } from './base';
@@ -59,12 +60,18 @@ export class CtFront extends CqbFront {
     const { game, grid } = this;
     if (game.phase !== 'playing') return;
     if (game.input.taps.has(NVG_KEY) && game.sim.player.alive) grid.toggle();
+    for (const k of ['flash', 'smoke'] as const) if (game.input.taps.has(CT_KEYS[k]) && !this.lob(k)) game.sound.dry();
     grid.step(dt, this.mission!.secured, this.inside);
     this.drain();
     if (!grid.out) return;
     // 전기가 없으니 등도 울지 않는다. 터진 등에서는 한동안 불똥이 떨어진다.
     game.sound.hum(0);
     if (grid.sec < 4 && (this.sparkT -= dt) <= 0) this.pop(0.16 + Math.random() * 0.3, 1);
+  }
+  /** 섬광탄이나 연막탄을 보는 쪽으로 바로 던진다. 투척무기를 고르지 않아도 된다. */
+  lob(kind: 'flash' | 'smoke'): boolean {
+    const { sim } = this.game;
+    return this.on && (kind === 'flash' ? sim.throwFlash() : sim.throwSmoke());
   }
   private drain(): void {
     for (const e of this.grid.events.splice(0)) this.onGrid(e);
@@ -103,6 +110,7 @@ export class CtFront extends CqbFront {
     game.renderer.toneMappingExposure = game.env.exposure * grid.exposure;
     game.post.nvg = grid.tube;
     this.nvgUi.update(grid, game.input.touch, game.post.enabled);
+    this.nvgUi.cans(game.sim);
   }
 
   /* ---------- 자동 검증용 ---------- */
@@ -117,8 +125,14 @@ export class CtFront extends CqbFront {
     this.drain();
     return ok;
   }
+  /** 문 밖 등의 후광과 발광. 작전이 아닐 때는 비운다. */
+  glare() {
+    const g = this.on ? glareOf(this.game.layout, this.game.env, SITE.inside) : null;
+    return g ?? { lamps: [], maxGlow: 0, emissive: 0, ambient: 0, exposure: 0, street: 0 };
+  }
   ctState() {
     const { on, grid } = this;
-    return { active: on, blackout: on && grid.out, blackoutSec: on && grid.out ? r2(grid.sec) : 0, nvg: { available: on && grid.available, on: on && grid.on }, flashlight: false as const, ...this.doorState() };
+    const { sim } = this.game;
+    return { glare: this.glare(), throws: { flash: on ? sim.flashCount : 0, smoke: on ? sim.smokeCount : 0, blinded: on ? sim.soldiers.filter((s) => s.team === 'enemy' && s.alive && sim.flash.blindAt(sim.eye(s)) > 0.1).length : 0 }, active: on, blackout: on && grid.out, blackoutSec: on && grid.out ? r2(grid.sec) : 0, nvg: { available: on && grid.available, on: on && grid.on }, flashlight: false as const, ...this.doorState() };
   }
 }

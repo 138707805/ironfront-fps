@@ -155,6 +155,13 @@ export function work(b: Builder, x: number, z: number, y = 2.86): void {
   b.vis(x, y - 0.06, z, 0.76, 0.06, 0.2, LIT, { glow: true });
   b.out.lamps.push({ x, y: y - 0.12, z, s: 0.9, r: 0, kind: 0 });
 }
+/** 바깥문 옆의 갓등. 빛이 아래로만 새어 문과 벽을 하얗게 덮지 않는다. */
+export const PORCH = { halo: 0.4, bulb: 0x7a5426 } as const;
+export function porch(b: Builder, x: number, y: number, z: number): void {
+  b.vis(x - 0.02, y + 0.09, z, 0.36, 0.06, 0.36, STEEL);
+  b.vis(x, y, z, 0.24, 0.08, 0.22, PORCH.bulb, { glow: true });
+  b.out.lamps.push({ x: x - 0.1, y: y - 0.04, z, s: PORCH.halo, r: 0, kind: 0 });
+}
 /** 문 위의 붉은 비상등 */
 export function beacon(b: Builder, x: number, z: number): void {
   b.vis(x, 2.5, z, 0.2, 0.14, 0.2, 0xff4426, { glow: true });
@@ -221,8 +228,7 @@ function forecourt(b: Builder): void {
   b.vis(-46.75, 2.45, 0, 0.3, 0.3, 3.2, 0x3d444a);
   for (const z of [-2.6, 2.6]) {
     b.vis(-46.9, 2.3, z, 0.5, 0.2, 0.3, STEEL);
-    b.vis(-47.05, 2.22, z, 0.3, 0.08, 0.24, LIT, { glow: true });
-    b.out.lamps.push({ x: -47.3, y: 2.6, z, s: 1.6, r: 0, kind: 0 });
+    porch(b, -47.05, 2.22, z);
   }
 }
 function furnish(b: Builder): void {

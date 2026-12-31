@@ -14,7 +14,7 @@ export interface Where {
 }
 export type GuideId =
   | 'infantry' | 'boat' | 'naval' | 'aa' | 'tank' | 'airdrop' | 'aagun' | 'bomber' | 'drop' | 'ground' | 'dogfight' | 'modern' | 'antitank' | 'atkdrone' | 'atkfinale'
-  | 'cqb' | 'ct' | 'trench' | 'fpv' | 'defense' | 'strike-1' | 'strike-2' | 'strike-3' | 'special-op-stealth' | 'special-op-tel' | 'mountain-drop' | 'halo-cabin' | 'halo-fall' | 'car-exfil'
+  | 'cqb' | 'ct' | 'trench' | 'fpv' | 'defense' | 'strike-1' | 'strike-2' | 'strike-3' | 'special-op-stealth' | 'special-op-tel' | 'mountain-drop' | 'halo-cabin' | 'halo-fall' | 'car-exfil' | 'helo-gun'
   | 'naval-op-1' | 'naval-op-2' | 'naval-op-3' | 'naval-op-4' | 'naval-op-sky' | 'airdef';
 
 const FOOT = 'WASD 이동 · Shift 달리기 · C 숙이기 · Space 점프 · R 재장전';
@@ -22,6 +22,8 @@ const THROW = 'G 수류탄 · 5 투척 선택';
 /** W·A·S·D를 두 번 두드려도 달린다 (core/dash) */
 const DASH = 'WASD 두 번 질주';
 const DOOR = `${FOOT} · E 문/탑승 · ${THROW} · Q 문 당기기 · F 브리칭 · B 발차기 · ${DASH}`;
+/** 산악 작전의 땅: 손으로 하는 일은 작전마다 다르고 도구는 같다 */
+const raider = (hands: string): string => `WASD 이동 · ${DASH} · C 숙이기 · 우클릭 표식 · E 제압/${hands} · F 시체 숨기기 · V 드론 · L 돌 · N 열상 · O 기폭 방식 · Z 우회 · G 수류탄`;
 const SIGHT = '조준 마우스 · 발사 좌클릭/Space · 쌍안경 우클릭 · Esc 일시정지';
 /** 자리마다의 한 줄. 그 자리에서 듣는 글쇠만 적는다. */
 export const GUIDES: Readonly<Record<GuideId, string>> = {
@@ -41,19 +43,20 @@ export const GUIDES: Readonly<Record<GuideId, string>> = {
   atkfinale: '소이탄 투척 좌클릭 · 은밀(숙이기) C · 엔진룸 부착 E 누르기 · 투척무기 5 · 투척 G · Shift 달리기',
   atkdrone: '조종 마우스 · 돌진 좌클릭/Space · 복귀 6 · Esc 일시정지',
   cqb: DOOR,
-  ct: `${DOOR} · N 투시경`,
+  ct: `${DOOR.replace(' · 5 투척 선택', '')} · T 섬광 · Y 연막 · N 투시경`,
   trench: '재머 J · 산탄총 4 · 넷건 3 · 공격 드론 V · 요격기 T · 방어포 K · 포격 H · 재장전 R · C 숙이기 · Shift 달리기 · WASD 두 번 질주',
   fpv: '조종 WASD/마우스 · 기폭 Space · Esc 일시정지',
   defense: '연사 좌클릭/Space · 엄폐 E · 요격탄 Q · 철우산 R · 자동 전환 T · Esc 일시정지',
   'strike-1': SIGHT,
   'strike-2': SIGHT,
   'strike-3': SIGHT.replace('발사', '일제 발사'),
-  'special-op-stealth': `${FOOT} · E 제압/설치/탑승 · ${THROW} · ${DASH}`,
-  'special-op-tel': `${FOOT} · E 제압/탑승 · 우클릭 조준 · ${THROW} · ${DASH}`,
+  'special-op-stealth': raider('설치/기폭'),
+  'special-op-tel': raider('설치/레이저'),
   'mountain-drop': '활공 WASD · 감속 Space · 둘러보기 마우스 · Esc 일시정지',
   'halo-cabin': '강하 Space(초록 불) · 둘러보기 마우스 · Esc 일시정지',
   'halo-fall': '이동 WASD · 산개 Space · 예비산개 X · 둘러보기 마우스 · Esc 일시정지',
   'car-exfil': '조준 마우스 · 사격 좌클릭/Space · 연막 E · Esc 일시정지',
+  'helo-gun': '조준 마우스 · 사격 좌클릭/Space · 거치 총/개인화기 E · 열상 N · Esc 일시정지',
   'naval-op-1': '주포 좌클릭/Space · 대함 E · CIWS 자동/수동 R · 채프 F · 키 A D · 쌍안경 우클릭 · Esc 일시정지',
   'naval-op-2': '속력 W S · 키 A D · 수동소나 Q · 능동소나 R · 어뢰/폭뢰 E · 헬기 T · 기만 F · Esc 일시정지',
   'naval-op-3': '속력 W S · 키 A D · 잠항 C · 부상 Space · 긴급잠항 V · 어뢰 E(보는 쪽 유도) · 기만 F · Esc 일시정지',
@@ -73,6 +76,7 @@ export function guideOf({ afloat, sky, view, sub, mountain, halo }: Where, ct = 
   if (view === 'navalop') return isGuide(sub) ? sub : null;
   if (mountain === 'drop') return halo === 'cabin' ? 'halo-cabin' : halo && halo !== 'canopy' ? 'halo-fall' : 'mountain-drop';
   if (mountain === 'ride') return 'car-exfil';
+  if (mountain === 'gunner') return 'helo-gun';
   if (view && view !== 'special' && VIEWS[view]) return VIEWS[view]!;
   if (sky === 'special') return isGuide(sub) ? sub : null;
   if (sky === 'cqb' && ct) return 'ct';
@@ -116,6 +120,7 @@ export const TIPS: Readonly<Partial<Record<GuideId, Tip>>> = {
   'halo-cabin': keyed('초록 불이 켜지면', '[Space] 강하', '[강하]'),
   'halo-fall': keyed('고도계 초록 띠', '[Space] 산개', '[산개]'),
   'car-exfil': keyed('추격차가 붙으면', '[E] 연막', '[연막]'),
+  'helo-gun': same('예광탄이 솟는 곳 → 짧게 끊어 제압'),
   'naval-op-1': keyed('적 미사일 경보가 뜨면', '[F] 채프', '[채프]'),
   'naval-op-2': keyed('방위만 잡히면', '[T] 헬기로 확인', '[헬기]로 확인'),
   'naval-op-3': keyed('들키면', '[V] 긴급잠항', '[긴급잠항]'),

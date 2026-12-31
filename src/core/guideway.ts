@@ -42,7 +42,8 @@ export class Guideway {
   reset(): void {
     [this.path, this.goal, this.arrived, this.flash, this.wait] = [[], null, false, false, 0];
   }
-  update(nav: Nav, me: Vec3, goal: Vec3 | null, dt: number): void {
+  /** toll: 피해 갈 곳의 값. 있으면 우회로를 찾는다. */
+  update(nav: Nav, me: Vec3, goal: Vec3 | null, dt: number, toll?: (p: Vec3) => number): void {
     if (!goal) return this.reset();
     this.wait -= dt;
     const fresh = !this.goal || gap(this.goal, goal) > WAY.moved;
@@ -54,7 +55,7 @@ export class Guideway {
       this.goal = { ...goal };
       this.from = { x: me.x, z: me.z };
       const [a, b] = [nav.nearest(me), nav.nearest(goal)];
-      const found = nav.path(a, b);
+      const found = nav.path(a, b, toll);
       // 마지막은 그물 위의 칸이 아니라 목표 그 자리다
       this.path = found.length ? [...found.slice(0, -1), { ...goal }] : [];
     }

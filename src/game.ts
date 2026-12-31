@@ -403,7 +403,7 @@ export class Game {
     }
     return f;
   }
-  private get layout(): Layout {
+  get layout(): Layout {
     return this.field.layout;
   }
   private get nav(): Nav {
@@ -1011,7 +1011,7 @@ export class Game {
       const held = s.fire;
       // 반자동 총은 손을 뗐다 다시 눌러야 나간다
       if (this.shooting) s.fire = me.loadout.def.auto || this.frameNo % 2 > 0;
-      sim.step(dt, this.phase !== 'playing' ? idleInput() : this.six.eyes ? { ...idleInput(), ...this.six.eyes.body } : s);
+      sim.step(dt, this.phase !== 'playing' ? idleInput() : this.six.eyes ? { ...idleInput(), ...this.six.eyes.body } : this.six.ops.peak?.hands(s) ?? s);
       s.fire = held;
       for (const e of sim.events) {
         if (!sim.demo) {
@@ -1092,7 +1092,7 @@ export class Game {
       const s = this.input.state;
       this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && (s.mz > 0.3 || !!s.dash) && !s.fire && !s.ads && !this.shooting);
       this.input.look.x = this.input.look.y = 0;
-      if (!landing.active && !manned && !this.piloting && !six.ops.trench.holding) {
+      if (!landing.active && (!manned || six.ops.peak?.shouldered) && !this.piloting && !six.ops.trench.holding) {
         r.clearDepth();
         r.render(this.vm.scene, this.vm.camera);
       }
@@ -1219,6 +1219,8 @@ export class Game {
     this.setFov(58);
   }
 
+  /** 폭약을 놓느라 낮아진 눈높이(m) */
+  private kneel = 0;
   private playerCamera(dt: number): void {
     const p = this.sim.player;
     const i = this.input.state;
@@ -1237,6 +1239,9 @@ export class Game {
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
     this.tilt *= Math.exp(-dt * 6);
 
+    // 폭약을 놓는 동안에는 무릎을 꿇고 손을 내려다본다
+    const { sink, gaze } = this.six.ops.peak?.bow ?? { sink: 0, gaze: 0 };
+    this.kneel = lerp(this.kneel, sink, damp(sink ? 7 : 11, dt));
     const want = p.y + p.height - 0.2;
     this.eyeY = Math.abs(want - this.eyeY) > 2.2 ? want : lerp(this.eyeY, want, damp(p.grounded ? 15 : 40, dt));
     const strafe = i.mx * speed * 0.0026;
@@ -1252,9 +1257,9 @@ export class Game {
     const { optic } = this.six.antitank;
     const sh = this.trauma * this.trauma;
     const t = this.sim.time * 38;
-    c.position.set(p.x + Math.sin(t * 0.91) * sh * 0.05 + Math.cos(i.yaw) * step * 0.03, this.eyeY + Math.sin(t * 1.19 + 1) * sh * 0.06 - Math.abs(step) * 0.05 + breath, p.z - Math.sin(i.yaw) * step * 0.03);
+    c.position.set(p.x + Math.sin(t * 0.91) * sh * 0.05 + Math.cos(i.yaw) * step * 0.03, this.eyeY - this.kneel + Math.sin(t * 1.19 + 1) * sh * 0.06 - Math.abs(step) * 0.05 + breath, p.z - Math.sin(i.yaw) * step * 0.03);
     c.rotation.set(
-      i.pitch + this.punch + (optic?.kick ?? 0) + Math.sin(t * 1.1) * sh * 0.05,
+      lerp(i.pitch, gaze, Math.min(1, this.kneel * 1.3)) + this.punch + (optic?.kick ?? 0) + Math.sin(t * 1.1) * sh * 0.05,
       i.yaw + Math.sin(t * 0.83 + 2) * sh * 0.04,
       this.roll + this.tilt + Math.sin(t * 1.27 + 4) * sh * 0.06 + step * 0.006,
       'YXZ',
@@ -1356,6 +1361,8 @@ export class Game {
     const { sim, camera: c } = this;
     if (sim.demo || this.landing.active || this.manned) return { dots: [], markers: [] };
     const { dots, seen } = scan(sim);
+    // 표식해 둔 보초는 보이지 않을 때도 지도에 남는다
+    for (const d of this.six.ops.peak?.dots() ?? []) if (!dots.some((q) => q.id === d.id)) dots.push(d);
     const project = (at: Vec3) => {
       const depth = -v1.set(at.x, at.y, at.z).applyMatrix4(c.matrixWorldInverse).z;
       v1.applyMatrix4(c.projectionMatrix);
@@ -2475,10 +2482,36 @@ export class Game {
     /** 주 낙하산을 찢는다. 아직 펴지 않았으면 펴는 순간 찢긴다. */
     haloBreakMain: (): boolean => this.six.ops.peak?.tear() ?? false,
     haloState: () => this.six.ops.halo(),
+    /** 내 수송기 말고 함께 나는 기체의 수 */
+    haloEscort: (): number => this.six.ops.escort,
     /** 산악 작전의 목표를 이루고 전술 차량에 올라 달린다 */
     mountainDrive: (): boolean => this.six.ops.peak?.drive() ?? false,
     /** 야간투시경을 쓰고 벗는다. 비우면 뒤집는다. 정전 전이면 잠겨 있어 false. */
     ctNvg: (on?: boolean): boolean => this.six.ops.ct.nvg(on),
+    /* 특수전의 복합 임무. 땅에 선 산악 작전에서만 듣고, 그 밖에서는 false나 빈 값이다. */
+    /** 헬기의 거치 총을 잡거나(true) 놓고 개인화기를 든다(false). 비우면 바꾼다. 지금 거치 총인지 돌려준다. */
+    heloGun: (on?: boolean): boolean => this.six.ops.peak?.heloGun(on) ?? false,
+    /** 가장 가까운 저항을 겨누어 한 발 쏜다. 과열이나 빈 탄창이면 false. */
+    heloFire: (): boolean => this.six.ops.peak?.heloFire() ?? false,
+    heloState: () => this.six.ops.heloState(),
+    /** 폭약을 놓는 몸짓 */
+    plantState: () => this.six.ops.mountain().plantMotion,
+    /** 열상을 켜고 끈다. 비우면 뒤집는다. 켜진 상태를 돌려준다. */
+    thermal: (on?: boolean): boolean => this.six.ops.peak?.thermal(on) ?? false,
+    /** 보는 쪽 하늘로 정찰 드론을 띄운다 */
+    reconDrone: (): boolean => this.six.ops.peak?.recon() ?? false,
+    /** 놓아 둔 폭약을 터뜨린다. 안전거리 안이거나 원격 신호가 닿지 않으면 false. */
+    blowC4: (): boolean => this.six.ops.peak?.blowC4() ?? false,
+    /** 다음에 놓을 폭약의 기폭 방식: 30·45·60(초), 'remote', 'delay'. 비우면 다음 것으로. */
+    c4Mode: (to?: 'delay' | 'remote' | number): string => this.six.ops.peak?.c4(to) ?? '',
+    /** 돌을 던져 순찰을 꾄다. 자리를 비우면 보는 쪽으로 던진다. */
+    lure: (x?: number, z?: number): boolean => this.six.ops.peak?.lure(x, z) ?? false,
+    /** 시설의 자리와 진행. 자동 검증이 그 앞에 설 때 쓴다. */
+    raidSites: () => this.six.ops.peak?.sites() ?? [],
+    /** 대테러 작전의 빠른 투척: 섬광탄이나 연막탄을 보는 쪽으로 던진다 */
+    ctThrow: (kind: 'flash' | 'smoke'): boolean => this.six.ops.ct.lob(kind),
+    /** 대테러 작전의 문 밖 등: 후광의 크기와 발광 세기 */
+    ctGlare: () => this.six.ops.ct.glare(),
     /** 「철우산」 자동 요격을 켜고(true) 끈다(false). 비우면 뒤집는다. */
     defenseShieldAuto: (on?: boolean): boolean => this.six.ops.defense.autoShield(on),
     /** 제10막. 가장 가까운 차의 그 부위를 겨눈다. 보이지 않는 부위면 차를 돌려 세운다. */
