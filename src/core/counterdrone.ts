@@ -1,5 +1,6 @@
 import type { AttackDrone } from './atdrone';
 import { forwardOf, VEHICLES, type Vehicle } from './antitank';
+import { SHARP, type GuardSkill } from './droneevade';
 import { angleOf, anglesTo, leadOf, sub } from './flight';
 import { clamp, dirFromAngles, wrapAngle, type Rng, type Vec3 } from './math';
 import { rayWorld, type Solid } from './solids';
@@ -72,8 +73,12 @@ export class DroneGuard {
   private readonly known = new Set<number>();
   private readonly wait = new Map<number, number>();
   private readonly left = new Map<number, number>();
+  /** 사수들의 눈에 비친 드론의 속도와, 점사마다 앞지름을 틀리는 배율 */
+  private readonly eyed = { x: 0, y: 0, z: 0 };
+  private readonly skew = new Map<number, number>();
 
-  constructor(private readonly rng: Rng) {}
+  /** skill: 사수의 솜씨. 비우면 기존 사수 그대로다. */
+  constructor(private readonly rng: Rng, readonly skill: GuardSkill = SHARP) {}
 
   get wear(): DroneWear {
     return wearOf(this.hp);
@@ -97,6 +102,10 @@ export class DroneGuard {
     for (const s of this.shooters) this.walk(s, dt);
     // 새로 띄운 드론은 성하다
     if (q.active && !this.flew) [this.hp, this.seenT] = [GUARD.hp, 0];
+    const follow = this.skill.lag ? 1 - Math.exp(-dt / this.skill.lag) : 1;
+    this.eyed.x += (q.vx - this.eyed.x) * follow;
+    this.eyed.y += (q.vy - this.eyed.y) * follow;
+    this.eyed.z += (q.vz - this.eyed.z) * follow;
     this.flew = q.active;
     for (const s of this.shooters) this.man(s, dt, q, solids, veil);
     this.fly(dt, q);
@@ -146,7 +155,11 @@ export class DroneGuard {
     }
     if (!this.seenT) this.events.push({ t: 'alert' });
     this.seenT ||= this.time;
-    const lead = leadOf(s, { ...at, vx: q.vx, vy: q.vy, vz: q.vz }, g.speed) ?? { ...at, t: 0 };
+    const { skill, eyed } = this;
+    // 눈이 뒤처진 만큼 옛 자리를 본다. 솜씨가 기본이면 보이는 그대로다.
+    const spot = { x: at.x - (q.vx - eyed.x) * skill.lag, y: at.y - (q.vy - eyed.y) * skill.lag, z: at.z - (q.vz - eyed.z) * skill.lag };
+    const err = this.skew.get(s.id) ?? 1;
+    const lead = leadOf(s, { ...spot, vx: eyed.x * err, vy: eyed.y * err, vz: eyed.z * err }, g.speed) ?? { ...at, t: 0 };
     const to = anglesTo(s, lead);
     const max = GUARD.slew * dt;
     s.yaw = wrapAngle(s.yaw + clamp(wrapAngle(to.yaw - s.yaw), -max, max));
@@ -156,16 +169,18 @@ export class DroneGuard {
     if (left <= 0) {
       if (this.wait.get(s.id)! > 0) return;
       left = g.burst[0] + this.rng() * (g.burst[1] - g.burst[0]);
+      if (skill.lead) this.skew.set(s.id, 1 + (this.rng() * 2 - 1) * skill.lead);
     }
     const was = left;
     left -= dt;
     this.left.set(s.id, left);
-    if (left <= 0) return void this.wait.set(s.id, g.rest[0] + this.rng() * (g.rest[1] - g.rest[0]));
+    if (left <= 0) return void this.wait.set(s.id, (g.rest[0] + this.rng() * (g.rest[1] - g.rest[0])) * skill.rest);
     if (angleOf(dirFromAngles(s.yaw, s.pitch), sub(lead, s)) > 0.09) return;
     s.firing = true;
     if (Math.floor(left * g.rate) === Math.floor(was * g.rate)) return;
     const from = this.muzzle(s);
-    const jitter = (): number => (this.rng() + this.rng() - 1) * g.spread;
+    const wide = g.spread * skill.scatter * (s.shots < skill.warn ? 3.5 : 1);
+    const jitter = (): number => (this.rng() + this.rng() - 1) * wide;
     const d = dirFromAngles(s.yaw + jitter(), s.pitch + jitter());
     this.rounds.push({ ...from, vx: d.x * g.speed, vy: d.y * g.speed, vz: d.z * g.speed, left: g.range / g.speed + 0.08, by: s });
     s.shots++;
@@ -182,7 +197,7 @@ export class DroneGuard {
       r.x += r.vx * dt;
       r.y += r.vy * dt;
       r.z += r.vz * dt;
-      if (hit) this.hurt(q, GUARD[r.by.kind].damage, r.by);
+      if (hit) this.hurt(q, GUARD[r.by.kind].damage * this.skill.damage, r.by);
       return !hit && (r.left -= dt) > 0;
     });
   }

@@ -27,8 +27,8 @@ export const FPV = {
   boom: 1.1,
 } as const;
 
-export type FoeKind = 'squad' | 'nest' | 'tank';
-export const FOE_NAME: Record<FoeKind, string> = { squad: '보병', nest: '기관총좌', tank: '전차' };
+export type FoeKind = 'squad' | 'nest' | 'tank' | 'battery';
+export const FOE_NAME: Record<FoeKind, string> = { squad: '보병', nest: '기관총좌', tank: '전차', battery: '포진지' };
 export interface Foe extends Vec3 {
   id: number;
   kind: FoeKind;
@@ -37,7 +37,7 @@ export interface Foe extends Vec3 {
   /** 마지막으로 쏜 시각 */
   shotAt: number;
 }
-const HP: Record<FoeKind, number> = { squad: 30, nest: 72, tank: 210 };
+const HP: Record<FoeKind, number> = { squad: 30, nest: 72, tank: 210, battery: 90 };
 /** 참호 너머 철조망 뒤의 적 진지: 기관총좌 셋과 보병 일곱, 전차 하나 */
 const POSTS: readonly (readonly [FoeKind, number, number])[] = [
   ['nest', -36, -43], ['nest', 6, -46], ['nest', 44, -44],
@@ -47,7 +47,7 @@ const POSTS: readonly (readonly [FoeKind, number, number])[] = [
 export const makeFoes = (): Foe[] => POSTS.map(([kind, x, z], id) => ({ id, kind, x, y: DEPTH, z, hp: HP[kind], yaw: Math.PI, shotAt: -9 }));
 /** 적이 드론을 쏘는 거리, 1초에 쏘는 수, 한 발이 맞을 확률 */
 const GUNS: Record<FoeKind, { range: number; rate: number; odds: number } | null> = {
-  squad: { range: 42, rate: 2.2, odds: 0.035 }, nest: { range: 50, rate: 6, odds: 0.032 }, tank: null,
+  squad: { range: 42, rate: 2.2, odds: 0.035 }, nest: { range: 50, rate: 6, odds: 0.032 }, tank: null, battery: null,
 };
 
 export type FpvState = 'ready' | 'flying' | 'boom' | 'crash' | 'cooldown';
@@ -101,6 +101,8 @@ export class FpvDroner {
   events: FpvEvent[] = [];
   /** 상태가 바뀐 뒤 지난 시간 */
   t = 0;
+  /** 적이 맞힐 확률에 곱하는 값. 미션이 회피 기동을 셈해 넣는다. */
+  dodge = 1;
   private time = 0;
 
   constructor(private readonly rng: Rng) {}
@@ -239,7 +241,7 @@ export class FpvDroner {
       const from = { x: f.x, y: f.y + 1.3, z: f.z };
       if (blocked(from, this.at, solids)) continue;
       f.shotAt = this.time;
-      const hit = this.rng() < g.odds * (1.5 - Math.min(1, this.speed / FPV.boost)) * (1.3 - far / g.range);
+      const hit = this.rng() < g.odds * (1.5 - Math.min(1, this.speed / FPV.boost)) * (1.3 - far / g.range) * this.dodge;
       const miss = hit ? 0 : 1.4;
       this.events.push({ t: 'shot', from, to: { x: this.x + (this.rng() - 0.5) * miss * 2, y: this.y + (this.rng() - 0.5) * miss * 2, z: this.z + (this.rng() - 0.5) * miss * 2 } });
       if (hit) this.damage(1);

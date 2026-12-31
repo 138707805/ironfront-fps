@@ -251,6 +251,21 @@
         <p id="modern-radio" data-testid="modern-radio" role="status"><i aria-hidden="true"><s></s><s></s><s></s></i><b></b><span></span></p>
         <p class="msg" data-testid="modern-msg" role="status"></p>
       </div>
+      <div id="airdef-hud" class="sky-hud" data-testid="airdef-hud">
+        <div id="airdef-marks" aria-hidden="true"></div>
+        <i id="airdef-lead" class="lead" data-testid="airdef-lead" aria-hidden="true"></i>
+        <svg id="airdef-reticle" class="reticle" data-testid="airdef-reticle" viewBox="-60 -60 120 120" aria-hidden="true"><path d="M-40 0H-10M10 0H40M0 10V40M0 -40V-10"/><circle class="gauge" r="44"/><circle class="dot" r="1.800"/></svg>
+        <svg id="airdef-hit" class="hit" data-testid="airdef-hit" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-15 -15L-6 -6M15 -15L6 -6M-15 15L-6 6M15 15L6 6"/></svg>
+        <p id="airdef-alert" class="warn" data-testid="airdef-alert" role="alert"><i aria-hidden="true"></i><b></b></p>
+        <p id="airdef-warn" class="warn" data-testid="airdef-warn" role="status"><i aria-hidden="true"></i><b></b></p>
+        <div class="card mid" data-testid="airdef-wave"><b data-testid="airdef-phase"></b><span data-testid="airdef-goal" role="status"></span></div>
+        <div class="card guard" data-testid="airdef-guard"><p><span>도시 방호율</span><b></b></p><div class="bar"><i></i></div><div class="zones" data-testid="airdef-zones"></div><p class="small"><span data-testid="airdef-city"></span><span data-testid="airdef-left"></span></p></div>
+        <div class="card radar" data-testid="airdef-radar" aria-label="레이더"><svg viewBox="-48 -48 96 96" aria-hidden="true"></svg></div>
+        <div class="card focus" data-testid="airdef-focus"><b></b><span></span><em></em><div class="bar"><i></i></div></div>
+        <div class="card systems" data-testid="airdef-systems"></div>
+        <p id="airdef-radio" data-testid="airdef-radio" role="status"><b></b><span></span></p>
+        <p class="msg" data-testid="airdef-msg" role="status"></p>
+      </div>
       <div id="navalop-hud" class="sky-hud" data-testid="navalop-hud">
         <div id="navalop-marks" aria-hidden="true"></div>
         <i id="navalop-lead" class="lead" data-testid="navalop-lead" aria-hidden="true"></i>
@@ -294,7 +309,7 @@
         <p id="atk-sight" data-testid="atk-sight" role="status"></p>
         <svg id="atk-mark" class="hit" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-15 -15L-6 -6M15 -15L6 -6M-15 15L-6 6M15 15L6 6"/></svg>
         <p id="atk-hit" data-testid="atk-hit" role="status"></p>
-        <div class="aim"><p class="pair"><b data-testid="atk-wave"></b><b data-testid="atk-stage"></b><b data-testid="atk-jam" hidden></b><b data-testid="atk-targets"></b></p><p class="goal" data-testid="atk-objective" role="status"></p><p class="tactic" data-testid="atk-tactic" role="status"></p></div>
+        <div class="aim"><p class="pair"><b data-testid="atk-wave"></b><b data-testid="atk-stage"></b><b data-testid="atk-jam" hidden></b><span class="slat" data-testid="atk-slat" aria-label="슬랫아머" hidden><i>상</i><i>좌</i><i>우</i><i>후</i></span><b data-testid="atk-targets"></b></p><p class="goal" data-testid="atk-objective" role="status"></p><p class="tactic" data-testid="atk-tactic" role="status"></p></div>
         <p id="atk-warn" class="warn" data-testid="atk-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
         <div id="atk-drone-mark" class="lock-on weak" data-testid="atk-drone-mark" aria-hidden="true"><i></i><b></b></div>
         <div class="lock-on pit" data-testid="atk-mine-mark" aria-hidden="true"><i></i><b></b></div>
@@ -302,7 +317,8 @@
         <div class="lock-on pit" data-testid="atk-mine-mark" aria-hidden="true"><i></i><b></b></div>
         <div class="lock-on pit" data-testid="atk-mine-mark" aria-hidden="true"><i></i><b></b></div>
         <div class="lock-on pit" data-testid="atk-mine-mark" aria-hidden="true"><i></i><b></b></div>
-        <div id="atk-gear"><div data-testid="atk-drone-hud"><p><kbd>6</kbd><b></b><span></span></p><div class="bar"><i></i></div></div><div data-testid="atk-mine-hud"><p><kbd>7</kbd><b></b><span></span></p><div class="bar"><i></i></div></div></div>
+        <div id="atk-engine-mark" class="lock-on weak" data-testid="atk-engine-mark" aria-hidden="true"><i></i><b></b></div>
+        <div id="atk-gear"><div data-testid="atk-drone-hud"><p><kbd>6</kbd><b></b><span></span></p><div class="bar"><i></i></div></div><div data-testid="atk-mine-hud"><p><kbd>7</kbd><b></b><span></span></p><div class="bar"><i></i></div></div><div class="finale" data-testid="atk-flask-hud"><p><kbd>E</kbd><b></b><span></span></p><div class="bar"><i></i></div></div><div class="finale" data-testid="atk-stealth-hud"><p><kbd>C</kbd><b></b><span></span></p><div class="bar"><i></i></div></div></div>
         <div class="hp" data-testid="atk-hp"><b></b><div class="bar"><i></i></div></div>
         <p class="msg" data-testid="atk-msg" role="status"></p>
       </div>
@@ -436,12 +452,20 @@
       <button id="t-naval-rise" class="op-key naval-key" data-testid="touch-naval-rise" type="button" aria-label="누르는 동안 부상"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l6 7h-5v13h-2V9H6Z"/></svg><span>부상</span></button>
       <button id="t-naval-crash" class="op-key naval-key" data-testid="touch-naval-crash" type="button" aria-label="긴급 잠항"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12l7-7v5l-7 7-7-7V5ZM12 19l7-7v4l-7 7-7-7v-4Z"/></svg><span>긴급잠항</span></button>
       <button id="t-naval-intercept" class="big op-key naval-key" data-testid="touch-naval-intercept" type="button" aria-label="요격 미사일 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l3 6v7l4 4v4l-7-3-7 3v-4l4-4V7Z"/></svg><span>요격</span></button>
+      <button id="t-air-fire" class="big op-key air-key" data-testid="touch-air-fire" type="button" aria-label="발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.800 3.200 4 6.200 4 9.500V18H8v-7.500C8 7.200 9.200 4.200 12 1ZM7 19.500h10V23H7Z"/></svg><span>발사</span></button>
+      <button id="t-air-swap" class="op-key air-key" data-testid="touch-air-swap" type="button" aria-label="다음 방공 체계로 바꾸기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11V3l6 6-6 6v-4H4ZM20 19H9v3l-5-5 5-5v3h11Z"/></svg><span>체계전환</span></button>
+      <button id="t-air-reload" class="op-key air-key" data-testid="touch-air-reload" type="button" aria-label="탄띠 갈기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.500 5.200l2.800 1A5 5 0 1 0 12 7v3.500L6.500 6 12 1.500Z"/></svg><span>장전</span></button>
+      <button id="t-air-zoom" class="op-key air-key" data-testid="touch-air-zoom" type="button" aria-label="확대" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 0 1 6.300 12.900l5.200 5.200-1.900 1.900-5.200-5.200A8 8 0 1 1 10 2Zm0 2.600a5.400 5.400 0 1 0 0 10.800 5.400 5.400 0 0 0 0-10.800ZM9 7h2v2h2v2h-2v2H9v-2H7V9h2Z"/></svg><span>확대</span></button>
+      <button id="t-air-gun" class="op-key air-key pick" data-testid="touch-air-gun" type="button" aria-label="기관포 수문장" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18v3H3ZM6 14h12l1 4H5ZM10 12 19 2l2 1.600L13 13ZM6 12 14 2.500l2 1.500L9 13Z"/></svg><span>기관포</span><em></em></button>
+      <button id="t-air-missile" class="op-key air-key pick" data-testid="touch-air-missile" type="button" aria-label="요격 미사일 창공의창" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5c2.200 2.300 3 4.700 3 7.500v8l3.500 3v2.500L15 20.500 12 23.500 9 20.500l-3.500 1V19L9 16V8c0-2.800.8-5.200 3-7.500Z"/></svg><span>미사일</span><em></em></button>
+      <button id="t-air-gate" class="op-key air-key pick" data-testid="touch-air-gate" type="button" aria-label="근접요격 문지기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11V6h3v3h5v2h-5v2h5v2h-5v2h-3v-3H3ZM5 18h8v3H5Z"/></svg><span>근접요격</span><em></em></button>
       <button id="t-jammer-gun" class="op-key cuas-key" data-testid="touch-jammer-gun" type="button" aria-label="휴대용 재머 건" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h9V7h3v3h2V7h2v10h-2v-3h-2v3h-3v-3H8l-2 6H3l1.500-6H3ZM20.500 8c1.300 2.400 1.300 5.600 0 8l1.500 1c1.700-3 1.700-7 0-10Z"/></svg><span>재머</span></button>
       <button id="t-adshotgun" class="op-key cuas-key" data-testid="touch-adshotgun" type="button" aria-label="대드론 산탄총" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9h15V7h2v2h5v3h-9l-2 3H8l-2 5H2l2-8H1ZM19 14l3 1-3 1ZM19 18l3 1-3 1Z"/></svg><span>산탄총</span><em></em></button>
       <button id="t-netgun" class="op-key cuas-key" data-testid="touch-netgun" type="button" aria-label="그물포" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13l6-6 3 3-6 6H2ZM12 3h10v10h-2V9h-3v3h-2V9h-3V7h3V5h-3ZM17 5v2h3V5Z"/></svg><span>넷건</span><em></em></button>
       <button id="t-interceptor" class="op-key cuas-key" data-testid="touch-interceptor" type="button" aria-label="요격 드론" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l3 8 7 3-7 2-1 5 3 3H7l3-3-1-5-7-2 7-3Z"/></svg><span>요격기</span><em></em></button>
       <button id="t-cdef" class="op-key cuas-key" data-testid="touch-cdef" type="button" aria-label="근접 자동 방어포" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18v3H3ZM6 14h12l1 4H5ZM10 12 19 2l2 1.600L13 13ZM6 12 14 2.500l2 1.500L9 13Z"/></svg><span>방어포</span><em></em></button>
       <button id="t-fpv-drone" class="op-key cuas-key" data-testid="touch-fpv-drone" type="button" aria-label="공격 드론 띄우기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 3h8v2H1ZM15 3h8v2h-8ZM4 5h2v3h3l1.500 1h3L15 8h3V5h2v5h-5l-1 4h-4l-1-4H4ZM10.500 15h3v2H16l-4 6-4-6h2.500Z"/></svg><span>드론</span><em></em></button>
+      <button id="t-artillery" class="op-key cuas-key" data-testid="touch-artillery" type="button" aria-label="아군 포격 요청" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v9M8.5 7.5 12 11l3.5-3.5M4 20c2-4 5-5 8-5s6 1 8 5M7 13l-2-2M17 13l2-2" /></svg><span>포격</span><em></em></button>
       <button id="t-fpv-detonate" class="big op-key" data-testid="touch-fpv-detonate" type="button" aria-label="공격 드론 기폭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l2.200 6L20 4l-2.600 5.600L23 12l-5.600 2.400L20 20l-5.800-3L12 23l-2.200-6L4 20l2.600-5.600L1 12l5.600-2.400L4 4l5.800 3Z"/></svg><span>기폭</span></button>
       <button id="t-zoom" data-label="확대" data-testid="touch-naval-zoom" type="button" aria-label="조준경 배율" aria-pressed="false"><b></b></button>
       <button id="t-ads" data-label="조준" data-testid="touch-ads" type="button" aria-label="조준" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 2.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6ZM11 1h2v6h-2ZM11 17h2v6h-2ZM1 11h6v2H1ZM17 11h6v2h-6Z" fill-rule="evenodd"/></svg></button>
@@ -456,6 +480,7 @@
       <button id="t-atk-fire" data-label="로켓" class="big" data-testid="touch-atk-fire" type="button" aria-label="로켓 발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c2.600 2.600 3.600 5.200 3.600 8.200V15H8.400V9.200C8.400 6.200 9.400 3.600 12 1ZM8 12l-3 5h3.500ZM16 12l3 5h-3.500ZM9.500 16.500h5L12 23Z"/></svg></button>
       <button id="t-atk-zoom" data-label="확대" data-testid="touch-atk-zoom" type="button" aria-label="조준경 확대" aria-pressed="false"><b>×3</b></button>
       <button id="t-atk-drone" data-testid="touch-atk-drone" type="button" aria-label="자폭 드론 띄우기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 3h8v2H1ZM15 3h8v2h-8ZM4 5h2v3h3l1.500 1h3L15 8h3V5h2v5h-5l-1 4h-4l-1-4H4ZM10.500 15h3v2H16l-4 6-4-6h2.500Z"/></svg><span aria-hidden="true">드론</span></button>
+      <button id="t-atk-attach" data-testid="touch-atk-attach" type="button" aria-label="엔진룸에 소이탄 부착, 누르고 있기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3h4v4l2 3v9a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-9l2-3z"/><path d="M8 14h8"/></svg><span aria-hidden="true">부착</span></button>
       <button id="t-atk-mine" data-testid="touch-atk-mine" type="button" aria-label="대전차 지뢰 묻기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h6v3H9ZM4 10h16l2 5H2ZM2 16.500h20V20H2ZM11 1h2v4h-2ZM5 3l3 2.500-1.300 1.500-3-2.500ZM19 3l-3 2.500 1.300 1.500 3-2.500Z"/></svg><span aria-hidden="true">지뢰</span></button>
     </div>
 
@@ -484,11 +509,12 @@
       <ul class="keys drop"><li><kbd>Space</kbd><span>문에서 강하</span></li><li><kbd>W A S D · 방향키</kbd><span>낙하산 조종</span></li><li><kbd>마우스</kbd><span>둘러보기</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys dogfight"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>W S</kbd><span>속도 올리기 · 줄이기</span></li><li><kbd>Shift 누르기</kbd><span>부스트</span></li><li><kbd>C 누르기</kbd><span>감속</span></li><li><kbd>A D</kbd><span>선회 보조</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys modern"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>A D</kbd><span>선회</span></li><li><kbd>W S</kbd><span>스로틀</span></li><li><kbd>C 누르기</kbd><span>감속</span></li><li><kbd>Shift 누르기</kbd><span>애프터버너 부스트</span></li><li><kbd>Space · 좌클릭</kbd><span>기관포</span></li><li><kbd>E · 우클릭</kbd><span>락온 뒤 미사일</span></li><li><kbd>F</kbd><span>플레어</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys airdef"><li><kbd>마우스</kbd><span>조준</span></li><li><kbd>좌클릭 · Space</kbd><span>연사 · 락온 뒤 발사</span></li><li><kbd>Q · Tab</kbd><span>체계전환</span></li><li><kbd>1</kbd><span>기관포 「수문장」</span></li><li><kbd>2</kbd><span>미사일 「창공의창」</span></li><li><kbd>3</kbd><span>근접요격 「문지기」</span></li><li><kbd>R</kbd><span>장전</span></li><li><kbd>우클릭</kbd><span>확대</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys navalop n1"><li><kbd>마우스</kbd><span>주포 조준</span></li><li><kbd>좌클릭 · Space</kbd><span>주포 · 수동 CIWS</span></li><li><kbd>E</kbd><span>락온 뒤 대함 미사일 · 요격</span></li><li><kbd>R</kbd><span>CIWS 자동 · 수동</span></li><li><kbd>F</kbd><span>채프</span></li><li><kbd>A D</kbd><span>키</span></li><li><kbd>우클릭 누르기</kbd><span>쌍안경</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys navalop n2"><li><kbd>W S</kbd><span>속력</span></li><li><kbd>A D</kbd><span>키</span></li><li><kbd>마우스</kbd><span>둘러보기</span></li><li><kbd>Q</kbd><span>수동 소나 · 은신</span></li><li><kbd>R</kbd><span>능동 소나 · 거리 확인</span></li><li><kbd>T</kbd><span>대잠 헬기 물속 소나</span></li><li><kbd>E</kbd><span>어뢰 · 바로 위면 폭뢰</span></li><li><kbd>F</kbd><span>기만기</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys navalop n3"><li><kbd>W S</kbd><span>속력 · 느릴수록 조용함</span></li><li><kbd>A D</kbd><span>키</span></li><li><kbd>C</kbd><span>잠항</span></li><li><kbd>Space</kbd><span>부상</span></li><li><kbd>V</kbd><span>긴급잠항</span></li><li><kbd>E</kbd><span>유선 어뢰 · 보는 쪽 유도</span></li><li><kbd>F</kbd><span>기만기</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys navalop n4"><li><kbd>E</kbd><span>유선 어뢰</span></li><li><kbd>마우스</kbd><span>어뢰 유도 · 요격 조준</span></li><li><kbd>Space</kbd><span>요격 미사일</span></li><li><kbd>F</kbd><span>기만기</span></li><li><kbd>W S</kbd><span>속력</span></li><li><kbd>A D</kbd><span>키</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-      <ul class="keys antitank"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>조준</span></li><li><kbd>좌클릭</kbd><span>로켓 발사 · 드론 돌진</span></li><li><kbd>우클릭 누르기 · V</kbd><span>조준경 확대</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li><kbd>6</kbd><span>자폭 드론 띄우기 · 복귀</span></li><li><kbd>7</kbd><span>지뢰 묻기</span></li><li><kbd>Shift · W A S D 두 번</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C</kbd><span>숙이기 · 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys antitank"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>조준</span></li><li><kbd>좌클릭</kbd><span>로켓 발사 · 드론 돌진</span></li><li><kbd>우클릭 누르기 · V</kbd><span>조준경 확대</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li><kbd>6</kbd><span>자폭 드론 띄우기 · 복귀</span></li><li><kbd>7</kbd><span>지뢰 묻기</span></li><li><kbd>E 누르기</kbd><span>최종전 · 엔진룸에 소이탄 부착</span></li><li><kbd>Shift · W A S D 두 번</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C</kbd><span>숙이기 · 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys tank"><li><kbd>W S</kbd><span>전진 · 후진</span></li><li><kbd>A D</kbd><span>차체 회전</span></li><li><kbd>마우스</kbd><span>포탑 조준</span></li><li><kbd>좌클릭 · Space</kbd><span>주포</span></li><li><kbd>우클릭 누르기</kbd><span>망원 + 기관총</span></li><li><kbd>E 누르기</kbd><span>기관총만</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift · W A S D 두 번</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C</kbd><span>숙이기 · 달리며 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li class="aagun"><kbd>E</kbd><span>대공포 탑승 · 하차</span></li><li class="door"><kbd>E</kbd><span>문 밀기 · 닫기</span></li><li class="door"><kbd>Q</kbd><span>문 당기기</span></li><li class="nvg"><kbd>N</kbd><span>야간투시경 (정전 뒤)</span></li><li class="quiet"><kbd>E</kbd><span>제압 · 폭파 · 탑승 · 길게 눌러 설치와 레이저</span></li><li class="squad"><kbd>X</kbd><span>분대 명령</span></li><li class="squad"><kbd>V</kbd><span>정찰 드론</span></li><li class="squad"><kbd>F</kbd><span>지원 요청</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <p class="touch-help special strike">화면을 끌어 표적에 조준점을 맞추고 붉은 단추로 쏩니다. 확대 단추로 멀리 봅니다.</p>
@@ -498,11 +524,12 @@
       <p class="touch-help drop">초록 불이 켜지면 강하 단추를 누릅니다. 낙하산이 펴지면 왼쪽 스틱으로 당기고 화면을 끌어 둘러봅니다. 빛줄기를 피해 초록 원 안에 내리세요.</p>
       <p class="touch-help modern">왼쪽 스틱으로 선회와 상승·하강, 놓으면 수평을 잡습니다. 적을 조준선에 두면 락온이 차고, 다 차면 미사일 단추를 누르세요. 경보가 울리면 플레어, 화살표 단추는 부스트입니다.</p>
       <p class="touch-help dogfight">왼쪽 스틱을 좌우로 밀면 선회, 위로 밀면 상승, 아래로 당기면 하강합니다. 놓으면 저절로 수평을 잡습니다. 오른쪽 붉은 단추로 연사하고 화살표 단추를 누르는 동안 부스트입니다.</p>
+      <p class="touch-help airdef">화면을 끌어 겨누고 [발사]를 누르는 동안 쏩니다. 노란 고리가 앞질러 겨눌 자리입니다. [미사일]은 조준선에 표적을 두어 락온을 채운 뒤 나갑니다. 포탄과 새는 것은 [근접요격]이 막고, 비워 두면 스스로 쏩니다. [체계전환]은 다음 체계로 넘어갑니다.</p>
       <p class="touch-help navalop n1">화면을 끌어 주포를 겨누고 [주포]로 쏩니다. 조준선에 적함을 두면 락온이 차고, 다 차면 [대함]을 누르세요. 적 미사일이 오면 [채프]를 뿌리거나 조준해 [대함]으로 요격합니다. [CIWS]는 자동과 수동을 바꿉니다. 왼쪽 스틱은 키입니다.</p>
       <p class="touch-help navalop n2">왼쪽 스틱으로 배를 몹니다. [수동소나]는 들키지 않고 방위만, [능동소나]는 거리까지 알지만 들킵니다. [헬기]를 보내 접촉을 확인한 뒤 [어뢰]를 누르세요. 바로 위면 폭뢰가 떨어집니다. 적 어뢰가 오면 [기만]을 던지고 꺾으세요.</p>
       <p class="touch-help navalop n3">왼쪽 스틱으로 잠수함을 몹니다. [잠항]과 [부상]은 누르는 동안 움직입니다. 120m 약층 밑에서 천천히 가면 잘 들키지 않습니다. 들키면 [긴급잠항]과 [기만]을 쓰고, [어뢰]는 화면을 끌어 보는 쪽으로 이끕니다.</p>
       <p class="touch-help navalop n4">물속에서는 [어뢰]를 쏘고 화면을 끌어 발사관까지 이끕니다. 적 어뢰가 오면 [기만]을 누르세요. 탄이 물 밖으로 솟으면 노란 고리에 조준선을 얹고 [요격]을 누릅니다.</p>
-      <p class="touch-help antitank">화면을 끌어 겨누고 붉은 단추로 로켓을 쏩니다. ×3 단추는 조준경 켜고 끄기입니다. 재장전은 저절로 됩니다. 정면은 튕기니 옆과 뒤를 노리세요. 드론 단추를 누르면 자폭 드론을 직접 몹니다. 스틱으로 날고 화면을 끌어 겨눈 뒤 붉은 단추로 들이받으세요. 아래 화살표는 숙이기, 지뢰 단추는 바로 앞에 묻습니다. 오른쪽 아래 그림을 누르면 투척무기를 고릅니다.</p>
+      <p class="touch-help antitank">화면을 끌어 겨누고 붉은 단추로 로켓을 쏩니다. ×3 단추는 조준경 켜고 끄기입니다. 재장전은 저절로 됩니다. 정면은 튕기니 옆과 뒤를 노리세요. 드론 단추를 누르면 자폭 드론을 직접 몹니다. 스틱으로 날고 화면을 끌어 겨눈 뒤 붉은 단추로 들이받으세요. 아래 화살표는 숙이기, 지뢰 단추는 바로 앞에 묻습니다. 최종전에서는 은밀 단추로 앉아 다가가고, 소이탄 단추로 던지거나 엔진룸 뒤에서 부착 단추를 길게 누르세요. 오른쪽 아래 그림을 누르면 투척무기를 고릅니다.</p>
       <p class="touch-help tank">왼쪽 스틱을 위아래로 밀면 전진·후진, 좌우로 밀면 차체가 돕니다. 오른쪽 화면을 끌어 포탑을 돌리고 붉은 단추로 주포를 쏩니다. 망원 단추는 켜고 끄기, 기관총 단추는 누르는 동안 연사입니다.</p>
       <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 조준선을 적에게 맞추면 저절로 쏘고, 끄려면 일시정지에서 「자동 발사」를 누릅니다. 스틱을 끝까지 밀면 달립니다. 오른쪽 아래 무기 그림을 누르면 총과 투척무기를 고르고, 탄약 숫자를 누르면 재장전합니다. 깃발은 분대 명령과 정찰 드론입니다. 아래 화살표는 숙이기이고 달리는 중에는 슬라이딩입니다. 슬라이딩 중에 위 화살표를 누르면 더 멀리 뜁니다. 문 앞에서는 밀지 당길지 고르는 단추가 뜹니다.</p>
     </div>
@@ -648,6 +675,24 @@
       <footer>
         <button id="modern-quit" class="btn" data-testid="modern-quit" type="button">타이틀로</button>
         <button id="modern-retry" class="btn main" data-testid="modern-retry" type="button">다시 하기</button>
+      </footer>
+    </dialog>
+
+    <dialog id="airdef-brief" class="sheet" data-testid="airdef-brief" role="dialog" aria-modal="true" aria-labelledby="airdef-brief-title">
+      <header><div><p class="kicker">현대전 · 도시 방공</p><h2 id="airdef-brief-title" data-testid="airdef-brief-title"></h2></div></header>
+      <div class="pages" tabindex="-1"></div>
+      <footer>
+        <button id="airdef-back" class="btn" data-testid="airdef-back" type="button">뒤로</button>
+        <button id="airdef-go" class="btn main" data-testid="airdef-go" type="button">방어 시작</button>
+      </footer>
+    </dialog>
+
+    <dialog id="airdef-result" class="sheet" data-testid="airdef-result" role="dialog" aria-modal="true" aria-labelledby="airdef-result-title">
+      <header><div><p class="kicker">현대전 · 도시 방공</p><h2 id="airdef-result-title" data-testid="airdef-result-title"></h2></div></header>
+      <div class="pages" tabindex="-1"></div>
+      <footer>
+        <button id="airdef-quit" class="btn" data-testid="airdef-quit" type="button">나가기</button>
+        <button id="airdef-retry" class="btn main" data-testid="airdef-retry" type="button">다시 하기</button>
       </footer>
     </dialog>
 

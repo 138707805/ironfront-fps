@@ -153,6 +153,22 @@ function tube(): { root: THREE.Group; round: THREE.Mesh } {
   return { root, round };
 }
 
+/** 심지에 불을 붙인 소이탄 병. 불꽃은 따로 흔들린다. */
+function bottle(): { root: THREE.Group; wick: THREE.Mesh } {
+  const root = new THREE.Group();
+  const b = gb();
+  b.cyl({ x: 0, y: -0.03, z: 0, r0: 0.036, r1: 0.036, h: 0.15, c: 0x6a4a20, seg: 14 }).cyl({ x: 0, y: 0.065, z: 0, r0: 0.014, r1: 0.036, h: 0.04, c: 0x7a5a2a, seg: 14 }).cyl({ x: 0, y: 0.11, z: 0, r0: 0.013, r1: 0.014, h: 0.06, c: 0x7a5a2a, seg: 12 });
+  b.b(0, -0.03, 0, 0.0745, 0.05, 0.0745, 0xc9bd9c).b(0.004, 0.155, 0, 0.02, 0.05, 0.016, 0xb8a888, 0.2, 0, 0.25);
+  mesh(b, root);
+  const right = arm(true, 0.75, 0.42);
+  right.position.set(0.012, -0.03, 0.012);
+  weld(root, right);
+  const wick = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.085, 7), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.6, 0.08), transparent: true, opacity: 0.9, depthWrite: false }));
+  wick.position.set(0.012, 0.215, 0);
+  root.add(wick);
+  return { root, wick };
+}
+
 /** 팔뚝+소매가 화면 아래로 빠지도록 기울인 손 */
 function arm(right: boolean, pitch: number, yaw: number): THREE.Mesh {
   const b = hand(right);
@@ -344,6 +360,9 @@ export class ViewModel {
   /** 총 대신 드는 로켓 발사기. 규칙이 채우고, 없으면 총을 든다. */
   launcher: { loaded: boolean; /** 재장전이 된 정도 0..1 */ reload: number } | null = null;
   private readonly tube = tube();
+  /** 총 대신 쥔 소이탄 병. 붙이는 동안의 진행 0..1, 빈손이면 -1, 없으면 총을 든다. */
+  flask: number | null = null;
+  private readonly bottle = bottle();
 
   private readonly sun = new THREE.DirectionalLight();
   private readonly hemi = new THREE.HemisphereLight();
@@ -366,7 +385,8 @@ export class ViewModel {
       this.pivot.add(r.root);
     }
     this.tube.root.visible = false;
-    this.pivot.add(this.tube.root);
+    this.bottle.root.visible = false;
+    this.pivot.add(this.tube.root, this.bottle.root);
     this.flash.visible = false;
     this.pivot.add(this.flash, this.light);
   }
@@ -446,6 +466,11 @@ export class ViewModel {
     this.land *= Math.exp(-dt * 7);
     this.toss = Math.max(0, this.toss - dt * 2.6);
     this.tube.root.visible = !!this.launcher;
+    this.bottle.root.visible = this.flask !== null && this.flask >= 0;
+    if (this.flask !== null) {
+      rig.root.visible = false;
+      return this.grip(pl, this.flask, move, dt, cam);
+    }
     if (this.launcher) {
       rig.root.visible = false;
       return this.shoulder(pl, this.launcher, ads, move, dt, cam);
@@ -508,6 +533,21 @@ export class ViewModel {
     this.camera.quaternion.copy(cam.quaternion);
   }
 
+  /** 병을 쥔 자세. 던지면 내려가고, 붙이는 동안 앞으로 뻗는다. */
+  private grip(pl: Sim['player'], k: number, move: number, dt: number, cam: THREE.PerspectiveCamera): void {
+    const { root, wick } = this.bottle;
+    this.lift += ((this.toss > 0.35 ? 1 : 0) - this.lift) * damp(22, dt);
+    this.pivot.visible = pl.alive;
+    const bob = Math.sin(this.bobT) * 0.011 * move;
+    const out = smooth(0, 0.3, k);
+    root.position.set(0.17 + bob - this.sway.x * 0.4 - out * 0.12, -0.17 - Math.abs(Math.cos(this.bobT)) * 0.011 * move + this.sway.y * 0.3 - this.land - this.lift * 0.34 + out * 0.05, -0.42 - out * 0.16);
+    root.rotation.set(0.08 - out * 0.5, 0.1 + this.sway.x, -0.14 - this.run * 0.2 + out * 0.3);
+    wick.scale.set(1, 1 + Math.sin(this.bobT * 5 + pl.x) * 0.18, 1);
+    this.flash.visible = false;
+    this.light.intensity = 0.9 + Math.sin(this.bobT * 7) * 0.15;
+    this.light.position.set(0.17, 0.05, -0.4);
+    this.camera.quaternion.copy(cam.quaternion);
+  }
   /** 발사기를 멘 자세. 재장전하면 앞을 내려 새 로켓을 밀어 넣고, 조준경을 들여다보면 화면에서 치운다. */
   private shoulder(pl: Sim['player'], l: NonNullable<ViewModel['launcher']>, ads: number, move: number, dt: number, cam: THREE.PerspectiveCamera): void {
     const { root, round } = this.tube;

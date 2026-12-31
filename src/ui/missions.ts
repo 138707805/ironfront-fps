@@ -4,9 +4,9 @@ import { compassText, farText, FAR_SLOTS, hullMax, PLANE_TEXT, rangeText, type A
 import { AA_KINDS, AA_SPECS, rangeOf, type AaNo, type AaPlayer, type AaSpec } from '../core/aaplayer';
 import type { Airdrop } from '../core/airdrop';
 import { DRONE, SPOT_TEXT } from '../core/atdrone';
-import { stageOf } from '../core/atescale';
+import { ENGINE, ENGINE_TEXT, engineOf, FINALE, SLAT_PARTS, SLAT_TEXT, slatStageOf, type SlatMission } from '../core/atslat';
 import { MINE, mineProgress } from '../core/atmine';
-import { labelOf, ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
+import { labelOf, ROCKET, rocketPitch, VEHICLES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight, type Vehicle } from '../core/antitank';
 import { BOMBER, scarOf, type Bomber } from '../core/bomber';
 import { WEAR_TEXT, type DroneGuard } from '../core/counterdrone';
 import { CQB, sectorAt, type CqbMission } from '../core/cqb';
@@ -25,6 +25,20 @@ export const text = (el: Element, s: string): void => {
 };
 export const bar = (el: Element, k: number): void => void ((el.querySelector('.bar i') as HTMLElement).style.transform = `scaleX(${clamp(k, 0, 1).toFixed(3)})`);
 
+const mmss = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+/** 판마다 달라지는 단추 이름을 바꿔 적는다. 돌려받은 함수를 부르면 되돌린다. */
+export function relabel(names: Readonly<Record<string, string>>): () => void {
+  const back = Object.entries(names).map(([id, name]) => {
+    const b = document.getElementById(id)!;
+    const span = b.querySelector('span');
+    const was = span ? span.textContent! : b.dataset.label!;
+    const put = (t: string): void => void (span ? (span.textContent = t) : (b.dataset.label = t));
+    put(name);
+    return () => put(was);
+  });
+  return () => back.forEach((f) => f());
+}
 /** 새 네 막의 HUD가 함께 쓰는 것: 한 줄 안내, 경고, 명중 표시, 깎일 때의 깜빡임 */
 export abstract class SkyUi {
   protected readonly hud: HTMLElement;
@@ -510,7 +524,7 @@ export class AtkUi extends SkyUi {
     if (zone !== 'front') this.flash(mark, 'show');
   }
   /** feed: 드론 영상의 거칠기 (0이면 맨눈), lob: 소이탄이 남았는지 */
-  update(m: AntitankMission, hp: number, sight: Sight | null, cam: THREE.PerspectiveCamera, zoom: number, feed: number, lob: boolean): void {
+  update(m: SlatMission, hp: number, sight: Sight | null, cam: THREE.PerspectiveCamera, zoom: number, feed: number, lob: boolean): void {
     const { launcher: l } = m;
     text(this.q('rockets'), `로켓 ${l.left}/${ROCKET.count}`);
     this.q('rockets').classList.toggle('low', l.left <= 1);
@@ -519,16 +533,14 @@ export class AtkUi extends SkyUi {
     load.dataset.state = l.loaded ? 'ready' : busy ? 'busy' : 'none';
     text(load.firstElementChild!, l.loaded ? '장전됨' : busy ? `재장전 중 · ${l.reloadT.toFixed(1)}초` : l.left ? '빈 발사기' : '로켓 없음');
     bar(load, l.loaded ? 1 : busy ? 1 - l.reloadT / ROCKET.reload : 0);
-    text(this.q('wave'), `파도 ${Math.max(1, m.wave)}/${WAVES.length}`);
+    text(this.q('wave'), m.finale ? `최종 ${mmss(m.timeLeft)}` : `파도 ${Math.max(1, m.wave)}/${m.waves.length}`);
     text(this.q('targets'), `남은 장갑 ${m.left}`);
-    const { no, label, tactic, jam } = stageOf(m.stage);
+    const { no, label, tactic } = slatStageOf(m.act);
     text(this.q('stage'), label);
     text(this.q('tactic'), tactic);
-    this.q('jam').hidden = !jam;
-    text(this.q('jam'), `재밍 ${Math.round(jam * 100)}%`);
     this.hud.dataset.stage = String(no);
     this.hud.classList.toggle('brief', m.time < this.briefEnd && !m.over);
-    text(this.q('objective'), m.done ? '교차로를 지켰습니다' : m.failed ? '쓰러졌습니다' : feed ? (jam ? '재밍 — 배터리가 빨리 닳고 피해가 줄어듭니다' : '드론으로 전차를 들이받으세요') : lob && sight && sight.range < 28 ? '소이탄이 닿습니다. 차체에 던지세요' : m.alive.some((v) => v.heavy) ? (m.mines.left ? '중장갑 전차의 길목에 지뢰를 묻으세요' : '중장갑 전차를 불길로 막고 옆과 뒤를 쏘세요') : no === 1 && m.alive.length && m.drone.count ? '자폭 드론을 띄우거나 옆과 뒤를 쏘세요' : !l.left ? '보급이 올 때까지 엄폐하세요' : m.alive.length ? '옆과 뒤의 약점을 노리세요' : '동쪽 도로를 살피세요');
+    text(this.q('objective'), m.done ? '교차로를 지켰습니다' : m.failed ? '쓰러졌습니다' : feed ? '드론으로 전차를 들이받으세요' : m.finale ? this.creep(m) : lob && sight && sight.range < 28 ? '소이탄이 닿습니다. 차체에 던지세요' : m.alive.some((v) => v.heavy) ? (m.mines.left ? '중장갑 전차의 길목에 지뢰를 묻으세요' : '중장갑 전차를 불길로 막고 옆과 뒤를 쏘세요') : no === 1 && m.alive.length && m.drone.count ? '자폭 드론을 띄우거나 옆과 뒤를 쏘세요' : !l.left ? '보급이 올 때까지 엄폐하세요' : m.alive.length ? '옆과 뒤의 약점을 노리세요' : '동쪽 도로를 살피세요');
 
     const on = sight?.hit ? sight.zone : '';
     this.hud.dataset.zone = on;
@@ -554,11 +566,55 @@ export class AtkUi extends SkyUi {
       text(mark.lastElementChild!, labelOf(v) + (feed ? ` ${Math.round(far!)}m` : ''));
       mark.style.setProperty('--s', `${Math.round(clamp((innerHeight * 3.4) / far! / Math.tan((cam.fov * Math.PI) / 360), 26, 260))}px`);
     }
+    this.cage(m, v ?? m.alive.find((o) => m.slats.has(o.id)) ?? null);
     this.fpv(q, feed, m.guard);
     this.q('hit').classList.toggle('show', m.time < this.hitEnd);
     this.gear(m, cam);
     this.vital(hp);
     this.clock(m.time);
+  }
+  /** 최종전의 임무 줄: 지금 할 일 하나 */
+  private creep(m: SlatMission): string {
+    if (m.stealth.spotted) return '들켰습니다. 엄폐물 뒤로 숨어 시야를 끊으세요';
+    if (m.holdT > 0) return '부착 중 — 그대로 누르고 있으세요';
+    if (m.alive.some((o) => ['fire', 'stop'].includes(m.engine(o).state))) return '엔진룸이 탑니다. 물러나세요';
+    return m.flasks ? '앉아서 뒤로 돌아가 엔진룸에 소이탄을 붙이세요' : '소이탄이 없습니다';
+  }
+  /** 겨눈 전차의 살창 네 면. 성한 면은 흐리고, 상할수록 붉다. */
+  private cage(m: SlatMission, v: Vehicle | null): void {
+    const el = this.q('slat');
+    const slat = v && v.alive ? m.slat(v) : null;
+    el.hidden = !slat;
+    if (!slat) return;
+    SLAT_PARTS.forEach((part, i) => {
+      const chip = el.children[i] as HTMLElement;
+      const state = slat.state(part);
+      if (chip.dataset.state === state) return;
+      chip.dataset.state = state;
+      chip.title = SLAT_TEXT[state];
+    });
+  }
+  /** 최종전의 칸 둘: 남은 소이탄과 엔진룸까지의 거리(부착하는 동안에는 진행), 발각 게이지 */
+  stealth(m: SlatMission, near: { v: Vehicle; range: number } | null, reach: boolean, cam: THREE.PerspectiveCamera): void {
+    const can = this.q('flask-hud');
+    text(can.querySelector('b')!, `소이탄 ${m.flasks}`);
+    const hot = m.alive.find((o) => m.engine(o).state !== 'ok');
+    text(can.querySelector('span')!, m.holdT > 0 ? '부착 중' : near ? (reach ? '부착 가능' : `엔진룸 ${Math.round(near.range)}m`) : hot ? `엔진 ${ENGINE_TEXT[m.engine(hot).state]}` : '표적 없음');
+    can.dataset.state = m.holdT > 0 || reach ? 'armed' : 'idle';
+    can.classList.toggle('low', m.flasks <= 1);
+    bar(can, m.holdT > 0 ? m.holdT / ENGINE.hold : m.flasks / FINALE.flasks);
+    const eye = this.q('stealth-hud');
+    const { level, spotted } = m.stealth;
+    text(eye.querySelector('b')!, spotted ? '발각' : m.shaded ? '그늘' : '은밀');
+    text(eye.querySelector('span')!, spotted ? '시야를 끊으세요' : `발각 ${Math.round(level * 100)}%`);
+    eye.dataset.state = spotted ? 'spotted' : level > 0.5 ? 'armed' : 'idle';
+    eye.classList.toggle('low', spotted || level > 0.75);
+    bar(eye, level);
+    const mark = this.q('engine-mark');
+    this.pin(mark, near && !m.over ? { ...engineOf(near.v), y: engineOf(near.v).y + 0.2 } : null, cam);
+    // 화면 가장자리에 붙었을 때는 글이 잘리지 않게 거리만 적는다
+    if (near) text(mark.lastElementChild!, `${mark.classList.contains('off') ? '' : '엔진룸 '}${Math.round(near.range)}m`);
+    document.getElementById('t-atk-attach')!.classList.toggle('ready', reach);
   }
   /** 드론이 총에 맞은 순간 화면 테두리가 번쩍인다 */
   shot(): void {

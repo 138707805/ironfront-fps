@@ -188,13 +188,13 @@ export class TrenchDefense extends TrenchMission {
   out: RaidEvent[] = [];
   /** 드론을 띄우지 않고 규칙만 볼 때 끈다 */
   waves = true;
-  private readonly roll: Rng;
-  private queue: DroneKind[] = [];
+  protected readonly roll: Rng;
+  protected queue: DroneKind[] = [];
   private waveT: number = RAID.first;
   private nextT = 0;
   private sinceWave = 0;
   private no = 0;
-  private readonly fired = new WeakSet<object>();
+  protected readonly fired = new WeakSet<object>();
   private solids: readonly Solid[] = [];
 
   constructor(seed = 5) {
@@ -296,7 +296,7 @@ export class TrenchDefense extends TrenchMission {
   }
 
   /* ---------- 드론의 길 ---------- */
-  private fly(d: RaidDrone, sim: Sim, dt: number): void {
+  protected fly(d: RaidDrone, sim: Sim, dt: number): void {
     const was = { x: d.x, y: d.y, z: d.z };
     const p = sim.player;
     d.t += dt;
@@ -516,7 +516,7 @@ export class TrenchDefense extends TrenchMission {
 
   /* ---------- 소총 ---------- */
   /** 내가 쏜 총알이 드론 옆을 지났는지. 12m 안에서는 넉넉히 봐준다. */
-  private shoot(sim: Sim): void {
+  protected shoot(sim: Sim): void {
     for (const e of sim.events) {
       if (e.t !== 'shot' || e.who !== sim.player || this.fired.has(e)) continue;
       this.fired.add(e);

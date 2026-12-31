@@ -18,6 +18,7 @@ import { MODES, readMode, type Mode } from './core/mode';
 import type { MultiviewPhase } from './core/multiview';
 import type { PlaneKind } from './core/aa';
 import type { AaKind } from './core/aaplayer';
+import type { ThreatKind } from './core/aircity';
 import { clamp, damp, dirFromAngles, lerp, mulberry32, smooth, yawTo, type Team, type Vec3 } from './core/math';
 import { assistGain, assistPull, autoFire, findAssist, type AssistAim } from './core/assist';
 import type { Owner, PointId } from './core/conquest';
@@ -59,6 +60,7 @@ import { CARRIER_OP, PHASES, type ModernPhase, type Threat } from './core/modern
 import { isOp } from './core/special';
 import type { Reaction } from './core/trench';
 import { buildCrossroads, type ArmorZone } from './core/antitank';
+import type { SlatPart, SlatState } from './core/atslat';
 import { buildDepot } from './core/depotmap';
 import { buildCamp, buildLaunch } from './core/opsmap';
 import { buildMountain } from './core/mountmap';
@@ -361,8 +363,8 @@ export class Game {
 
   /** 분대 없이 혼자 싸우는 막 */
   private get alone(): boolean {
-    const { cqb, antitank, ops, modern, navy } = this.six;
-    return cqb.on || antitank.on || ops.on || modern.on || navy.on;
+    const { cqb, antitank, ops, modern, navy, air } = this.six;
+    return cqb.on || antitank.on || ops.on || modern.on || navy.on || air.on;
   }
   /** 지금 문을 여닫는 건물: 제9막의 벙커 또는 대테러 작전의 사무동 */
   private get bunker(): CqbFront {
@@ -781,7 +783,7 @@ export class Game {
   }
   private support(): void {
     if (this.tide.mv.phase === 'aa-prompt') return void this.tide.mount();
-    if (this.phase === 'playing' && this.sim.player.alive && !this.six.modern.on && !this.six.navy.on) this.sim.startUplink();
+    if (this.phase === 'playing' && this.sim.player.alive && !this.six.modern.on && !this.six.air.on && !this.six.navy.on) this.sim.startUplink();
   }
   private hear(id: string): void {
     // 다중 시점은 캠페인 기록을 남기지 않는다
@@ -1054,7 +1056,7 @@ export class Game {
     if (!this.onFoot) this.showArms(false);
     this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
     if (dt) this.fx.flames(sim.fire.zones, dt);
-    if (this.phase === 'playing') this.sound.burning(manned ? 0 : Math.max(0, ...sim.fire.zones.map((q) => 1 - Math.hypot(q.x - this.camera.position.x, q.z - this.camera.position.z) / 45)));
+    if (this.phase === 'playing') this.sound.burning(manned ? this.six.air.front.blaze : Math.max(0, ...sim.fire.zones.map((q) => 1 - Math.hypot(q.x - this.camera.position.x, q.z - this.camera.position.z) / 45)));
     this.fx.update(dt, this.camera, h);
     // 함포와 대공포에 앉은 동안에는 멈춰 선 보병들을 그리지 않는다
     this.troops.group.visible = this.tactics.mesh.visible = !manned;
@@ -1147,7 +1149,7 @@ export class Game {
     const t = this.radio.update(sim.time, talk.scene ? URGENT_LEVEL : 0);
     if (t) this.sound.radio(t.team === 'enemy');
     this.story.toast(this.radio.current);
-    if (this.campaign.speak(talk, this.radio.current?.team ?? null)) this.sound.squelch(talk.team === 'enemy', sim.jam);
+    if (this.campaign.speak(talk, this.radio.current?.team ?? null)) this.sound.squelch(talk.team === 'enemy');
   }
 
   private landingCamera(dt: number): void {
@@ -1846,7 +1848,10 @@ export class Game {
       defense: this.six.ops.defense.state(),
       modern: this.six.modern.state(),
       naval: this.six.navy.state(),
+      airdef: this.six.air.state(),
       trench: this.six.ops.trench.defense(),
+      trenchwar: this.six.ops.trench.war(),
+      slat: this.six.antitank.slat(),
       cuas: this.six.ops.trench.cuasState(),
       graphics: graphics.state(),
       campaign6: this.six.state6(),
@@ -2372,6 +2377,27 @@ export class Game {
     navalRetry: (): boolean => this.six.navy.retry(),
     /** 이긴 막의 카드에서 다음 막의 브리핑으로 */
     navalNext: (): boolean => this.six.navy.next(),
+    /** 도시 방공을 브리핑 없이 바로 시작한다 */
+    airStart: (): boolean => {
+      this.six.cityAir();
+      return true;
+    },
+    airState: () => this.six.air.state(),
+    /** 그 파도(1~5)를 바로 연다 */
+    airWave: (no: number): boolean => !!this.six.air.live?.jump(no),
+    /** 체계를 바꾼다: gun, missile, gate */
+    airSetMode: (mode: string): boolean => !!this.six.air.live?.setMode(mode),
+    /** 가장 급한 위협을 겨눈다. kind: hornet, cruise, ballistic, shell */
+    airAim: (kind?: string): boolean => !!this.six.air.live?.aimAt(kind),
+    /** 포는 방아쇠를 당겨 두고(false면 놓고), 미사일은 락온을 채워 쏜다 */
+    airFire: (on?: boolean): boolean => !!this.six.air.live?.shoot(on),
+    airReload: (): boolean => !!this.six.air.live?.reload(),
+    /** 위협 하나를 띄운다. goal: 노릴 건물 번호(0~11) */
+    airSpawn: (kind: ThreatKind, goal?: number): boolean => !!this.six.air.live?.spawn(kind, goal),
+    /** 건물 하나를 때린다: 건물 번호와 맞는 것의 종류 */
+    airStrike: (id: number, kind?: ThreatKind): boolean => !!this.six.air.live?.strike(id, kind),
+    airComplete: (): boolean => this.six.air.complete(),
+    airRetry: (): boolean => this.six.air.retry(),
     /** 막 고르기 시트의 갈래. 닫혀 있으면 연다. */
     selectTab: (tab: CampaignTab): boolean => {
       if (this.six.ui.open !== 'select') this.six.ui.openSelect();
@@ -2458,8 +2484,20 @@ export class Game {
     atkMinePlace: (x?: number, z?: number): number | null => this.six.antitank.placeMine(x, z),
     /** 장전된 지뢰를 바로 터뜨린다. id를 비우면 가장 가까운 것. */
     atkMineBlast: (id?: number): number | null => this.six.antitank.blastMine(id),
-    /** 전술 단계(1~3)를 읽는다. n을 주면 파도는 그대로 두고 단계만 옮긴다. */
+    /** 전술 단계(1~4)를 읽는다. n을 주면 파도는 그대로 두고 단계만 옮긴다. 4는 소이탄 최종전을 연다. */
     atkStage: (n?: number) => this.six.antitank.stage(n),
+    /** 살창과 최종전의 형편 */
+    slatState: () => this.six.antitank.slat(),
+    /** 가까운 전차의 살창을 그 단계로 둔다: intact·crack·torn·bare. 면을 비우면 네 면 모두. */
+    slatSetStage: (state?: SlatState, part?: SlatPart): boolean => this.six.antitank.slatSet(state, part),
+    /** 가까운 전차의 그 면을 드론이나 로켓으로 한 번 때린다 */
+    slatStrike: (part?: SlatPart, by?: 'drone' | 'rocket') => this.six.antitank.slatStrike(part, by),
+    slatExpose: (part?: SlatPart): boolean => this.six.antitank.slatSet('bare', part),
+    /** 발각 게이지를 읽거나 채운다. 1이면 들킨다. */
+    atkStealth: (level?: number) => this.six.antitank.sneak(level),
+    atkIncendiary: (n?: number): number => this.six.antitank.incendiary(n),
+    /** 가까운 엔진룸 뒤로 옮겨 바로 부착한다. false를 주면 자리만 잡는다. */
+    atkAttach: (now?: boolean): boolean => this.six.antitank.attach(now),
     atkKill: (n?: number): number => this.six.antitank.kill(n),
     atkDamage: (n: number): boolean => this.six.antitank.on && this.wound(n),
     completeAntitank: (): boolean => this.six.antitank.complete(),
@@ -2504,6 +2542,17 @@ export class Game {
     fpvState: () => this.six.ops.trench.fpvState(),
     /** 공격 드론을 그 자리(기본은 가장 가까운 적 진지의 6m 앞)로 옮긴다 */
     fpvJump: (x?: number, y?: number, z?: number) => this.six.ops.trench.jumpDrone(x, y, z),
+    /* 제병협동 참호 방어전 (v0.20.0). 국면: barrage, armor, infiltrate, swarm, clear */
+    trenchWarStart: (phase?: string): boolean => {
+      this.six.special('special-op-trench');
+      return phase === undefined ? this.six.ops.trench.on : this.six.ops.trench.jump(phase);
+    },
+    trenchWarState: () => this.six.ops.trench.war(),
+    /** 이름을 주면 그 국면으로, 비우면 지금 국면을 치우고 다음으로 */
+    trenchWarPhase: (phase?: string): boolean => phase === undefined ? this.six.ops.trench.advance() : this.six.ops.trench.jump(phase),
+    trenchWarStrike: (x?: number, z?: number): boolean => this.six.ops.trench.strike(x === undefined || z === undefined ? undefined : { x, z }),
+    /** 이기거나(기본), 참호선을 무너뜨린다 */
+    trenchWarComplete: (won = true): boolean => won ? this.six.ops.complete() : this.six.ops.trench.complete(false),
     cuasState: () => this.six.ops.trench.cuasState(),
     cuasSpawn: (kind: 'wireless' | 'fiber' = 'wireless') => this.six.ops.trench.spawnDrone(kind),
     /** 재머 건의 방아쇠를 당긴 채로 두거나 놓는다 */

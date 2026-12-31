@@ -13,9 +13,9 @@ export interface Where {
   halo?: string;
 }
 export type GuideId =
-  | 'infantry' | 'boat' | 'naval' | 'aa' | 'tank' | 'airdrop' | 'aagun' | 'bomber' | 'drop' | 'ground' | 'dogfight' | 'modern' | 'antitank' | 'atkdrone'
+  | 'infantry' | 'boat' | 'naval' | 'aa' | 'tank' | 'airdrop' | 'aagun' | 'bomber' | 'drop' | 'ground' | 'dogfight' | 'modern' | 'antitank' | 'atkdrone' | 'atkfinale'
   | 'cqb' | 'ct' | 'trench' | 'fpv' | 'defense' | 'strike-1' | 'strike-2' | 'strike-3' | 'special-op-stealth' | 'special-op-tel' | 'mountain-drop' | 'halo-cabin' | 'halo-fall' | 'car-exfil'
-  | 'naval-op-1' | 'naval-op-2' | 'naval-op-3' | 'naval-op-4' | 'naval-op-sky';
+  | 'naval-op-1' | 'naval-op-2' | 'naval-op-3' | 'naval-op-4' | 'naval-op-sky' | 'airdef';
 
 const FOOT = 'WASD 이동 · Shift 달리기 · C 숙이기 · Space 점프 · R 재장전';
 const THROW = 'G 수류탄 · 5 투척 선택';
@@ -38,10 +38,11 @@ export const GUIDES: Readonly<Record<GuideId, string>> = {
   dogfight: '기총 좌클릭/Space · 속도 W S · 선회 A D · 부스트 Shift · 감속 C · Esc 일시정지',
   modern: '기총 Space · 미사일 E · 플레어 F · 부스트 Shift · Esc 일시정지',
   antitank: '로켓 좌클릭 · 조준경 우클릭/V · 재장전 R · 자폭 드론 6 · 지뢰 7 · 투척 G · Shift 달리기 · WASD 두 번 질주 · C 숙이기',
+  atkfinale: '소이탄 투척 좌클릭 · 은밀(숙이기) C · 엔진룸 부착 E 누르기 · 투척무기 5 · 투척 G · Shift 달리기',
   atkdrone: '조종 마우스 · 돌진 좌클릭/Space · 복귀 6 · Esc 일시정지',
   cqb: DOOR,
   ct: `${DOOR} · N 투시경`,
-  trench: '재머 J · 산탄총 4 · 넷건 3 · 공격 드론 V · 요격기 T · 방어포 K · 재장전 R · C 숙이기 · Shift 달리기 · WASD 두 번 질주',
+  trench: '재머 J · 산탄총 4 · 넷건 3 · 공격 드론 V · 요격기 T · 방어포 K · 포격 H · 재장전 R · C 숙이기 · Shift 달리기 · WASD 두 번 질주',
   fpv: '조종 WASD/마우스 · 기폭 Space · Esc 일시정지',
   defense: '연사 좌클릭/Space · 엄폐 E · 요격탄 Q · 철우산 R · 자동 전환 T · Esc 일시정지',
   'strike-1': SIGHT,
@@ -58,9 +59,10 @@ export const GUIDES: Readonly<Record<GuideId, string>> = {
   'naval-op-3': '속력 W S · 키 A D · 잠항 C · 부상 Space · 긴급잠항 V · 어뢰 E(보는 쪽 유도) · 기만 F · Esc 일시정지',
   'naval-op-4': '어뢰 E · 유도 마우스 · 키 A D · 속력 W S · 기만 F · Esc 일시정지',
   'naval-op-sky': '조준 마우스 · 요격 Space/좌클릭 · Esc 일시정지',
+  airdef: '조준 마우스 · 발사 좌클릭/Space · 체계전환 Q/Tab · 기관포 1 · 미사일 2 · 근접요격 3 · 장전 R · 확대 우클릭 · Esc 일시정지',
 };
 export const GUIDE_IDS = Object.keys(GUIDES) as GuideId[];
-const VIEWS: Readonly<Record<string, GuideId>> = { naval: 'naval', aa: 'aa', tank: 'tank', aagun: 'aagun', bomber: 'bomber', drop: 'drop', dogfight: 'dogfight', modern: 'modern', drone: 'atkdrone', fpv: 'fpv' };
+const VIEWS: Readonly<Record<string, GuideId>> = { naval: 'naval', aa: 'aa', tank: 'tank', aagun: 'aagun', bomber: 'bomber', drop: 'drop', dogfight: 'dogfight', modern: 'modern', drone: 'atkdrone', fpv: 'fpv', airdef: 'airdef' };
 const SKIES: Readonly<Record<string, GuideId>> = { airdrop: 'airdrop', antitank: 'antitank', cqb: 'cqb', ground: 'ground' };
 const isGuide = (v: string | undefined): v is GuideId => !!v && v in GUIDES;
 
@@ -74,6 +76,7 @@ export function guideOf({ afloat, sky, view, sub, mountain, halo }: Where, ct = 
   if (view && view !== 'special' && VIEWS[view]) return VIEWS[view]!;
   if (sky === 'special') return isGuide(sub) ? sub : null;
   if (sky === 'cqb' && ct) return 'ct';
+  if (sky === 'antitank' && sub === 'antitank-finale') return 'atkfinale';
   return (sky && SKIES[sky]) || 'infantry';
 }
 
@@ -98,6 +101,7 @@ export const TIPS: Readonly<Partial<Record<GuideId, Tip>>> = {
   dogfight: keyed('적이 멀어지면', '[Shift] 부스트', '[부스트]'),
   modern: same('미사일 1.5km 이내 → [플레어]'),
   antitank: same('전차가 옆을 보이면 → 측면에 로켓'),
+  atkfinale: keyed('호위가 앞을 보면', '뒤로 돌아 [E] 부착', '뒤로 돌아 [부착]'),
   cqb: keyed('문 앞', '[F] 브리칭', '[브리칭]'),
   ct: keyed('문 앞', '[F] 브리칭', '[브리칭]'),
   trench: same('드론이 2.5초 안에 오면 → 덮개로'),
@@ -117,6 +121,7 @@ export const TIPS: Readonly<Partial<Record<GuideId, Tip>>> = {
   'naval-op-3': keyed('들키면', '[V] 긴급잠항', '[긴급잠항]'),
   'naval-op-4': keyed('적 어뢰가 오면', '[F] 기만', '[기만]'),
   'naval-op-sky': keyed('고리에 겹치면', '[Space] 요격', '[요격]'),
+  airdef: keyed('탄도가 뜨면', '[2] 미사일 락온', '[미사일] 락온'),
 };
 /** 팁이 떠 있는 시간(초)과 「본 팁」을 적어 두는 열쇠. 다른 저장과 섞이지 않는다. */
 export const TIP_SEC = 5;
