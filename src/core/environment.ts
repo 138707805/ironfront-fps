@@ -144,6 +144,22 @@ export const CLEAR: Environment = {
     foam: [0.95, 0.98, 1], dust: [1, 1, 1],
   },
 };
+/** 해전 제2막: 맑은 한낮의 먼바다 */
+export const SEA_NOON: Environment = { ...CLEAR, label: '한낮 바다', fog: 0.00026, lowFog: 0, glare: 0.35, air: { ...CLEAR.air, waterSky: [0.4, 0.6, 0.82], waterDeep: [0.02, 0.14, 0.25] } };
+/** 해전 제3·4막의 물속. 안개가 물빛이고, 해 대신 수면에서 빛이 내려온다. */
+export const ABYSS: Environment = {
+  ...ENVIRONMENTS.overcast, label: '물속', rain: 0, mist: 0, fog: 0.0029, lowFog: 0, sunY: 1.7, cirrus: 0, sun: { color: 0xa6e6ff, power: 1.7 }, sky: { top: 0x86d8ee, ground: 0x1d4a58, power: 2 },
+  ambient: { color: 0x6fb4c8, power: 0.7 }, fill: { color: 0x5fa8c4, power: 0.3 }, shadow: { depth: 0.35, blur: 4 }, exposure: 1.02, cloud: { color: 0xc4ecf4, opacity: 0 }, glare: 0, lamp: 0.6, window: 0, street: 0,
+};
+/** 깊이(m)마다의 물빛. 얕으면 청록, 깊으면 검푸르다. */
+export function abyssAt(depth: number): Air {
+  const k = Math.min(1, Math.max(0, depth / 260)) ** 0.7;
+  const mix = (a: Rgb, b: Rgb): Rgb => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  const haze = mix([0.11, 0.4, 0.47], [0.012, 0.05, 0.085]);
+  const mid = mix([0.18, 0.52, 0.58], [0.016, 0.075, 0.12]);
+  const high = mix([0.34, 0.7, 0.72], [0.026, 0.12, 0.18]);
+  return { ...ABYSS.air, hazeW: haze, haze, hazeE: haze, midW: mid, midE: mid, highW: high, highE: high, zenith: mix([0.62, 0.9, 0.88], [0.045, 0.19, 0.27]), halo: [0, 0, 0], dust: mix([0.7, 0.9, 0.94], [0.32, 0.5, 0.58]) };
+}
 /** 제9막: 비상등과 작업등뿐인 땅 밑. 지붕이 해를 막아 하늘빛만 줄이면 어두워진다. */
 export const UNDERGROUND: Environment = {
   ...ENVIRONMENTS.night, label: '지하 벙커', roofed: true, mist: 0, fog: 0.009, lowFog: 0, sun: { color: 0xff9a58, power: 3 }, sky: { top: 0x8f9cc0, ground: 0x6a5b4c, power: 1.7 },

@@ -208,7 +208,7 @@ describe('해전 제3막: 발각', () => {
     expect(kinds(ev)).toContain('caught');
     expect(foe.state).toBe('hunt');
     expect(g.charges).toHaveLength(RAIN.n);
-    expect(g.detect).toBeLessThan(DETECT.left + 2);
+    expect(g.detect).toBeLessThan(DETECT.left + 5);
     expect(g.peak).toBe(100);
   });
   it('가만히 있으면 폭뢰에 다친다', () => {

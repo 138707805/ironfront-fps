@@ -182,6 +182,10 @@ export class Fx {
     return i;
   }
 
+  /** 떠 있는 입자를 모두 지운다: 다른 바다로 건너갈 때 앞 전장의 연기가 따라오지 않게 */
+  clear(): void {
+    for (let i = 0; i < N; i++) this.dat[i * 7] = 0;
+  }
   emit(e: Emit): void {
     const i = this.head;
     this.head = (i + 1) % N;

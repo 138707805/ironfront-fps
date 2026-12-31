@@ -59,7 +59,7 @@ export class CampaignUi {
   private readonly brief = $<HTMLDialogElement>('campaign-brief');
   private readonly debrief = $<HTMLDialogElement>('debrief');
   private readonly journal = $<HTMLDialogElement>('journal');
-  private readonly overlays = new Overlays(['campaign-select', 'campaign-brief', 'debrief', 'mv-debrief', 'mv-failed', 'campaign6-debrief', 'campaign6-failed', 'campaign6-ending', 'journal'].map((id) => $<HTMLDialogElement>(id)));
+  private readonly overlays = new Overlays(['campaign-select', 'campaign-brief', 'debrief', 'mv-debrief', 'mv-failed', 'campaign6-debrief', 'campaign6-failed', 'campaign6-ending', 'journal', 'naval-brief', 'naval-result'].map((id) => $<HTMLDialogElement>(id)));
   private readonly talk = $('dialogue');
   private line: Line | null = null;
   private goals = '';

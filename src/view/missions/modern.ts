@@ -4,30 +4,16 @@ import { mulberry32, smooth, type Vec3 } from '../../core/math';
 import { deckMaterial, glassMaterial, hullMaterial, paintMaterial } from '../../render/pbr';
 import { Ocean } from '../../render/sea';
 import { NOISE_GLSL } from '../build';
+import { euler, inst, Lights, m4, pos, pose, quat, size } from '../glow';
 import { canopyGeo, carrierGeo, crewGeo, FIELD, flightDeckGeo, gearGeo, isleGeo, isleTable, jetGeo, missileGeo, OURS, SHIP_BOX, shieldGeo, shipGeo, shuttleGeo, sitesGeo, THEIRS } from '../moderngeo';
 import { Shots } from '../planes';
 import { Clouds } from '../sky';
-import { canvasTexture } from '../textures';
 import { Trails } from '../trails';
 
 /** 멀리서도 알아보게 키워 그리는 배율 */
 const FOE = 1.5;
 const [FOES, MISSILES, LIGHTS, PLUMES] = [8, 14, 56, 12];
-const m4 = new THREE.Matrix4();
-const pos = new THREE.Vector3();
-const quat = new THREE.Quaternion();
-const euler = new THREE.Euler(0, 0, 0, 'YXZ');
-const size = new THREE.Vector3();
 const tint = new THREE.Color();
-const pose = (p: Vec3, yaw: number, pitch: number, bank: number, s = 1): THREE.Matrix4 => m4.compose(pos.set(p.x, p.y, p.z), quat.setFromEuler(euler.set(pitch, yaw, bank)), size.setScalar(s));
-
-const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number, group: THREE.Group): THREE.InstancedMesh => {
-  const mesh = new THREE.InstancedMesh(g, m, n);
-  mesh.frustumCulled = false;
-  mesh.count = 0;
-  group.add(mesh);
-  return mesh;
-};
 
 /** 땅의 결: 비탈에는 가로 지층과 세로로 씻긴 골, 물가에는 젖은 띠 */
 function rockMaterial(): THREE.MeshStandardMaterial {
@@ -70,38 +56,6 @@ function plumeMaterial(time: { value: number }): THREE.ShaderMaterial {
       }`,
   });
 }
-/** 빛 알갱이: 열원과 미사일의 꽁무니. 크기는 화면에서 끝을 두어 해처럼 번지지 않는다. */
-class Lights {
-  readonly mesh: THREE.Points;
-  private readonly at = new THREE.BufferAttribute(new Float32Array(LIGHTS * 4), 4);
-  constructor() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(LIGHTS * 3), 3));
-    g.setAttribute('aAt', this.at);
-    const map = canvasTexture(64, 64, (c) => {
-      const q = c.createRadialGradient(32, 32, 0, 32, 32, 32);
-      for (const [k, a] of [[0, 1], [0.12, 0.95], [0.3, 0.32], [1, 0]] as const) q.addColorStop(k, `rgba(255,255,255,${a})`);
-      c.fillStyle = q;
-      c.fillRect(0, 0, 64, 64);
-    });
-    this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { map: { value: map }, uView: { value: 800 } },
-      vertexShader: 'attribute vec4 aAt; uniform float uView; void main() { vec4 v = viewMatrix * vec4(aAt.xyz, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp(aAt.w * uView / max(-v.z, 1.0), 3.0, 170.0); }',
-      fragmentShader: 'uniform sampler2D map; void main() { float a = texture2D(map, gl_PointCoord).a; gl_FragColor = vec4(mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.96, 0.86), a) * a, 1.0); }',
-    }));
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 5;
-  }
-  update(list: readonly (Vec3 & { s: number })[], height: number): void {
-    const n = Math.min(list.length, LIGHTS);
-    for (let i = 0; i < n; i++) this.at.setXYZW(i, list[i]!.x, list[i]!.y, list[i]!.z, list[i]!.s);
-    this.at.needsUpdate = true;
-    this.mesh.geometry.setDrawRange(0, n);
-    this.mesh.visible = n > 0;
-    (this.mesh.material as THREE.ShaderMaterial).uniforms.uView!.value = height;
-  }
-}
-
 /** 현대전의 바다와 하늘: 항모, 전투기, 구름층, 깎인 섬과 발사함 */
 export class ModernView {
   readonly group = new THREE.Group();
@@ -119,7 +73,7 @@ export class ModernView {
   private readonly plumes: THREE.InstancedMesh;
   private readonly crew: THREE.InstancedMesh;
   private readonly shots = new Shots(40, 26, 0xffd27a);
-  private readonly lights = new Lights();
+  private readonly lights = new Lights(LIGHTS);
   private readonly ship: THREE.Mesh;
   private readonly time = { value: 0 };
   private readonly posts: { x: number; z: number; yaw: number }[] = [];

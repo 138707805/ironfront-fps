@@ -3,7 +3,7 @@ import type { Vec3 } from '../core/math';
 import { AIR, HAZE_GLSL } from './atmosphere';
 
 /** 연기의 종류: [수명(초), 처음 크기, 다 퍼진 크기, 짙기, 밝기] */
-const KINDS = { missile: [3.4, 1.1, 7, 0.62, 0.95], sam: [6, 2.4, 17, 0.7, 0.9], flare: [2.2, 0.9, 5.5, 0.4, 1], damage: [2.6, 1.6, 8, 0.6, 0.16], jet: [0.9, 0.6, 3, 0.16, 0.9] } as const;
+const KINDS = { missile: [3.4, 1.1, 7, 0.62, 0.95], sam: [6, 2.4, 17, 0.7, 0.9], flare: [2.2, 0.9, 5.5, 0.4, 1], damage: [2.6, 1.6, 8, 0.6, 0.16], jet: [0.9, 0.6, 3, 0.16, 0.9], slbm: [11, 9, 52, 0.85, 0.95], bubble: [2.6, 0.4, 2.8, 0.5, 0.99] } as const;
 export type Smoke = keyof typeof KINDS;
 
 /**

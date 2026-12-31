@@ -450,6 +450,6 @@ export class Route implements NavalRules {
     ];
   }
   record(): Record<string, number> {
-    return { sec: this.time, ...this.tally, peak: Math.round(this.peak), battery: Math.round(this.battery), hp: Math.ceil(this.hp) };
+    return { sec: this.time, ...this.tally, scan: this.scan, peak: Math.round(this.peak), battery: Math.round(this.battery), hp: Math.ceil(this.hp) };
   }
 }

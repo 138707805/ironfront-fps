@@ -5,7 +5,7 @@ import type { WeaponId } from './core/weapons';
 
 type Curve = [time: number, value: number][];
 /** 끊기지 않고 이어지는 소리들. 모두 LoopBank가 만들고 없앤다. */
-type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | 'chopper' | 'fpv' | 'mine' | 'jamgun' | 'truck' | `props-${PropKind}`;
+type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | 'chopper' | 'fpv' | 'mine' | 'jamgun' | 'truck' | 'ciws' | 'depths' | 'propeller' | 'ascent' | `props-${PropKind}`;
 /** 프로펠러가 달린 것들. 넷이 어긋나 도는 폭격기, 둘인 수송기, 하나인 전투기. */
 export type PropKind = 'bomber' | 'transport' | 'fighter';
 const PROPS: Record<PropKind, { notes: readonly number[]; beat: number; cut: number; vol: number }> = {
@@ -541,6 +541,220 @@ export class Sound {
       engine.connect(low).connect(slap);
       engine.start();
     });
+  }
+  /* ---------- 해전 ---------- */
+  /** 함포: 배 전체가 울리는 포성. 멀면 둔한 쿵 소리만 남는다. */
+  deckGun(dist = 0, pan = 0): void {
+    const t = this.now();
+    if (t < 0) return;
+    const far = Math.min(1, dist / 1600);
+    const o = this.out(1.25 / (1 + dist / 260), pan, 0.45);
+    this.tone(o, t, 0.75, 'sine', [[0, 118], [0.12, 52], [0.7, 27]], 1.7, 0.003);
+    this.hiss(o, t, 0.5, 'lowpass', [[0, 5200 - 4300 * far], [0.08, 1500 - 900 * far], [0.5, 180]], 1.5, 0.6);
+    if (dist > 60) return;
+    // 약실이 열리며 튀는 쇳소리
+    this.hiss(o, t + 0.42, 0.07, 'bandpass', [[0, 2100], [0.07, 900]], 0.4, 3);
+    this.tone(o, t + 0.42, 0.16, 'square', [[0, 250], [0.15, 180]], 0.09);
+  }
+  /** 떨어지는 함포탄의 휘파람. 물기둥 소리가 뒤따른다. */
+  shellFall(dist: number, pan: number): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.8 / (1 + dist / 220), pan, 0.3);
+    this.tone(o, t, 0.42, 'sine', [[0, 1500], [0.42, 420]], 0.16, 0.05);
+    this.hiss(o, t + 0.36, 1, 'bandpass', [[0, 420], [0.2, 900], [1, 260]], 1.2, 0.5, 0.05);
+  }
+  /** 수직 발사: 덮개가 튀고, 관 안에서 터진 불이 치솟아 멀어진다 */
+  vls(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1.05, 0.1, 0.5);
+    this.tone(o, t, 0.12, 'square', [[0, 190], [0.1, 90]], 0.4);
+    this.hiss(o, t + 0.05, 2.3, 'lowpass', [[0, 700], [0.25, 3600], [1.1, 1900], [2.3, 320]], 1.35, 0.6, 0.07);
+    this.tone(o, t + 0.05, 1.5, 'sawtooth', [[0, 62], [0.4, 96], [1.5, 40]], 0.35, 0.08);
+  }
+  /** 근접포: 초당 수십 발이 하나로 이어진 굵은 톱소리 */
+  ciws(on: boolean): void {
+    this.setVoice('ciws', on ? 0.42 : 0, on ? 0.01 : 0.07, (c, out) => {
+      const chop = c.createGain();
+      chop.gain.value = 0.5;
+      const rate = c.createOscillator();
+      rate.type = 'square';
+      rate.frequency.value = 74;
+      const deep = c.createGain();
+      deep.gain.value = 0.5;
+      rate.connect(deep).connect(chop.gain);
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 1350;
+      band.Q.value = 0.5;
+      this.bed(c, 1.2).connect(band).connect(chop).connect(out);
+      const growl = c.createOscillator();
+      growl.type = 'sawtooth';
+      growl.frequency.value = 74;
+      const g = c.createGain();
+      g.gain.value = 0.26;
+      growl.connect(g).connect(out);
+      growl.start();
+      rate.start();
+    });
+  }
+  /** 채프: 연달아 터지는 발사통과 흩날리는 금속 조각 */
+  chaff(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.75, -0.2, 0.3);
+    for (let i = 0; i < 4; i++) {
+      this.tone(o, t + i * 0.09, 0.14, 'sine', [[0, 230], [0.13, 74]], 1);
+      this.hiss(o, t + i * 0.09, 0.09, 'bandpass', [[0, 1900], [0.09, 700]], 0.8, 0.9);
+      this.hiss(o, t + 0.5 + i * 0.13, 0.7, 'highpass', [[0, 5200], [0.7, 8200]], 0.17, 1.4, 0.12);
+    }
+  }
+  /** 능동 소나의 핑. own: 내가 쐈는지, k 0..1: 가까움. 메아리가 길게 남는다. */
+  sonarPing(own: boolean, k = 1): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(own ? 0.5 : 0.18 + 0.5 * k, 0, 0.8);
+    const f = own ? 1180 : 860;
+    for (const [at, vol] of [[0, 0.8], [0.62, 0.22], [1.15, 0.09]] as const) this.tone(o, t + at, 0.62, 'sine', [[0, f], [0.6, f * 0.985]], vol, 0.012);
+    if (!own) this.hiss(o, t, 0.12, 'bandpass', [[0, 2400], [0.12, 1200]], 0.5 * k, 4);
+  }
+  /** 접촉음: 되돌아온 짧은 반향 */
+  contact(k = 1): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.34 * (0.5 + 0.5 * k), 0, 0.6);
+    this.tone(o, t, 0.2, 'triangle', [[0, 690], [0.2, 560]], 0.9, 0.01);
+    this.tone(o, t + 0.16, 0.24, 'sine', [[0, 1010], [0.24, 930]], 0.4, 0.01);
+  }
+  /** 물속의 배경: 수동 청음의 웅웅거림. level 0..1, hush 0..1이면 조용해 먼 소리가 들린다. null이면 끈다. */
+  depths(level: number | null, hush = 1): void {
+    const v = this.setVoice('depths', level === null ? 0 : 0.05 + 0.1 * level, 0.3, (c, out) => {
+      const low = c.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 260;
+      this.bed(c, 0.5).connect(low).connect(out);
+      const hum = c.createOscillator();
+      hum.frequency.value = 43;
+      const g = c.createGain();
+      g.gain.value = 0.3;
+      hum.connect(g).connect(out);
+      hum.start();
+      return { low };
+    });
+    v?.low.frequency.setTargetAtTime(240 + 620 * hush, this.ctx!.currentTime, 0.4);
+  }
+  /** 물속 스크루: 박자를 타는 쉭쉭 소리. k 0..1은 가까움, rate는 빠르기. null이면 끈다. */
+  propeller(k: number | null, rate = 1): void {
+    const v = this.setVoice('propeller', k === null ? 0 : 0.02 + 0.24 * k, 0.15, (c, out) => {
+      const beat = c.createOscillator();
+      beat.type = 'triangle';
+      const chop = c.createGain();
+      chop.gain.value = 0.45;
+      const deep = c.createGain();
+      deep.gain.value = 0.45;
+      beat.connect(deep).connect(chop.gain);
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 720;
+      band.Q.value = 0.7;
+      this.bed(c).connect(band).connect(chop).connect(out);
+      beat.start();
+      return { beat };
+    });
+    v?.beat.frequency.setTargetAtTime(5 + rate * 9, this.ctx!.currentTime, 0.2);
+  }
+  /** 어뢰 발사: 압축 공기가 밀어내고 스크루가 돌기 시작한다 */
+  torpedo(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.8, 0, 0.35);
+    this.tone(o, t, 0.4, 'sine', [[0, 130], [0.35, 44]], 1.4);
+    this.hiss(o, t, 0.8, 'bandpass', [[0, 2200], [0.3, 900], [0.8, 420]], 1, 0.6, 0.02);
+    this.hiss(o, t + 0.5, 1.5, 'bandpass', [[0, 500], [0.6, 1150], [1.5, 700]], 0.4, 2.4, 0.3);
+  }
+  /** 폭뢰 투하: 투사기의 퍽 소리와 물에 떨어지는 소리들 */
+  chargeDrop(n = 3): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.8, 0, 0.25);
+    for (let i = 0; i < n; i++) {
+      this.tone(o, t + i * 0.16, 0.16, 'sine', [[0, 170], [0.14, 58]], 1);
+      this.hiss(o, t + 0.55 + i * 0.16, 0.5, 'bandpass', [[0, 620], [0.12, 1300], [0.5, 380]], 0.7, 0.6, 0.02);
+    }
+  }
+  /** 수중 폭발: 먼저 몸을 때리는 저음, 이어 물이 되밀려 오는 소리 */
+  deepBlast(dist: number, pan: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const near = 1 / (1 + dist / 130);
+    const o = this.out(0.35 + 1.15 * near, pan, 0.7);
+    this.tone(o, t, 1.1, 'sine', [[0, 74], [0.16, 34], [1.1, 22]], 1.8, 0.006);
+    this.hiss(o, t, 1.2, 'lowpass', [[0, 300 + 900 * near], [0.3, 210], [1.2, 90]], 1.5, 0.8, 0.01);
+    this.hiss(o, t + 0.35, 1.6, 'bandpass', [[0, 210], [0.5, 460], [1.6, 160]], 0.7, 0.7, 0.3);
+  }
+  /** 배수·주수: 탱크를 드나드는 공기와 물. up이면 부상. */
+  ballast(up: boolean): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out(0.4, 0, 0.35);
+    this.hiss(o, t, 1.3, 'bandpass', up ? [[0, 700], [1.3, 2300]] : [[0, 2100], [1.3, 460]], 0.8, 0.8, 0.15);
+    this.tone(o, t, 0.9, 'sine', up ? [[0, 56], [0.9, 88]] : [[0, 88], [0.9, 48]], 0.4, 0.1);
+  }
+  /** 수압에 선체가 우는 소리. k 0..1이 클수록 길고 날카롭다. */
+  creak(k: number): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.3 + 0.45 * k, Math.random() - 0.5, 0.7);
+    const f = 190 + Math.random() * 90;
+    this.tone(o, t, 0.8 + k * 0.6, 'sawtooth', [[0, f], [0.3, f * 1.32], [0.8, f * 0.8]], 0.16 + 0.14 * k, 0.12);
+    this.hiss(o, t, 0.9, 'bandpass', [[0, 780], [0.4, 1500], [0.9, 600]], 0.5, 14, 0.1);
+    if (k > 0.6) this.tone(o, t + 0.5, 0.3, 'square', [[0, 96], [0.3, 40]], 0.5, 0.003);
+  }
+  /** 긴급 잠항 경보: 두 번 우는 낮은 나팔 */
+  diveAlarm(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.42, 0, 0.3);
+    for (const at of [0, 0.62]) for (const f of [196, 294]) this.tone(o, t + at, 0.5, 'sawtooth', [[0, f * 0.8], [0.12, f], [0.5, f * 0.96]], 0.5, 0.04);
+  }
+  /** 물 밖으로 솟은 탄도탄의 굉음. k 0..1은 가까움, null이면 끈다. */
+  ascent(k: number | null): void {
+    this.setVoice('ascent', k === null ? 0 : 0.12 + 0.6 * k, 0.25, (c, out) => {
+      const low = c.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 520;
+      this.bed(c, 0.55).connect(low).connect(out);
+      const crack = c.createBiquadFilter();
+      crack.type = 'bandpass';
+      crack.frequency.value = 1700;
+      crack.Q.value = 0.6;
+      const flutter = c.createGain();
+      flutter.gain.value = 0.22;
+      const beat = c.createOscillator();
+      beat.type = 'sawtooth';
+      beat.frequency.value = 17;
+      const deep = c.createGain();
+      deep.gain.value = 0.2;
+      beat.connect(deep).connect(flutter.gain);
+      this.bed(c, 1.3).connect(crack).connect(flutter).connect(out);
+      beat.start();
+    });
+  }
+  /** 요격 미사일 「번개창」: 짧고 세게 갈라지며 치솟는다 */
+  spear(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(1.15, 0, 0.5);
+    this.tone(o, t, 0.3, 'sine', [[0, 150], [0.28, 42]], 1.6, 0.003);
+    this.hiss(o, t, 1.7, 'bandpass', [[0, 900], [0.12, 4200], [0.7, 2400], [1.7, 500]], 1.5, 0.5, 0.02);
+    this.tone(o, t + 0.06, 1, 'sawtooth', [[0, 120], [0.3, 210], [1, 70]], 0.3, 0.05);
+  }
+  /** 발사까지의 초읽기. 막판에는 높아진다. */
+  countTick(hot: boolean): void {
+    const t = this.now();
+    if (t < 0) return;
+    this.tone(this.out(hot ? 0.3 : 0.14, 0, 0.2), t, 0.09, 'square', [[0, hot ? 980 : 640], [0.09, hot ? 960 : 630]], 0.6);
   }
   /** 실내에서는 총성과 폭발이 벽을 맞고 짧게 되돌아온다 */
   room(on: boolean): void {

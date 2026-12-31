@@ -52,6 +52,14 @@ export class Ocean {
   private readonly slabs = { value: Array.from({ length: 4 }, () => new THREE.Vector3(0, -999, 0)) };
   /** 배의 자취: 배꼬리 x·z, 폭, 세기 */
   readonly wake = new THREE.Vector4();
+  /** 그 배가 향한 쪽의 sin·cos와, 배꼬리에서 뱃머리 물결이 갈라지는 곳까지의 길이 */
+  readonly course = new THREE.Vector3(0, 1, 290);
+  /** 배꼬리의 자리와 뱃머리 방향으로 자취를 놓는다 */
+  trail(p: { x: number; z: number }, yaw: number, stern: number, width: number, long: number, power: number): void {
+    const [s, c] = [Math.sin(yaw), Math.cos(yaw)];
+    this.wake.set(p.x + s * stern, p.z + c * stern, width, power);
+    this.course.set(s, c, long);
+  }
   /** 여울: 물 밑 땅의 높이표와 그 자리(가운데 x·z, 한 변) */
   private readonly bed = { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) };
   private readonly plot = { value: new THREE.Vector3(0, 0, 1) };
@@ -61,7 +69,7 @@ export class Ocean {
   constructor(time: { value: number }, mobile: boolean, reach = 9000) {
     this.mesh = new THREE.Mesh(ringGeo(mobile ? 64 : 92, mobile ? 84 : 128, reach), new THREE.ShaderMaterial({
       defines: mobile ? { LITE: '' } : {},
-      uniforms: { uTime: time, uAir: AIR, uSwell: this.swell, uShade: { value: this.shades }, uSlab: this.slabs, uWake: { value: this.wake }, uBed: this.bed, uPlot: this.plot },
+      uniforms: { uTime: time, uAir: AIR, uSwell: this.swell, uShade: { value: this.shades }, uSlab: this.slabs, uWake: { value: this.wake }, uCourse: { value: this.course }, uBed: this.bed, uPlot: this.plot },
       vertexShader: /* glsl */ `
         ${AIR_GLSL}
         uniform float uTime, uSwell; varying vec3 vP; varying float vH;
@@ -81,7 +89,7 @@ export class Ocean {
         ${NOISE_GLSL}
         ${WAVE_GLSL}
         ${MIRROR_GLSL}
-        uniform float uTime, uSwell; uniform vec4 uShade[${SHADES}]; uniform vec3 uSlab[4]; uniform vec4 uWake; uniform sampler2D uBed; uniform vec3 uPlot;
+        uniform float uTime, uSwell; uniform vec4 uShade[${SHADES}]; uniform vec3 uSlab[4]; uniform vec4 uWake; uniform vec3 uCourse; uniform sampler2D uBed; uniform vec3 uPlot;
         varying vec3 vP; varying float vH;
         // 반사된 시선이 상자를 지나는 만큼 어둡힌다
         float slab(vec3 o, vec3 d, vec3 lo, vec3 hi) {
@@ -135,11 +143,12 @@ export class Ocean {
           float foam = smoothstep(${SEA.foam.toFixed(2)}, ${(SEA.foam + 0.3).toFixed(2)}, w.x / ${CREST.toFixed(3)} + (lace - 0.5) * 0.5) * smoothstep(0.42, 0.66, lace) * (1.0 - smoothstep(350.0, 1600.0, dist)) * min(wave, 1.0);
           foam = max(foam, smoothstep(0.8, 0.97, bed + (lace - 0.5) * 0.24 + sin(uTime * 0.9 + lace * 6.0) * 0.03) * smoothstep(0.35, 0.6, lace));
           vec2 k = vP.xz - uWake.xy;
-          if (uWake.w > 0.0 && k.y > -300.0) {
+          k = vec2(k.x * uCourse.y - k.y * uCourse.x, k.x * uCourse.x + k.y * uCourse.y);
+          if (uWake.w > 0.0 && k.y > -uCourse.z - 10.0) {
             float back = max(k.y, 0.0);
             float churn = smoothstep(uWake.z + back * 0.03, uWake.z * 0.35, abs(k.x)) * smoothstep(1500.0, 60.0, back) * step(0.0, k.y);
-            float arm = abs(abs(k.x) - uWake.z * 1.1 - (k.y + 290.0) * 0.2);
-            float bow = smoothstep(9.0 + (k.y + 290.0) * 0.02, 0.0, arm) * smoothstep(1300.0, 0.0, k.y + 290.0) * 0.7;
+            float arm = abs(abs(k.x) - uWake.z * 1.1 - (k.y + uCourse.z) * 0.2);
+            float bow = smoothstep(9.0 + (k.y + uCourse.z) * 0.02, 0.0, arm) * smoothstep(1300.0, 0.0, k.y + uCourse.z) * 0.7;
             float run = sNoise(vec2(k.x * 0.32, k.y * 0.07 - uTime * 1.6)) * 0.6 + sNoise(vec2(k.x * 1.1, k.y * 0.3 - uTime * 4.0)) * 0.4;
             foam = max(foam, max(churn, bow) * smoothstep(0.3, 0.62, run) * uWake.w);
             c = mix(c, AIR_WATER_DEEP * 1.5 + AIR_WATER_SKY * 0.2, churn * 0.35);

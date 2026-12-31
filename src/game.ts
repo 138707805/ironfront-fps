@@ -361,8 +361,8 @@ export class Game {
 
   /** 분대 없이 혼자 싸우는 막 */
   private get alone(): boolean {
-    const { cqb, antitank, ops, modern } = this.six;
-    return cqb.on || antitank.on || ops.on || modern.on;
+    const { cqb, antitank, ops, modern, navy } = this.six;
+    return cqb.on || antitank.on || ops.on || modern.on || navy.on;
   }
   /** 지금 문을 여닫는 건물: 제9막의 벙커 또는 대테러 작전의 사무동 */
   private get bunker(): CqbFront {
@@ -781,7 +781,7 @@ export class Game {
   }
   private support(): void {
     if (this.tide.mv.phase === 'aa-prompt') return void this.tide.mount();
-    if (this.phase === 'playing' && this.sim.player.alive && !this.six.modern.on) this.sim.startUplink();
+    if (this.phase === 'playing' && this.sim.player.alive && !this.six.modern.on && !this.six.navy.on) this.sim.startUplink();
   }
   private hear(id: string): void {
     // 다중 시점은 캠페인 기록을 남기지 않는다
@@ -1845,6 +1845,7 @@ export class Game {
       strike: this.six.ops.strike.state(),
       defense: this.six.ops.defense.state(),
       modern: this.six.modern.state(),
+      naval: this.six.navy.state(),
       trench: this.six.ops.trench.defense(),
       cuas: this.six.ops.trench.cuasState(),
       graphics: graphics.state(),
@@ -2264,8 +2265,8 @@ export class Game {
     navalAim: (yaw?: number, pitch?: number): boolean => this.tide.navalAim(yaw, pitch),
     /** 배율을 바꾼다. 비우면 뒤집는다. 바뀐 뒤 3배율인지 돌려준다. */
     navalZoom: (on?: boolean): boolean => this.tide.zoom(on),
-    /** 한 발. 자리를 비우면 조준점이다. 장전 중이면 false. */
-    navalFire: (x?: number, z?: number): boolean => this.tide.fire(x === undefined || z === undefined ? undefined : { x, z }),
+    /** 서막 함포의 한 발. 자리를 비우면 조준점이다. 장전 중이면 false. 이름을 주면 해전 네 막의 무장이다: gun, missile, ciws, chaff, passive, ping, torpedo, charge, helo, decoy, crash, intercept. */
+    navalFire: (x?: number | string, z?: number): boolean => typeof x === 'string' ? !!this.six.navy.live?.shoot(x) : this.tide.fire(x === undefined || z === undefined ? undefined : { x, z }),
     completeNaval: (): boolean => this.tide.completeNaval(),
     /** 함대의 일제 사격 연출을 지금 시작한다 */
     navalBarrage: (): boolean => this.tide.navalBarrage(),
@@ -2351,6 +2352,26 @@ export class Game {
     modernSetPos: (x: number, y: number, z: number): boolean => !!this.six.modern.live?.place(x, y, z),
     modernComplete: (): boolean => this.six.modern.complete(),
     modernRetry: (): boolean => this.six.modern.retry(),
+    /** 해전 「심연의 봉쇄선」의 한 막(1~4)을 브리핑 없이 바로 시작한다 */
+    navalStart: (act: number): boolean => {
+      if (act !== 1 && act !== 2 && act !== 3 && act !== 4) return false;
+      this.six.naval(act);
+      return true;
+    },
+    navalState: () => this.six.navy.state(),
+    /** 조준·락온·장전을 바로 마친 상태로 만든다 */
+    navalReady: (): boolean => !!this.six.navy.live?.aimReady(),
+    /** 지금 잡고 있는 접촉: 방위·거리·신뢰도 */
+    navalContact: () => this.six.navy.live?.contact() ?? null,
+    navalSetHp: (hp: number): boolean => !!this.six.navy.live?.setHp(hp),
+    /** 국면을 건너뛴다: 막마다의 국면 이름 */
+    navalAdvance: (phase: string): boolean => !!this.six.navy.live?.jump(phase),
+    /** 방아쇠를 당겨 두고(true) 놓는다(false) */
+    navalTrigger: (on?: boolean): boolean => !!this.six.navy.live?.grip(on),
+    navalActComplete: (): boolean => this.six.navy.complete(),
+    navalRetry: (): boolean => this.six.navy.retry(),
+    /** 이긴 막의 카드에서 다음 막의 브리핑으로 */
+    navalNext: (): boolean => this.six.navy.next(),
     /** 막 고르기 시트의 갈래. 닫혀 있으면 연다. */
     selectTab: (tab: CampaignTab): boolean => {
       if (this.six.ui.open !== 'select') this.six.ui.openSelect();

@@ -39,6 +39,8 @@ const KEYS_OF = [
   ['t-defense-shield', SHIELD_KEY], ['t-defense-auto', AUTO_KEY], ['t-nvg', NVG_KEY],
   ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],
   ['t-halo-jump', 'Space'], ['t-halo-open', 'Space'], ['t-halo-reserve', 'KeyX'], ['t-car-smoke', MG_KEY],
+  ['t-naval-missile', MG_KEY], ['t-naval-ciws', 'KeyR'], ['t-naval-chaff', 'KeyF'], ['t-naval-passive', 'KeyQ'], ['t-naval-active', 'KeyR'], ['t-naval-torpedo', MG_KEY], ['t-naval-helo', 'KeyT'], ['t-naval-decoy', 'KeyF'],
+  ['t-naval-dive', 'KeyC'], ['t-naval-rise', 'Space'], ['t-naval-crash', 'KeyV'], ['t-naval-intercept', 'Space'],
 ] as const;
 
 export interface InputHooks {
@@ -394,7 +396,7 @@ export class Input {
     button('t-squad', () => this.hooks.panel(!this.hooks.ordering()));
     button('t-tank-fire', () => (s.fire = this.pressed.fire = true), () => (s.fire = false));
     button('t-tank-zoom', () => (this.pressed.ads = true));
-    for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire', 't-modern-gun']) button(id, () => this.trigger(), () => (s.fire = false));
+    for (const id of ['t-bomber-fire', 't-dogfight-fire', 't-atk-fire', 't-modern-gun', 't-naval-gun']) button(id, () => this.trigger(), () => (s.fire = false));
     button('t-drop-jump', () => (this.pressed.fire = true));
     for (const id of ['t-dogfight-boost', 't-modern-boost']) button(id, () => this.keys.add(BOOST_KEY), () => this.keys.delete(BOOST_KEY));
     button('t-modern-missile', () => (this.pressed.use = true));
