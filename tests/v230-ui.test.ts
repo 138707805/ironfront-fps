@@ -160,8 +160,8 @@ describe('지킨 계약', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면만 0.24.0이고 서버와 꾸러미는 그대로다', () => {
-    expect([APP_VERSION, VERSION]).toEqual(['0.24.0', '0.21.0']);
+  it('화면만 0.25.0이고 서버와 꾸러미는 그대로다', () => {
+    expect([APP_VERSION, VERSION]).toEqual(['0.25.0', '0.21.0']);
     expect(JSON.parse(read('package.json'))).toMatchObject({ version: '0.16.0' });
     expect(Object.keys(JSON.parse(read('package.json')).dependencies)).toEqual(['three']);
   });

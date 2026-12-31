@@ -42,10 +42,11 @@ function bodyGeo(g: Garb): THREE.BufferGeometry {
     ...[-1, 1].map((s) => part(s, (b) => b.b(s * 0.12, 0.52, 0, 0.18, 0.7, 0.19, g.cloth).b(s * 0.12, 0.12, -0.04, 0.17, 0.24, 0.28, BOOT))),
   ])!;
 }
-/** 어깨가 원점인 두 팔과 소총. -z를 겨눈다. */
-function armsGeo(g: Garb): THREE.BufferGeometry {
-  return new GeoBuilder()
-    .b(0.2, -0.05, -0.2, 0.13, 0.13, 0.46, g.cloth, 0.15, 0.3).b(-0.15, -0.07, -0.26, 0.13, 0.13, 0.52, g.cloth, 0.12, -0.35)
+/** 어깨가 원점인 두 팔과 소총. -z를 겨눈다. bare: 총을 빼고 팔만. */
+function armsGeo(g: Garb, bare: boolean): THREE.BufferGeometry {
+  const b = new GeoBuilder().b(0.2, -0.05, -0.2, 0.13, 0.13, 0.46, g.cloth, 0.15, 0.3).b(-0.15, -0.07, -0.26, 0.13, 0.13, 0.52, g.cloth, 0.12, -0.35);
+  if (bare) return b.build();
+  return b
     .b(0.05, 0.02, -0.4, 0.06, 0.11, 0.62, IRON).b(0.05, -0.1, -0.34, 0.05, 0.18, 0.09, IRON).tube(0.05, 0.03, -0.86, 0.02, 0.36, IRON, 5).b(0.05, 0.02, -0.02, 0.06, 0.12, 0.2, 0x4a3a2a)
     .build();
 }
@@ -63,7 +64,7 @@ export class Figures {
   private readonly arms: THREE.InstancedMesh;
   private readonly pose: THREE.InstancedBufferAttribute;
 
-  constructor(max: number, garb: Garb, emissive = 0x0c0e11) {
+  constructor(max: number, garb: Garb, emissive = 0x0c0e11, bare = false) {
     this.pose = new THREE.InstancedBufferAttribute(new Float32Array(max), 1).setUsage(THREE.DynamicDrawUsage);
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive });
     mat.onBeforeCompile = (s) => {
@@ -77,7 +78,7 @@ export class Figures {
     };
     mat.customProgramCacheKey = () => 'figures';
     this.body = new THREE.InstancedMesh(bodyGeo(garb).setAttribute('aStep', this.pose), mat, max);
-    this.arms = new THREE.InstancedMesh(armsGeo(garb), new THREE.MeshLambertMaterial({ vertexColors: true, emissive }), max);
+    this.arms = new THREE.InstancedMesh(armsGeo(garb, bare), new THREE.MeshLambertMaterial({ vertexColors: true, emissive }), max);
     for (const m of [this.body, this.arms]) {
       m.frustumCulled = false;
       m.castShadow = true;
@@ -91,14 +92,16 @@ export class Figures {
   begin(): void {
     this.body.count = this.arms.count = 0;
   }
-  put({ x, y, z, yaw, aim = 0, stride = 0, fall = 0, sit = 0 }: Stand): void {
+  /** 두 팔의 자리를 돌려준다. 다음에 부를 때까지만 쓴다. */
+  put({ x, y, z, yaw, aim = 0, stride = 0, fall = 0, sit = 0 }: Stand): THREE.Matrix4 | null {
     const i = this.body.count;
-    if (i >= this.body.instanceMatrix.count) return;
+    if (i >= this.body.instanceMatrix.count) return null;
     this.body.count = this.arms.count = i + 1;
     this.pose.setX(i, stride ? Math.sin(stride) * 0.65 : sit ? 0.9 * sit : 0.16);
     base.compose(pos.set(x, y - sit * 0.36 + fall * 0.16, z), quat.setFromEuler(euler.set(fall * 1.5, yaw, fall * 0.3)), size.setScalar(1));
     this.body.setMatrixAt(i, base);
     this.arms.setMatrixAt(i, m4.compose(pos.set(0, SHOULDER, 0), quat.setFromEuler(euler.set(aim, 0, 0)), size.setScalar(1)).premultiply(base));
+    return m4;
   }
   end(): void {
     this.group.visible = this.body.count > 0;

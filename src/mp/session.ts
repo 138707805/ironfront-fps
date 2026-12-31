@@ -1,9 +1,11 @@
 import type { Sound } from '../audio';
 import { MpClient, type Conn } from './client';
 import { MpGame } from './game';
+import { isGun, type GunId } from './loadout';
 import { MpLobby, NOTICE } from './lobby';
+import { isMap, MAPS, type MapId } from './maps2';
 import { linkCode, normalizeCode } from './protocol';
-import { cleanNick, CODE_LEN } from './roomcore';
+import { cleanNick, CODE_LEN, hostOf } from './roomcore';
 
 export interface MpHost {
   sound: Sound;
@@ -24,6 +26,10 @@ export class MpSession {
   private was: Conn = 'idle';
   /** 저절로 연 판. 로비로 나온 사람을 다시 끌고 들어가지 않는다. */
   private round = 0;
+  /** 방을 열 때 쓸 맵. 고르면 다음 방에서도 이 맵이다. */
+  private map: MapId = 'yard';
+  /** 이 연결에서 방에 이미 알린 맵과 무기 */
+  private told = { map: false, gun: '' };
 
   constructor(private readonly host: MpHost) {
     const { sound } = host;
@@ -40,6 +46,8 @@ export class MpSession {
         else if (phase === 'ended') client.again();
         else client.start();
       },
+      map: (id) => void this.setMap(id),
+      gear: (id) => void this.gear(id),
       closed: () => this.close(),
     });
     document.getElementById('mp-open')!.addEventListener('click', () => {
@@ -95,6 +103,25 @@ export class MpSession {
     return false;
   }
 
+  /** 방장이 로비에서 맵을 바꾼다. 보냈으면 true. */
+  setMap(id: MapId): boolean {
+    if (!isMap(id)) return false;
+    this.map = id;
+    return this.client.map(id);
+  }
+  gear(id: GunId): boolean {
+    return isGun(id) && this.game.equip(id);
+  }
+  /** 새 방의 방장이면 맵을, 누구든 고른 총을 방에 알린다. 옛 서버는 답하지 않으니 한 번만 말한다. */
+  private tell(): void {
+    const { client, game, told } = this;
+    const { room, me } = client;
+    if (client.conn !== 'connected' || !room || !me) return void (this.told = { map: false, gun: '' });
+    if (!room.map) {
+      if (told.map || room.phase !== 'lobby' || client.countdown || hostOf(client.players) !== me) return;
+      told.map = client.map(this.map);
+    } else if (me.w !== game.gun && told.gun !== game.gun && client.gear(game.gun)) told.gun = game.gun;
+  }
   private change(): void {
     const { client, game } = this;
     const { conn, room } = client;
@@ -115,6 +142,7 @@ export class MpSession {
       game.enter();
     }
     if (conn === 'connected' && room!.phase === 'lobby' && game.open) game.exit();
+    this.tell();
     if (this.active) this.lobby.render();
   }
 
@@ -139,6 +167,16 @@ export class MpSession {
       ping: client.pingMs,
       /** 전투 화면이 열려 있는지 */
       battle: game.open,
+      /** 고른 맵. 옛 서버의 방이면 null. */
+      map: room?.map ?? null,
+      mapName: room?.map ? MAPS[room.map].name : null,
+      /** 맵을 고르는 사람의 id */
+      host: hostOf(client.players)?.id ?? null,
+      /** 든 총·탄창·예비탄·장전·수류탄과, 높이·앉기·조준·질주 */
+      loadout: game.kit?.loadout ?? null,
+      motion: game.kit?.motion ?? null,
+      /** 쓰러지지 않고 이어 온 처치 수 */
+      streak: game.kills,
     };
   }
 
@@ -165,5 +203,19 @@ export class MpSession {
     at: () => this.game.at,
     /** 지난 프레임의 드로우콜과 삼각형 */
     stats: () => this.game.stats,
+    /** 아래는 맵을 고른 방의 것이다. 방장이 로비에서 맵을 바꾼다. */
+    setMap: (id: MapId): boolean => this.setMap(id),
+    gear: (id: GunId): boolean => this.gear(id),
+    ads: (on = true): void => this.game.aimDown(on),
+    jump: (): void => this.game.jump(),
+    crouch: (on = true): void => this.game.crouch(on),
+    sprint: (on = true): void => this.game.dash(on),
+    /** 스틱을 민 것처럼 걷는다. (0, 0)이면 선다. */
+    walk: (mx: number, mz: number): void => this.game.push(mx, mz),
+    reload: (): boolean => this.game.reload(),
+    toss: (): boolean => this.game.toss(),
+    aimAt: (id: string, head = false): boolean => this.game.aimAt(id, head),
+    /** 날아가는 수류탄 */
+    nades: () => this.game.lobs,
   };
 }

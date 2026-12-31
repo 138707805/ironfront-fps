@@ -1,6 +1,9 @@
 import { MP_HTTP, MP_WS } from './config';
 import { push, sample, type Frame, type Pose } from './interp';
-import { decode, encode, isRoomInfo, type ClientMsg, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMsg, type TeamNo } from './protocol';
+import { GUN_IDS, type GunId } from './loadout';
+import type { MapId } from './maps2';
+import type { Tally } from './motion';
+import { decode, encode, isRoomInfo, type Aim, type ClientMsg, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMsg, type TeamNo } from './protocol';
 import { CLOSE, isValidCode, RULES } from './roomcore';
 
 /** idle: 방 밖, lost: 되돌아가기를 포기함, closed: 서버나 내가 끝냄 */
@@ -257,12 +260,12 @@ export class MpClient {
     return true;
   }
   /** 내 자세. 화면이 60번을 불러도 초당 열 번만 나간다. */
-  state(p: Pose): boolean {
+  state(p: Pick<Pose, 'x' | 'z' | 'yaw' | 'pitch'> & { y?: number; c?: boolean; a?: boolean; s?: boolean }): boolean {
     const now = this.env.now();
     if (this.conn !== 'connected' || now - this.stateAt < STATE_MS) return false;
     // 화면 박자에 밀린 만큼 다음을 당긴다. 그래야 평균이 10Hz다.
     this.stateAt = now - this.stateAt < STATE_MS * 1.5 ? this.stateAt + STATE_MS : now;
-    return this.send({ t: 'state', x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch });
+    return this.send({ t: 'state', x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, ...(p.y !== undefined && { y: p.y }), ...(p.c && { c: true }), ...(p.a && { a: true }), ...(p.s && { s: true }) });
   }
   fire(d: { x: number; y: number; z: number }): boolean {
     return this.conn === 'connected' && this.send({ t: 'fire', dx: d.x, dy: d.y, dz: d.z });
@@ -278,6 +281,22 @@ export class MpClient {
   }
   again(): boolean {
     return this.conn === 'connected' && this.send({ t: 'again' });
+  }
+  /** 아래는 맵을 고른 방의 것이다 */
+  map(map: MapId): boolean {
+    return this.conn === 'connected' && this.send({ t: 'map', map });
+  }
+  gear(w: GunId): boolean {
+    return this.conn === 'connected' && this.send({ t: 'gear', w });
+  }
+  strike(aim: Aim, hits: Tally[]): boolean {
+    return this.conn === 'connected' && this.send({ t: 'strike', ...aim, hits });
+  }
+  reload(): boolean {
+    return this.conn === 'connected' && this.send({ t: 'reload' });
+  }
+  toss(aim: Aim): boolean {
+    return this.conn === 'connected' && this.send({ t: 'throw', ...aim });
   }
   private ping = (): void => {
     this.misses = this.heard ? 0 : this.misses + 1;
@@ -297,7 +316,7 @@ export class MpClient {
   /* ---------- 받기 ---------- */
   /** 남의 지금 자세. 보간할 것이 없으면 마지막으로 안 자리다. */
   pose(p: MpPlayer): Pose {
-    return sample(p.buf, this.env.now()) ?? { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch };
+    return sample(p.buf, this.env.now()) ?? { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, ...(p.y !== undefined && { y: p.y, c: +!!p.c, a: +!!p.a }) };
   }
   private receive(m: ServerMsg): void {
     const { players, room } = this;
@@ -335,12 +354,13 @@ export class MpClient {
         changed = false;
         if (m.seq <= this.seq) break;
         this.seq = m.seq;
-        for (const [id, x, z, yaw, pitch, hp, alive, kills] of m.players) {
+        m.players.forEach(([id, x, z, yaw, pitch, hp, alive, kills], i) => {
           const p = who(id);
-          if (!p) continue;
-          Object.assign(p, { x, z, yaw, pitch, hp, kills, alive: alive === 1 });
-          push(p.buf, { seq: m.seq, at: this.env.now(), x, z, yaw, pitch });
-        }
+          if (!p) return;
+          const [y, flags = 0, gun = 0] = m.more?.[i] ?? [];
+          Object.assign(p, { x, z, yaw, pitch, hp, kills, alive: alive === 1 }, y !== undefined && { y, c: !!(flags & 1), a: !!(flags & 2), s: !!(flags & 4), w: GUN_IDS[gun] });
+          push(p.buf, { seq: m.seq, at: this.env.now(), x, z, yaw, pitch, ...(y !== undefined && { y, c: flags & 1, a: (flags >> 1) & 1 }) });
+        });
         break;
       case 'hit': {
         const p = who(m.to);
@@ -360,11 +380,13 @@ export class MpClient {
       case 'respawn': {
         const p = who(m.id);
         // 쓰러진 자리에서 스폰까지 미끄러져 보이지 않게 쌓아 둔 것을 비운다
-        if (p) Object.assign(p, { x: m.x, z: m.z, hp: RULES.hp, alive: true, buf: [] });
+        if (p) Object.assign(p, { x: m.x, z: m.z, hp: RULES.hp, alive: true, buf: [], ...(p.y !== undefined && { y: 0, c: false, a: false, s: false }) });
         break;
       }
       case 'phase':
-        this.setRoom({ ...room!, phase: m.phase, scores: m.scores, countdown: m.countdown, roundEnd: m.roundEnd, ts: m.ts });
+        // 맵이 정해지면 서버는 고르지 않은 사람에게 돌격소총을 쥐여 준다
+        if (m.map) for (const p of this.players) p.w ??= 'rifle';
+        this.setRoom({ ...room!, phase: m.phase, scores: m.scores, countdown: m.countdown, roundEnd: m.roundEnd, ts: m.ts, ...(m.map && { map: m.map }) });
         // 새 판이거나 다시 로비다
         if (m.scores[0] + m.scores[1] === 0) for (const p of players) Object.assign(p, { kills: 0, deaths: 0, score: 0, hp: RULES.hp, alive: true });
         break;

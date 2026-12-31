@@ -794,6 +794,10 @@
             <div class="t1"><h3>아이언크라운</h3><ul><li id="mp-player-1" data-testid="mp-player-1"><b></b><span></span><em></em></li><li id="mp-player-3" data-testid="mp-player-3"><b></b><span></span><em></em></li></ul></div>
             <p id="mp-countdown" data-testid="mp-countdown" role="status" hidden></p>
           </div>
+          <div id="mp-setup" class="mp-setup" data-testid="mp-setup" hidden>
+            <div role="group" aria-labelledby="mp-map-title"><h3 id="mp-map-title">맵 <small id="mp-map-note" data-testid="mp-map-note"></small></h3><div class="mp-picks"><button id="mp-map-yard" class="btn mp-pick" data-testid="mp-map-yard" type="button" aria-pressed="false"><b>참호 마당</b><small>48×48m · 저녁 · 보행로와 옆 참호</small></button><button id="mp-map-cross" class="btn mp-pick" data-testid="mp-map-cross" type="button" aria-pressed="false"><b>콘크리트 교차로</b><small>44×44m · 맑은 낮 · 2층 골조와 발코니</small></button></div></div>
+            <div role="group" aria-labelledby="mp-gun-title"><h3 id="mp-gun-title">무기</h3><div class="mp-picks guns"><button id="mp-gun-rifle" class="btn mp-pick" data-testid="mp-gun-rifle" type="button" aria-pressed="false"><b>돌격소총</b><small>균형 연사 · 중거리</small></button><button id="mp-gun-smg" class="btn mp-pick" data-testid="mp-gun-smg" type="button" aria-pressed="false"><b>기관단총</b><small>빠른 연사 · 근접</small></button><button id="mp-gun-shotgun" class="btn mp-pick" data-testid="mp-gun-shotgun" type="button" aria-pressed="false"><b>산탄총</b><small>아홉 알 · 코앞에서 폭발력</small></button><button id="mp-gun-dmr" class="btn mp-pick" data-testid="mp-gun-dmr" type="button" aria-pressed="false"><b>정밀소총</b><small>단발 고피해 · 2.6배 스코프</small></button><button id="mp-gun-pistol" class="btn mp-pick" data-testid="mp-gun-pistol" type="button" aria-pressed="false"><b>권총</b><small>가벼운 걸음 · 빠른 전환</small></button></div></div>
+          </div>
           <p id="mp-hint" data-testid="mp-hint"></p>
         </section>
       </div>
@@ -808,10 +812,20 @@
       <div id="mp-hurt" aria-hidden="true"><i></i></div>
       <div id="mp-cross" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div id="mp-hitmark" aria-hidden="true"><i></i><i></i></div>
+      <div id="mp-scope" data-testid="mp-scope" aria-hidden="true"><i></i><i></i></div>
+      <div id="mp-sight" data-testid="mp-sight" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div id="mp-killmark" data-testid="mp-killmark" aria-hidden="true"><i></i></div>
       <div id="mp-touch" data-testid="mp-touch">
         <div id="mp-look" data-testid="mp-look"></div>
         <div id="mp-stick" data-testid="mp-stick" aria-label="이동"><i></i></div>
         <button id="mp-fire" data-testid="mp-fire" type="button" aria-label="발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2.400 2.600 3.400 5.200 3.400 8H8.600c0-2.800 1-5.400 3.400-8ZM8.600 11.500h6.800V19H8.600ZM7.800 20.400h8.400V22H7.800Z"/></svg><span>발사</span></button>
+        <button id="mp-ads" class="mp-act" data-testid="mp-ads" type="button" aria-label="조준"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v4a6 6 0 0 1 5 5h4v2h-4a6 6 0 0 1-5 5v4h-2v-4a6 6 0 0 1-5-5H2v-2h4a6 6 0 0 1 5-5ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/></svg><span>조준</span></button>
+        <button id="mp-jump" class="mp-act" data-testid="mp-jump" type="button" aria-label="점프"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 8h-4.500v5h-5v-5H5ZM5 19h14v2H5Z"/></svg><span>점프</span></button>
+        <button id="mp-crouch" class="mp-act" data-testid="mp-crouch" type="button" aria-label="앉기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16l7-8h-4.500V3h-5v5H5ZM5 19h14v2H5Z"/></svg><span>앉기</span></button>
+        <button id="mp-sprint" class="mp-act" data-testid="mp-sprint" type="button" aria-label="질주" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l7 7-7 7V5ZM12 5l8 7-8 7V5Z"/></svg><span>질주</span></button>
+        <button id="mp-reload" class="mp-act" data-testid="mp-reload" type="button" aria-label="재장전"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 0 1 7.500 5.200L22 8.500 19.500 14 14.600 10.500 17.200 9.800A5.500 5.500 0 0 0 6.500 12H4a8 8 0 0 1 8-8ZM4 14l5 3.500-2.300.700A5.500 5.500 0 0 0 17.500 12H20a8 8 0 0 1-15.500 2.900Z"/></svg><span>재장전</span></button>
+        <button id="mp-nade" class="mp-act" data-testid="mp-nade" type="button" aria-label="수류탄"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h5v2h3l1 5h-2l-.500-3H15v1.200A7 7 0 1 1 9 7.200V4h1Z"/></svg><span>수류탄</span><em id="mp-nade-count"></em></button>
+        <button id="mp-swap" class="mp-act" data-testid="mp-swap" type="button" aria-label="무기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h13V4l5 4.500L16 13v-3H3ZM21 17H8v3l-5-4.500L8 11v3h13Z"/></svg><span>무기</span></button>
       </div>
       <div id="mp-hud" data-testid="mp-hud">
         <div class="part mp-top"><b id="mp-team" data-testid="mp-team"></b><strong id="mp-score" data-testid="mp-score"></strong><span id="mp-timer" data-testid="mp-timer"></span></div>
@@ -822,12 +836,15 @@
         <p id="mp-down" class="part" data-testid="mp-down" role="status" hidden><b>쓰러졌습니다</b><span></span></p>
         <p id="mp-reconnect" class="part" data-testid="mp-reconnect" role="alert" hidden>재접속 중…</p>
         <p id="mp-key-guide" class="part" data-testid="mp-key-guide">WASD 이동 · 마우스 시점 · 좌클릭 발사 · Esc 일시정지</p>
+        <p id="mp-key-more" class="part" data-testid="mp-key-more">우클릭 조준 · Space 점프 · C 앉기 · Shift 질주 · R 재장전 · G 수류탄 · 1~5 무기</p>
+        <div id="mp-ammo" class="part" data-testid="mp-ammo"><small id="mp-gun-name" data-testid="mp-gun-name"></small><b id="mp-mag" data-testid="mp-mag"></b><span id="mp-left" data-testid="mp-left"></span><i><u id="mp-reload-bar"></u></i><em id="mp-nades" data-testid="mp-nades"></em><ol aria-hidden="true"><li>1</li><li>2</li><li>3</li><li>4</li><li>5</li></ol></div>
+        <p id="mp-streak" class="part" data-testid="mp-streak" role="status" hidden></p>
       </div>
     </dialog>
 
     <dialog id="mp-pause" class="sheet mp-small" data-testid="mp-pause" role="dialog" aria-modal="true" aria-labelledby="mp-pause-title">
       <header><div><p class="kicker">다른 사람의 시간은 멈추지 않습니다</p><h2 id="mp-pause-title">일시정지</h2></div></header>
-      <div class="pages" tabindex="-1"><p class="mp-help desk">WASD 이동 · 마우스 시점 · 좌클릭 발사 · Esc 일시정지 · M 음소거</p><p class="mp-help hand">왼쪽 스틱 이동 · 오른쪽 화면 끌기 시점 · 발사 단추</p></div>
+      <div class="pages" tabindex="-1"><p class="mp-help desk">WASD 이동 · 마우스 시점 · 좌클릭 발사 · Esc 일시정지 · M 음소거</p><p class="mp-help hand">왼쪽 스틱 이동 · 오른쪽 화면 끌기 시점 · 발사 단추</p><p class="mp-help desk">우클릭 누르고 조준 · Space 점프 · C 앉기 · Shift 질주 · R 재장전 · G 수류탄 · 1~5 무기</p><p class="mp-help hand">조준은 누르고 있는 동안 · 점프 · 앉기 · 질주 · 재장전 · 수류탄 · 무기 단추</p></div>
       <footer>
         <button id="mp-pause-quit" class="btn" data-testid="mp-pause-quit" type="button">나가기</button>
         <button id="mp-resume" class="btn main" data-testid="mp-resume" type="button" autofocus>계속</button>
@@ -835,7 +852,7 @@
     </dialog>
 
     <dialog id="mp-result" class="sheet mp-small" data-testid="mp-result" role="dialog" aria-modal="true" aria-labelledby="mp-result-title">
-      <header><div><p class="kicker">참호 마당 · 판 끝</p><h2 id="mp-result-title" data-testid="mp-result-title"></h2></div></header>
+      <header><div><p id="mp-result-map" class="kicker">참호 마당 · 판 끝</p><h2 id="mp-result-title" data-testid="mp-result-title"></h2></div></header>
       <div class="pages" tabindex="-1"><p id="mp-result-score" data-testid="mp-result-score"></p><ol id="mp-result-list" data-testid="mp-result-list"></ol></div>
       <footer>
         <button id="mp-result-quit" class="btn" data-testid="mp-result-quit" type="button">나가기</button>
