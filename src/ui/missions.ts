@@ -713,13 +713,16 @@ export class SpecialUi extends SkyUi {
     return [...this.hud.querySelectorAll<HTMLElement>(`[data-testid="special-${kind}"]`)];
   }
   protected override keepClear(): (Element | null)[] {
-    return [...document.querySelectorAll('#touch > :not(#look), #special-hud :is(.shield, .cuas, #raid-goals), [data-mountain] :is(#special-hud > .aim, #way-chip)')];
+    return [...document.querySelectorAll('#touch > :not(#look), #special-hud :is(.shield, .cuas, #raid-goals), [data-mountain] :is(#special-hud > .aim, #way-chip), #minimap')];
   }
   protected override keepTags(): (Element | null)[] {
     return [this.q('panel'), document.querySelector('#hud .sys')];
   }
-  /** 이름표가 덮으면 안 되는 문구들 */
-  private readonly notes = new Solids(() => [this.q('msg'), this.q('warn'), this.q('hint'), document.getElementById('banner'), document.getElementById('trench-incoming')].filter((el) => el!.classList.contains('show')));
+  /** 이름표가 덮으면 안 되는 문구들. 막 뜬 것과 흐려지며 사라지는 것까지 본다. */
+  private readonly notes = new Solids(() => [this.q('msg'), this.q('warn'), this.q('hint'), document.getElementById('banner'), ...['dialogue', 'timing-tip', 'trench-incoming'].map((id) => document.getElementById(id))].filter((el) => {
+    const { opacity, visibility } = getComputedStyle(el!);
+    return el!.classList.contains('show') || (visibility !== 'hidden' && +opacity > 0.05);
+  }), 0);
   hurt(): void {
     this.blink('hp');
   }
@@ -735,11 +738,12 @@ export class SpecialUi extends SkyUi {
       const x = Math.max(2, Math.min(innerWidth - w - 2, this.pinX - w / 2));
       (el.lastElementChild as HTMLElement).style.marginLeft = `${x + w / 2 - this.pinX}px`;
       const box = { x, y: this.pinY + 17, w, h: 28 };
-      const clash = [...this.labels, ...this.notes.get(), ...this.solids.get()].some((b) => meets(box, b));
+      const clash = [...this.labels, ...this.solids.get()].some((b) => meets(box, b));
       el.classList.toggle('mute', clash);
       if (!clash) this.labels.push(box);
     });
   }
+  /** 이번 프레임에 이미 자리를 잡은 문구와 이름표 */
   private labels: Box[] = [];
   update(h: SpecialHud, cam: THREE.PerspectiveCamera): void {
     text(this.q('stage'), h.stage);
@@ -784,7 +788,8 @@ export class SpecialUi extends SkyUi {
     this.q('warn').classList.toggle('siren', siren);
     this.q('hp').hidden = h.hp === undefined;
     if (h.hp !== undefined) this.vital(h.hp);
-    this.labels = [];
+    this.clock(h.time);
+    this.labels = [...this.notes.get()];
     this.pins(this.goals, h.goals ?? [], cam);
     this.pins(this.foes, h.foes ?? [], cam);
     this.pin(this.q('lead'), h.lead ?? null, cam, false);
@@ -794,6 +799,5 @@ export class SpecialUi extends SkyUi {
       el.hidden = !label;
       text(el, label);
     });
-    this.clock(h.time);
   }
 }

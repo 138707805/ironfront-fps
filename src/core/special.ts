@@ -4,7 +4,7 @@ export const OPS = [
   { id: 'special-op-airstrike-2', no: '공습 2단계', title: '미사일 공습', time: '밤 · 관측 고지', about: '표적을 지시하고, 요격탄이 붙으면 저고도와 분산으로 떼어 냅니다.', goal: '표적을 겨누고 미사일로 모두 격파', stage: 2 },
   { id: 'special-op-airstrike-3', no: '공습 3단계', title: '자폭 드론 편대', time: '새벽 · 저고도 침투', about: '낮게 숨어들어 네 대씩 떼어 보냅니다.', goal: '표적을 정하고 편대를 일제 발사', stage: 3 },
   { id: 'special-op-defense', no: '공습 방어', title: '세 파도', time: '새벽 · 대공 진지', about: '포탄, 미사일, 드론 편대가 차례로 옵니다. 쏘고, 숨습니다.', goal: '포탄은 철우산과 엄폐, 나머지는 대공포와 요격탄', stage: 1 },
-  { id: 'special-op-trench', no: '참호 · 드론전', title: '지그재그 참호', time: '흐린 낮 · 전방 참호', about: '드론 아래에서 네 가지 반응이 벌어집니다. 덮개 밑만 안전합니다.', goal: '참호를 따라 동쪽 엄폐호까지', stage: 1 },
+  { id: 'special-op-trench', no: '참호 · 드론전', title: '지그재그 참호', time: '흐린 낮 · 전방 참호', about: '드론 아래에서 네 가지 반응이 벌어집니다. 덮개 밑만 안전합니다.', goal: '다섯 국면을 버텨 참호선 지키기', stage: 1 },
   { id: 'special-op-ct', no: '대테러 작전', title: '창고 사무동', time: '밤 · 점거된 건물', about: '문을 하나씩 열고 네 구역을 비웁니다.', goal: '방마다 문을 열고 테러범 제압', stage: 1 },
   { id: 'special-op-stealth', no: '은밀 침투', title: '폭탄 설치', time: '한밤 · 적 진영', about: '들키지 않고 들어가 설치하고, 터뜨리고, 빠져나옵니다.', goal: '경계를 피해 산속 탄약고에 폭탄 설치', stage: 1 },
   { id: 'special-op-tel', no: '정찰 · 화력 유도', title: '이동식 발사대', time: '달밤 · 숲속 발사 진지', about: '발사대를 찾아 레이저로 비추면 항공기가 때립니다.', goal: '계곡을 도는 발사대를 찾아 레이저로 지시', stage: 1 },

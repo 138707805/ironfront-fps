@@ -9,8 +9,8 @@ export class GuideUi {
   private readonly tip = $('timing-tip');
   private readonly banner = $('banner');
   /** 이것들이 떠 있는 동안에는 팁이 기다린다 */
-  private readonly urgent = ['trench-incoming', 'breach-prompt', 'breach-window'].map($);
-  /** 요소가 실제로 떠 있는지: trench-incoming은 show 클래스로, 나머지 둘은 hidden 속성으로 숨긴다 */
+  private readonly urgent = ['special-warn', 'trench-incoming', 'breach-prompt', 'breach-window'].map($);
+  /** 요소가 실제로 떠 있는지: 경고 둘은 show 클래스로, 나머지 둘은 hidden 속성으로 숨긴다 */
   private static up(el: HTMLElement): boolean {
     return el.classList.contains('warn') ? el.classList.contains('show') : !el.hidden;
   }

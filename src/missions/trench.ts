@@ -4,12 +4,13 @@ import { ENVIRONMENTS, type Environment } from '../core/environment';
 import { idleCuas, KIND_NAME, type Layer } from '../core/cuas';
 import { AlarmBeat, closeness } from '../core/dronesound';
 import { anglesTo } from '../core/flight';
-import { FPV, FpvDroner, type FpvEvent } from '../core/fpvdroner';
+import { FOE_NAME, FPV, FpvDroner, type FpvEvent } from '../core/fpvdroner';
 import { PHYS } from '../core/physics';
 import { buzz } from '../core/swarm';
-import { COVER_NAME, GUNNER, REACTION_NAME, runnerAt, SHOOTERS, SPOTS, TANK, type Reaction, type TrenchDrone, type TrenchEvent } from '../core/trench';
+import { GUNNER, REACTION_NAME, runnerAt, SHOOTERS, SPOTS, TANK, type Reaction, type TrenchDrone, type TrenchEvent } from '../core/trench';
 import { SHELTER_NAME, SITE_WAVE, type RaidDrone, type RaidEvent, type TrenchDefense } from '../core/trenchcuas';
-import { DEPTH, DUGOUTS } from '../core/trenchmap';
+import type { Pip } from '../core/threat';
+import { DEPTH, DUGOUTS, scorchAt } from '../core/trenchmap';
 import { isWarPhase, TrenchWar, WAR, WAR_GOAL, WAR_NAME, WAR_PHASES, type WarEvent, type WarPhase } from '../core/trenchwar';
 import { clamp, damp, lerp, type Vec3 } from '../core/math';
 import { ARTILLERY_KEY, CUAS_KEYS } from '../input';
@@ -29,28 +30,37 @@ const SAY: Record<Reaction, { line: string; shout: string }> = {
   jammer: { line: '③ 전파총 — 드론의 제어를 끊습니다', shout: '전파총 켠다!' },
   tank: { line: '④ 전차 피폭 — 들판의 전차를 보세요', shout: '전차 위에 드론!' },
 };
-/** 드론이 다가올 때의 무전 */
+/** 드론이 다가올 때의 무전. 세로 화면에서 한 줄에 드는 길이(24자)를 넘기지 않는다. */
 const RADIO = {
   early: [['까치', '조기경보! 드론이 참호 쪽으로 온다!'], ['부엉이', '레이더에 접촉! 머리 위를 살펴!'], ['까치', '프로펠러 소리다. 덮개 가까이 붙어!']],
   enter: [['해머', '참호 안으로 들어온다!'], ['까치', '입구에서 막아!'], ['해머', '모서리를 돌아온다! 등 뒤를 봐!']],
-  fiber: [['부엉이', '광섬유 유선이다! 재머가 안 듣는다, 쏴서 떨어뜨려!']],
-  site: [['부엉이', '거점 재머 「고요」 가동. 무선 드론은 길을 잃을 거다.']],
+  fiber: [['부엉이', '유선 드론이다! 재머 말고 쏴서 떨궈!']],
+  site: [['부엉이', '「고요」 가동. 무선 드론은 길을 잃는다.']],
 } as const satisfies Record<string, readonly Line[]>;
 /** 국면마다의 첫 무전과, 싸움의 고비마다의 한마디 */
 const ORDERS: Record<WarPhase, readonly Line[]> = {
   barrage: [['까치', '적 포병이다! 휘슬이 들리면 덮개 밑으로!']],
-  armor: [['부엉이', '전차가 들판을 건너온다! 드론과 포격으로 멈춰!']],
+  armor: [['부엉이', '전차가 온다! 드론과 포격으로 멈춰!']],
   infiltrate: [['해머', '적 보병이 참호로 들어왔다! 모퉁이를 겨눠!']],
   swarm: [['까치', '드론 떼다! 산탄총과 그물을 들어!']],
   clear: [['해머', '마지막 총공세다. 한 발도 물러서지 마!']],
+};
+/** 국면마다 쓸 도구. 터치 화면에서는 글쇠 대신 단추 이름을 말한다. */
+const HINT: Record<WarPhase, readonly [pc: string, touch: string]> = {
+  barrage: ['휘슬 → 흰 문틀의 덮개 밑으로 · C 숙이기', '휘슬 → 흰 문틀의 덮개 밑으로'],
+  armor: ['H 두 번 포격 · V 드론을 붙여 Space 기폭', '「포격」 두 번 · 「드론」 붙여 「기폭」'],
+  infiltrate: ['모퉁이를 겨누고 기다리세요 · C 숙이기 · G 수류탄', '모퉁이를 겨누세요 · 「엄폐」로 숙이기'],
+  swarm: ['4 산탄총 · 3 그물 · T 요격기 · K 방어포', '「산탄」 · 「그물」 · 「요격기」 · 「방어포」'],
+  clear: ['덮개를 끼고 보병부터 · 전차는 H 포격', '덮개를 끼고 보병부터 · 전차는 「포격」'],
 };
 const FIELD = {
   call: [['부엉이', '포대 수신. 좌표 확인, 곧 떨어진다.'], ['부엉이', '사격 임무 접수. 머리 숙여!']],
   down: [['해머', '전차 격파! 다음을 찾아!'], ['까치', '한 대 잡았다. 포탑이 멎었어.']],
   breach: [['해머', '전차가 참호 앞까지 왔다! 당장 막아!']],
-  rest: [['까치', '잠깐 멎었다. 탄을 챙기고 자리를 다시 잡아.'], ['부엉이', '보급이 닿았다. 드론 둘, 포격 한 번 더.']],
+  second: [['해머', '뒤 조가 들어온다! 반대쪽 모퉁이도 봐!']],
+  rest: [['까치', '잠깐 멎었다. 탄부터 챙겨.'], ['부엉이', '보급이다. 드론 둘, 포격 한 번 더.']],
 } as const satisfies Record<string, readonly Line[]>;
-const BY: Record<Layer, string> = { jam: '신호 끊김 — 추락', net: '그물에 걸렸습니다', shotgun: '산탄총 명중', interceptor: '「송곳」 요격', guns: '총포 명중' };
+const DOWNED: Record<Layer, string> = { jam: '신호 끊김 — 추락', net: '그물에 걸렸습니다', shotgun: '산탄총 명중', interceptor: '「송곳」 요격', guns: '총포 명중' };
 /** 손에 든 것. 소총 대신 잠깐 화면에 선다. */
 export type Tool = 'jammer' | 'shotgun' | 'netgun';
 const HOLD: Record<Tool, number> = { jammer: 0.25, shotgun: 0.9, netgun: 1 };
@@ -82,6 +92,7 @@ export class TrenchFront extends SkyMission<TrenchView> {
   /** 포격을 부르려 겨누는 중인 시간. 0이면 겨누지 않는다. */
   private plotting = 0;
   private whistled = 0;
+  private snapped = 0;
   private unlabel: (() => void) | null = null;
 
   get clock(): number {
@@ -94,9 +105,13 @@ export class TrenchFront extends SkyMission<TrenchView> {
   scene(): Scene | null {
     return null;
   }
-  /** 화면에 세울 단역: 뛰는 둘, 사수 둘, 전파총 병사, 참호 너머의 적 보병 */
+  /** 화면에 세울 단역: 참호 너머의 적 보병, 그리고 장면을 틀었을 때만 뛰는 둘과 사수 둘, 전파총 병사 */
   get cast(): Figure[] {
-    return this.on ? [...this.figures, ...this.foes] : [];
+    const m = this.mission;
+    if (!this.on || !m) return [];
+    const [a, b, c, d, gunner] = this.figures;
+    const played = (k: Reaction, list: readonly (Figure | undefined)[]): Figure[] => (m.scenes.has(k) ? list.filter((f) => !!f) : []);
+    return [...played('flee', [a, b]), ...played('rifle', [c, d]), ...played('jammer', [gunner]), ...this.foes];
   }
   /** 공격 드론의 눈으로 보는 중인지 */
   get piloting(): boolean {
@@ -119,7 +134,8 @@ export class TrenchFront extends SkyMission<TrenchView> {
     this.figures = [...[0, 1].map((i) => extra(900 + i, 'ally', runnerAt(i, 0), PHYS.height)), ...SHOOTERS.map((p, i) => extra(910 + i, 'ally', p, PHYS.height)), extra(920, 'ally', GUNNER, PHYS.height)];
     for (const f of this.figures) f.yaw = 0;
     this.foes = this.mission!.fpv.foes.filter((f) => f.kind === 'squad').map((f) => ({ ...extra(930 + f.id, 'enemy', f, f.id % 2 ? KNEEL : PHYS.height), yaw: Math.PI }));
-    this.stung = this.toolT = this.immuneT = this.fogT = this.kick = this.plotting = this.whistled = 0;
+    this.stung = this.toolT = this.immuneT = this.fogT = this.kick = this.plotting = this.whistled = this.snapped = 0;
+    game.fx.scorch = scorchAt;
     this.unlabel ??= relabel({ 't-adshotgun': '산탄', 't-netgun': '그물', 't-slide': '엄폐' });
     this.flying = this.held = false;
     this.ui.reset();
@@ -131,6 +147,7 @@ export class TrenchFront extends SkyMission<TrenchView> {
     if (this.on) {
       delete document.body.dataset.sub;
       this.net.close();
+      this.game.fx.scorch = null;
       this.flying = false;
       this.unlabel?.();
       this.unlabel = null;
@@ -147,6 +164,7 @@ export class TrenchFront extends SkyMission<TrenchView> {
     else m.trigger = false;
     this.plotting = Math.max(0, this.plotting - dt);
     this.whistled = Math.max(0, this.whistled - dt);
+    this.snapped = Math.max(0, this.snapped - dt);
     this.pilot(m, dt);
     for (const e of m.news.splice(0)) this.onWar(e, m);
     for (const e of m.events.splice(0)) this.onTrench(e, m);
@@ -360,7 +378,7 @@ export class TrenchFront extends SkyMission<TrenchView> {
   /** 드론 폭발: 섬광과 불꽃, 검은 연기, 파편, 흙먼지 */
   private burst(at: Vec3, k: number): void {
     const { fx } = this.game;
-    fx.explosion(at.x, Math.max(at.y, 0.1), at.z, at.y < DEPTH + 0.8, k > 1.2, k);
+    fx.explosion(at.x, Math.max(at.y, 0.1), at.z, at.y - scorchAt(at.x, at.y, at.z).y < 1.2, k > 1.2, k);
     fx.debris(at.x, at.y, at.z, 0, 0.6, 0, 0x2d3236, 12, 0.16, 9, 1.8, 0, [1, 0.3, 2]);
     for (let i = 0; i < 5; i++) this.puff({ x: at.x + rnd(0.7), y: at.y + 0.3 + rnd(0.3), z: at.z + rnd(0.7) }, 1.1 * k, true, i < 2, 0, 2.2);
   }
@@ -372,8 +390,9 @@ export class TrenchFront extends SkyMission<TrenchView> {
     const pan = (p: Vec3): [number, number] => game.distPan(p.x, p.y, p.z);
     switch (e.t) {
       case 'wave':
-        hud.banner(`드론 ${e.no}파 · 무선 ${e.wireless}${e.fiber ? ` · 유선 ${e.fiber}` : ''}`, 'enemy');
-        if (e.no === SITE_WAVE) this.chat(RADIO.site);
+        hud.banner(`드론 ${e.no}/${WAR.swarm.waves}파 · 무선 ${e.wireless}${e.fiber ? ` · 유선 ${e.fiber}` : ''}`, 'enemy');
+        // 거점 재머는 규칙의 파도 번호로 켜진다. 화면의 번호와 하나 어긋난다.
+        if (m.wave === SITE_WAVE) this.chat(RADIO.site);
         return;
       case 'early':
         ui.say(`조기경보 · ${KIND_NAME[e.kind]} 드론 ${Math.round(e.sec)}초`, m.time, 2.6);
@@ -408,7 +427,7 @@ export class TrenchFront extends SkyMission<TrenchView> {
         ui.warn(e.where === 'roof' ? '덮개가 막았습니다' : e.where === 'net' ? '그물이 받아 냈습니다' : `드론 명중 — ${SHELTER_NAME[e.where]}`, m.time, 1.8);
         return e.where === 'roof' ? undefined : ui.hurt();
       case 'kill':
-        ui.say(`격추! ${BY[e.by]}`, m.time, 2);
+        ui.say(`격추! ${DOWNED[e.by]}`, m.time, 2);
         sound.kill(true);
         this.sparks(e.at, 10);
         for (let i = 0; i < 4; i++) this.puff(e.at, 0.8, true, i < 2);
@@ -490,8 +509,8 @@ export class TrenchFront extends SkyMission<TrenchView> {
     aim(s2, target, -0.3);
     aim(gunner, this.drone('jammer'), -0.1);
     for (const f of this.foes) {
-      const q = m.fpv.foes.find((o) => Math.abs(o.x - f.x) < 0.01 && Math.abs(o.z - f.z) < 0.01)!;
-      if (f.alive) Object.assign(f, { yaw: q.yaw, ads: q.shotAt > 0 && this.clock - f.shotAt < 1.5 ? 1 : 0, pitch: q.shotAt > 0 ? 0.25 : 0 });
+      const q = m.fpv.foes.find((o) => Math.abs(o.x - f.x) < 0.01 && Math.abs(o.z - f.z) < 0.01);
+      if (q && f.alive) Object.assign(f, { yaw: q.yaw, ads: q.shotAt > 0 && this.clock - f.shotAt < 1.5 ? 1 : 0, pitch: q.shotAt > 0 ? 0.25 : 0 });
     }
   }
   private burnTank(m: TrenchDefense, dt: number): void {
@@ -516,6 +535,7 @@ export class TrenchFront extends SkyMission<TrenchView> {
         return ui.say(`숨 고르기 · 다음 「${WAR_NAME[e.phase]}」`, m.time, 3.6);
       case 'phase':
         hud.banner(`${e.no}/5 ${WAR_NAME[e.phase]}`, 'enemy');
+        ui.say(HINT[e.phase][document.body.classList.contains('touch') ? 1 : 0], m.time, 5);
         this.chat(ORDERS[e.phase]);
         return sound.farAlert();
       case 'cleared':
@@ -552,7 +572,7 @@ export class TrenchFront extends SkyMission<TrenchView> {
         ui.say('포격 낙하!', m.time, 1.6);
         return sound.battery(WAR.call.shells);
       case 'armor':
-        ui.say(`적 전차 ${e.n}대 접근`, m.time, 2.6);
+        ui.warn(`적 전차 ${e.n}대 접근`, m.time, 2.6);
         return sound.farAlert();
       case 'sight':
         return Math.hypot(e.at.x - p.x, e.at.z - p.z) < 60 && m.shelter(p) !== 'roof' ? ui.warn('전차가 겨눈다 — 숙이세요', m.time, 1.3) : undefined;
@@ -581,6 +601,26 @@ export class TrenchFront extends SkyMission<TrenchView> {
       case 'raiders':
         ui.warn(`적 보병 ${e.n}명 침투 — 양쪽 모퉁이`, m.time, 2.6);
         return sound.shout(24, 0, true);
+      case 'second':
+        this.chat(FIELD.second);
+        ui.warn(`뒤 조 ${e.n}명 진입`, m.time, 2.2);
+        return sound.shout(24, 0, true);
+      case 'snipe': {
+        const [d, side] = pan(e.from);
+        fx.muzzle(muzzle.set(e.from.x, e.from.y, e.from.z), 0.6, 10);
+        fx.tracerLine(muzzle, e.to, 0xff8a5a);
+        const f = this.foes.find((q) => Math.abs(q.x - e.from.x) < 0.01);
+        if (f) f.shotAt = this.clock;
+        if (!e.hit) sound.whiz(0.8, side);
+        if (!this.snapped) ui.warn('적 진지가 쏜다 — 고개를 숙이세요', m.time, 1.6);
+        this.snapped = 6;
+        return sound.gun('rifle', d, side);
+      }
+      case 'mark':
+        this.sparks(e.at, 5);
+        hud.hit(false, !e.left);
+        if (!e.left) ui.say(`적 ${FOE_NAME[e.kind]} 제압`, m.time, 1.8);
+        return sound.hit(false);
     }
   }
   private onTrench(e: TrenchEvent, m: TrenchDefense): void {
@@ -655,16 +695,22 @@ export class TrenchFront extends SkyMission<TrenchView> {
     }
     const far = (q: { x: number; z: number }): number => Math.round(Math.hypot(q.x - p.x, q.z - p.z));
     const roof = DUGOUTS.map((d) => ({ x: (d.x0 + d.x1) / 2, y: 1.2, z: (d.z0 + d.z1) / 2 })).sort((a, b) => far(a) - far(b))[0]!;
-    const danger = m.shells.some((q) => q.foe && far(q) < 12) || (!!near && near.eta < 9);
+    // 포격 국면에는 다음 휘슬 전에 자리를 잡도록 덮개를 늘 가리킨다
+    const danger = (m.phase === 'barrage' && !m.resting) || m.shells.some((q) => q.foe && far(q) < 12) || (!!near && near.eta < 9);
     const aim = this.plotting ? this.aimed(m) : null;
     const { called, left } = m.battery;
     const foes = [
-      ...m.armor.map((t) => ({ at: { x: t.foe.x, y: DEPTH + 3, z: t.foe.z }, label: `전차 ${far(t.foe)}m` })),
-      ...m.raiders.filter((q) => q.alive && far(q) < 34).sort((a, b) => far(a) - far(b)).slice(0, 2).map((q) => ({ at: { x: q.x, y: q.y + 2.1, z: q.z }, label: `보병 ${far(q)}m` })),
-      ...[...hunter].sort((a, b) => a.eta - b.eta).slice(0, 2).map((d) => ({ at: d, label: `${d.kind === 'fiber' ? '유선' : '드론'} ${Math.round(Math.hypot(d.x - p.x, d.y - p.y - 1, d.z - p.z))}m` })),
-    ];
+      // 표식은 셋뿐이다. 곧 닿을 드론, 가까운 보병, 전차 차례로 급하다.
+      ...[...hunter].sort((a, b) => a.eta - b.eta).slice(0, 2).map((d) => ({ at: d as Vec3, label: `${d.kind === 'fiber' ? '유선' : '드론'} ${Math.round(Math.hypot(d.x - p.x, d.y - p.y - 1, d.z - p.z))}m`, rush: d.eta })),
+      ...m.raiders.filter((q) => q.alive).map((q) => ({ at: { x: q.x, y: q.y + 2.1, z: q.z }, label: `보병 ${far(q)}m`, rush: 2 + far(q) / 6 })).sort((a, b) => a.rush - b.rush).slice(0, 2),
+      ...m.armor.map((t) => ({ at: { x: t.foe.x, y: DEPTH + 3, z: t.foe.z }, label: `전차 ${far(t.foe)}m`, rush: t.aim ? 1 : t.breached ? 4 : 7 })),
+    ].sort((a, b) => a.rush - b.rush);
+    const where = m.shelter(p);
+    const peek = m.exposed(p);
+    const stance = where === 'open' ? '노출' : peek ? '고개 듦' : where === 'trench' && p.crouch ? '참호 숙임' : SHELTER_NAME[where];
+    const no = `${m.stageNo}/5 ${WAR_NAME[m.phase]}`;
     return {
-      time: this.clock, stage: `참호 방어 ${m.stageNo}/5`, count: m.resting ? `${Math.ceil(-m.phaseT)}초 뒤 ${WAR_NAME[m.phase]}` : WAR_NAME[m.phase], cover: { label: COVER_NAME[m.cover], safe: m.cover === 'roof' },
+      time: this.clock, stage: no, count: m.resting ? `${Math.ceil(-m.phaseT)}초 뒤 시작` : m.status, cover: { label: stance, safe: !peek && (where === 'roof' || where === 'net' || stance === '참호 숙임') },
       goal: m.done ? '참호선을 지켰습니다' : m.why === 'line' ? '참호선이 무너졌습니다' : m.failed ? '쓰러졌습니다' : aim ? `포격 방위 ${String(Math.round(aim.bearing)).padStart(3, '0')}° · ${Math.round(aim.dist)}m${aim.tank ? ' · 전차' : ''} — 한 번 더 눌러 확정` : m.resting ? '탄을 채우고 다음 공격에 대비하세요' : WAR_GOAL[m.phase],
       data: [['참호선', `${Math.ceil(m.line)}%`], ['전차', String(m.armor.length)], ['보병', String(m.afoot)], ['포격', called ? `${Math.ceil(called.t)}초` : String(left)]],
       gauge: { label: '참호선', k: m.line / WAR.line, level: m.line < 35 ? 'hot' : '' },
@@ -674,7 +720,7 @@ export class TrenchFront extends SkyMission<TrenchView> {
   }
   override record(): object {
     const m = this.mission!;
-    return { sec: r2(m.time), line: Math.ceil(m.line), phases: m.done ? WAR_PHASES.length : m.stageNo - 1, armor: m.war.armor, infantry: m.war.infantry, downed: m.cuas.total, posts: m.fpv.kills, calls: m.war.calls, struck: m.struck };
+    return { sec: r2(m.time), line: Math.ceil(m.line), phases: m.done ? WAR_PHASES.length : m.stageNo - 1, armor: m.war.armor, infantry: m.war.infantry, downed: m.cuas.total, posts: m.fpv.kills, calls: m.war.calls, struck: m.war.hurt };
   }
   override get reason(): string {
     return this.mission?.reason ?? '';
@@ -739,11 +785,24 @@ export class TrenchFront extends SkyMission<TrenchView> {
   draw(): void {
     const { game } = this;
     const m = this.mission!;
-    const gunner = this.figures[4]!;
-    game.troops.muzzle(gunner, muzzle);
-    this.view?.update(m, muzzle, this.drone('jammer'), game.world.time.value, { camera: game.camera, tool: this.holding, kick: this.kick, piloting: this.flying, mark: this.plotting ? this.aimed(m).at : null });
+    const gunner = m.scenes.has('jammer') ? this.figures[4] : undefined;
+    this.view?.update(m, gunner ? game.troops.muzzle(gunner, muzzle) : null, this.drone('jammer'), game.world.time.value, { camera: game.camera, tool: this.holding, kick: this.kick, piloting: this.flying, mark: this.plotting ? this.aimed(m).at : null });
     this.ui.update(this.hud(m), game.camera);
     this.net.update(m, { ...game.sim.player, yaw: this.flying ? this.body.yaw : game.input.state.yaw }, m.time < this.immuneT, this.plotting > 0);
+  }
+  /** 작은 지도에 얹을 것: 전차, 침투 보병, 드론, 떨어질 포탄, 부른 포격 */
+  pips(): Pip[] {
+    const m = this.live;
+    if (!m || m.over) return [];
+    const { called } = m.battery;
+    return [
+      ...m.shells.filter((q) => q.foe).map((q): Pip => ({ kind: 'shell', x: q.x, z: q.z })),
+      ...(called ? [{ kind: 'strike' as const, x: called.at.x, z: called.at.z }] : []),
+      ...m.guards.map((q): Pip => ({ kind: 'friend', x: q.x, z: q.z })),
+      ...m.armor.map((t): Pip => ({ kind: 'tank', x: t.foe.x, z: t.foe.z })),
+      ...m.raiders.filter((q) => q.alive).map((q): Pip => ({ kind: 'raider', x: q.x, z: q.z })),
+      ...m.hot.map((d): Pip => ({ kind: 'drone', x: d.x, z: d.z })),
+    ];
   }
   /* ---------- 자동 검증용 ---------- */
   get live(): TrenchWar | null {

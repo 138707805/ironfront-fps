@@ -5,13 +5,13 @@ const boxOf = (el: Element): Box => {
   const { left: x, top: y, width: w, height: h } = el.getBoundingClientRect();
   return { x, y, w, h };
 };
-/** 표식이 피할 것들의 자리. 크기는 드물게 바뀌므로 0.15초에 한 번만 잰다. */
+/** 표식이 피할 것들의 자리. 크기는 드물게 바뀌므로 every밀리초(보통 150)에 한 번만 잰다. */
 export class Solids {
   private at = -1;
   private boxes: Box[] = [];
-  constructor(private readonly list: () => (Element | null)[]) {}
+  constructor(private readonly list: () => (Element | null)[], private readonly every = 150) {}
   get(): Box[] {
-    if (performance.now() - this.at > 150) {
+    if (performance.now() - this.at > this.every) {
       this.at = performance.now();
       this.boxes = this.list().flatMap((el) => (el ? [boxOf(el)] : [])).filter((b) => b.w > 0);
     }

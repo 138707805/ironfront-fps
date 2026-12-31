@@ -75,7 +75,7 @@ import { Post } from './view/post';
 import { Fx, type Emit } from './view/fx';
 import { SmokeView } from './view/smoke';
 import { cloudDensity, cloudRadius, SMOKE } from './core/smoke';
-import { inView, markersOf, scan, toScreen, type Dot, type Marker } from './core/threat';
+import { inView, markersOf, scan, toScreen, type Dot, type Marker, type Pip } from './core/threat';
 import { cycleThrowable, isThrowable, THROWABLES, WHEEL_SEC, type ThrowableId } from './core/throwables';
 import { r2 } from './missions/base';
 import type { CqbFront } from './missions/cqb';
@@ -1357,9 +1357,9 @@ export class Game {
   }
 
   /** 지도의 붉은 점과 머리 위 표시. 앉아서 쏘는 자리에서는 보병 전장이 멈춰 있어 없다. */
-  private threats(): { dots: Dot[]; markers: Marker[] } {
+  private threats(): { dots: Dot[]; markers: Marker[]; pips: Pip[] } {
     const { sim, camera: c } = this;
-    if (sim.demo || this.landing.active || this.manned) return { dots: [], markers: [] };
+    if (sim.demo || this.landing.active || this.manned) return { dots: [], markers: [], pips: [] };
     const { dots, seen } = scan(sim);
     // 표식해 둔 보초는 보이지 않을 때도 지도에 남는다
     for (const d of this.six.ops.peak?.dots() ?? []) if (!dots.some((q) => q.id === d.id)) dots.push(d);
@@ -1369,7 +1369,7 @@ export class Game {
       return toScreen(v1.x, v1.y, depth, innerWidth, innerHeight);
     };
     // 드론의 눈으로 보는 동안에는 몸의 눈과 화면이 달라 머리 위 표시를 세우지 않는다
-    return { dots, markers: this.piloting ? [] : markersOf(seen, project) };
+    return { dots, markers: this.piloting ? [] : markersOf(seen, project), pips: this.six.ops.trench.pips() };
   }
 
   /** 떠다니는 먼지, 불씨, 연기 기둥 */

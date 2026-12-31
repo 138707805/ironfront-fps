@@ -18,7 +18,7 @@ const DRONES = 16;
 const REST = { x: 0, y: 0, z: 0, rx: 0, rz: 0 };
 /** 불타는 전차, 철망을 씌운 아군 전차, 뒤에서 쏘는 아군 둘, 돌파해 오는 적 넷 */
 const [ALLY_AT, FOE_AT, TANKS] = [2, 4, 8];
-const [PITS, SHELLS] = [48, 20];
+const [PITS, SHELLS, NESTS, GUNS] = [48, 20, 3, 2];
 /** 유선 드론의 케이블: 한 가닥의 마디 수와 그릴 가닥 수 */
 const [CORD, CORDS] = [8, 6];
 /** 전파총: 넓적한 상자 몸통과 앞으로 뻗은 안테나 살. 원점은 손, 총구가 -z다. */
@@ -233,8 +233,8 @@ export class TrenchView {
       return o;
     };
     add(siteGeo());
-    this.nests = pool(this.group, nestGeo(), mat, 3);
-    this.guns = pool(this.group, howitzerGeo(), mat, 2);
+    this.nests = pool(this.group, nestGeo(), mat, NESTS);
+    this.guns = pool(this.group, howitzerGeo(), mat, GUNS);
     this.pits = pool(this.group, craterGeo(), mat, PITS, false);
     this.shells = pool(this.group, shellGeo(), new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.8 }), SHELLS, false);
     this.mark = add(new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff7a3c, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }));
@@ -314,7 +314,7 @@ export class TrenchView {
     this.cords.visible = n > 0;
 
     // 적의 진지
-    q.foes.filter((f) => f.kind === 'nest').forEach((f, i) => {
+    q.foes.filter((f) => f.kind === 'nest').slice(0, NESTS).forEach((f, i) => {
       const down = f.hp <= 0;
       this.nests.setMatrixAt(i, place(f.x, f.y - (down ? 0.1 : 0), f.z, 0, 1, 0, down ? 0.12 : 0, down ? 0.45 : 1));
       this.nests.setColorAt(i, this.char.setHex(down ? 0x3a322b : 0xffffff));
@@ -364,7 +364,8 @@ export class TrenchView {
   private barrage(m: TrenchWar, mark: Vec3 | null, time: number): void {
     for (let i = 0; i < PITS; i++) {
       const c = m.craters[i];
-      this.pits.setMatrixAt(i, c ? place(c.x, c.y + 0.02, c.z, c.x * 7, c.r) : HIDE);
+      // 테두리는 낮게 눕힌다. 총알이 지나는 흙더미가 시야를 막으면 안 된다.
+      this.pits.setMatrixAt(i, c ? place(c.x, c.y + 0.02, c.z, c.x * 7, c.r, 0, 0, Math.min(1, c.r * 0.4)) : HIDE);
       this.pits.setColorAt(i, this.char.setHex(0x8a7352));
     }
     let n = 0;
@@ -375,7 +376,7 @@ export class TrenchView {
       this.shells.setMatrixAt(n++, place(s.x, DEPTH + s.eta * 110, s.z + lean * s.eta * 55, 0, 1, lean * 0.46));
     }
     for (; n < SHELLS; n++) this.shells.setMatrixAt(n, HIDE);
-    m.fpv.foes.filter((f) => f.kind === 'battery').forEach((f, i) => {
+    m.fpv.foes.filter((f) => f.kind === 'battery').slice(0, GUNS).forEach((f, i) => {
       this.guns.setMatrixAt(i, place(f.x, f.y - (f.hp > 0 ? 0 : 0.15), f.z, 0.1 - i * 0.25, 1, f.hp > 0 ? 0 : 0.16));
       this.guns.setColorAt(i, this.char.setHex(f.hp > 0 ? 0xffffff : 0x3a322b));
     });
@@ -423,7 +424,8 @@ export class TrenchView {
     // 유폭한 뒤에는 그을린 차체가 주저앉는다
     const burnt = m.cooked > 0;
     this.char.setHex(burnt ? 0x2c2724 : m.burning > 0 ? 0x8a7d74 : 0xffffff);
-    this.tank(0, place(x, DEPTH - (burnt ? 0.12 : 0) + (speed ? Math.sin(time * 21) * 0.012 : 0), z, Math.PI / 2, 1, 0, burnt ? 0.05 : 0), this.seat(turretAt(m.cooked), x, z, Math.PI / 2 + 0.35), this.char, roll);
+    if (!scene) this.tank(0, HIDE, HIDE, this.char, 0);
+    else this.tank(0, place(x, DEPTH - (burnt ? 0.12 : 0) + (speed ? Math.sin(time * 21) * 0.012 : 0), z, Math.PI / 2, 1, 0, burnt ? 0.05 : 0), this.seat(turretAt(m.cooked), x, z, Math.PI / 2 + 0.35), this.char, roll);
     // 철망을 씌운 전차. 장갑이 깎일수록 그을린다.
     const { hp, cage } = m.tank;
     const g = GUARD_TANK;
@@ -434,8 +436,10 @@ export class TrenchView {
     this.cage.rotation.y = g.yaw;
     this.char.setHex(0xffffff);
     m.allies.forEach((a, i) => this.tank(ALLY_AT + i, place(a.x, DEPTH, a.z), this.seat({ ...REST, z: Math.max(0, 0.35 - (m.time - a.shotAt)) }, a.x, a.z, a.yaw), this.char, 0));
+    // 자리보다 많으면 살아 있는 전차부터 그린다
+    const list = m.tanks.length > TANKS - FOE_AT ? [...m.armor, ...m.tanks.filter((t) => t.foe.hp <= 0).reverse()] : m.tanks;
     for (let i = 0; i < TANKS - FOE_AT; i++) {
-      const t = m.tanks[i];
+      const t = list[i];
       if (!t) {
         this.tank(FOE_AT + i, HIDE, HIDE, this.char, 0);
         continue;

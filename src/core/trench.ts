@@ -3,7 +3,7 @@ import { clamp, dirFromAngles, lerp, mulberry32, type Rng, type Team, type Vec3 
 import type { Point } from './conquest';
 import { makeBody } from './physics';
 import { BOT_VS_PLAYER, type Mission, type Sim } from './sim';
-import { DEPTH, DUGOUTS, inTrench, underRoof } from './trenchmap';
+import { DEPTH, DUGOUTS, inTrench, rimAt, underRoof } from './trenchmap';
 
 /** 드론을 본 병사와 전차의 네 가지 반응 */
 export const REACTIONS = ['flee', 'rifle', 'jammer', 'tank'] as const;
@@ -31,7 +31,8 @@ export const TRENCH = {
 
 export type Cover = 'open' | 'trench' | 'roof';
 export const COVER_NAME: Record<Cover, string> = { open: '노출', trench: '참호', roof: '덮개 밑' };
-export const coverAt = (p: Vec3): Cover => (p.y > 0.9 ? 'open' : underRoof(p.x, p.z) ? 'roof' : inTrench(p.x, p.z) ? 'trench' : 'open');
+/** 발이 흉벽 아래에 있으면 참호 안이다. 참호 바닥에서 뛰어오른 것만으로는 드러나지 않는다. */
+export const coverAt = (p: Vec3): Cover => (p.y > rimAt(p.x, p.z) ? 'open' : underRoof(p.x, p.z) ? 'roof' : inTrench(p.x, p.z) ? 'trench' : 'open');
 
 export type DroneMode = 'fly' | 'jam' | 'fall' | 'dive' | 'gone';
 export interface TrenchDrone extends Vec3 {

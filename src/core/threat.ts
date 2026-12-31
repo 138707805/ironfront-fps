@@ -27,6 +27,12 @@ export const THREAT = {
 } as const;
 
 export type ThreatState = 'firing' | 'engaged' | 'sensed';
+/** 병사가 아닌 것의 지도 표시: 전차, 침투 보병, 드론, 떨어질 포탄, 부른 포격, 아군 전차 */
+export interface Pip {
+  kind: 'tank' | 'raider' | 'drone' | 'shell' | 'strike' | 'friend';
+  x: number;
+  z: number;
+}
 
 export interface Clues {
   /** 마지막으로 쏜 지, 내가 맞힌 지 지난 시간(초) */
