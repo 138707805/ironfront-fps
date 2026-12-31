@@ -1247,7 +1247,7 @@ export class Sound {
     this.hiss(this.out(0.5, 0, 0.1), t, 1.7, 'highpass', [[0, 5200], [1.6, 2400]], 0.7, 0.8, 0.05);
     this.click(t, 700, 0.5);
   }
-  /** 기관실 배수 펌프 한 번. 박자가 맞으면 물이 빠지고, 어긋나면 헛돈다. */
+  /** 뱃머리가 물결을 때린다. k: 세기 */
   slam(k: number): void {
     const t = this.now();
     if (t < 0) return;
@@ -1256,6 +1256,7 @@ export class Sound {
     this.hiss(o, t, 0.1, 'lowpass', [[0, 900], [0.1, 240]], 1, 0.8);
     this.hiss(o, t + 0.04, 0.9, 'bandpass', [[0, 1500], [0.2, 2700], [0.9, 900]], 0.75, 0.7, 0.06);
   }
+  /** 기관실 배수 펌프 한 번. 박자가 맞으면 물이 빠지고, 어긋나면 헛돈다. */
   pump(ok: boolean): void {
     const t = this.now();
     if (t < 0) return;

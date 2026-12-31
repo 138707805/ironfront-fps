@@ -3,16 +3,16 @@ import type { ModernPhase } from './modern';
 /** 현대전 무전의 화자. 매-1은 나, 하늘눈은 조기경보기, 철벽 지휘는 항모의 통제실이다. */
 export const VOICES = { me: '매-1', eye: '하늘눈', deck: '철벽 지휘' } as const;
 export type Voice = keyof typeof VOICES;
-export interface Say {
-  by: Voice;
+export interface Say<V extends string = Voice> {
+  by: V;
   text: string;
 }
 /** 급한 정도. 큰 것이 작은 것을 끊고 들어온다. */
 type Rank = 1 | 2 | 3;
-interface Cue {
+export interface Cue<V extends string = Voice> {
   rank: Rank;
   /** 돌아가며 쓰는 대사. 한 묶음은 이어서 말한다. */
-  sets: readonly (readonly (readonly [Voice, string])[])[];
+  sets: readonly (readonly (readonly [V, string])[])[];
   /** 같은 말을 되풀이하지 않는 간격(초) */
   gap?: number;
 }
@@ -62,18 +62,19 @@ export const readSec = (text: string): number => 0.9 + text.length * 0.075;
 const STALE = 7;
 const LOG = 14;
 
-/** 무전망: 한 번에 한 사람만 말한다. 급한 말은 끼어들고, 때를 놓친 말은 버린다. */
-export class Radio {
+/** 무전망: 한 번에 한 사람만 말한다. 급한 말은 끼어들고, 때를 놓친 말은 버린다. 대사표와 화자는 판마다 다르다. */
+export class Net<K extends string, V extends string> {
   time = 0;
-  now: (Say & { until: number; rank: Rank }) | null = null;
-  readonly log: (Say & { sec: number })[] = [];
-  private queue: (Say & { rank: Rank; at: number })[] = [];
-  private readonly last = new Map<CueId, number>();
-  private readonly turn = new Map<CueId, number>();
+  now: (Say<V> & { until: number; rank: Rank }) | null = null;
+  readonly log: (Say<V> & { sec: number })[] = [];
+  private queue: (Say<V> & { rank: Rank; at: number })[] = [];
+  private readonly last = new Map<K, number>();
+  private readonly turn = new Map<K, number>();
+  constructor(private readonly cues: Readonly<Record<K, Cue<V>>>, private readonly voices: Readonly<Record<V, string>>) {}
 
   /** 말할 거리를 넣는다. 방금 한 말이면 false. */
-  say(id: CueId, fill: Record<string, string | number> = {}): boolean {
-    const cue: Cue = CUES[id];
+  say(id: K, fill: Record<string, string | number> = {}): boolean {
+    const cue = this.cues[id];
     if (this.time - (this.last.get(id) ?? -Infinity) < (cue.gap ?? 0)) return false;
     this.last.set(id, this.time);
     const no = this.turn.get(id) ?? 0;
@@ -86,7 +87,7 @@ export class Radio {
     return true;
   }
   /** 새 줄이 시작되면 그 줄을 돌려준다 */
-  step(dt: number): Say | null {
+  step(dt: number): Say<V> | null {
     this.time += dt;
     if (this.now && this.time < this.now.until) return null;
     this.now = null;
@@ -99,6 +100,12 @@ export class Radio {
     return next;
   }
   get state() {
-    return { speaker: this.now ? VOICES[this.now.by] : '', line: this.now?.text ?? '', log: this.log.map((l) => ({ speaker: VOICES[l.by], line: l.text, sec: Math.round(l.sec * 10) / 10 })) };
+    return { speaker: this.now ? this.voices[this.now.by] : '', line: this.now?.text ?? '', log: this.log.map((l) => ({ speaker: this.voices[l.by], line: l.text, sec: Math.round(l.sec * 10) / 10 })) };
+  }
+}
+/** 항모 출격의 무전망 */
+export class Radio extends Net<CueId, Voice> {
+  constructor() {
+    super(CUES, VOICES);
   }
 }
