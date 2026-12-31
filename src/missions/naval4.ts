@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ABYSS, abyssAt, SEA_DAWN, type Environment } from '../core/environment';
-import { clamp, lerp, type Rng, type Vec3 } from '../core/math';
+import { clamp, lerp, smooth, type Rng, type Vec3 } from '../core/math';
 import { COUNT, Last, REENTRY, SLBM, type LastEvent } from '../core/naval4';
 import { bearingOf, flat, yawOf } from '../core/navalop';
 import { setAir } from '../view/atmosphere';
@@ -21,7 +21,7 @@ class LastView implements MissionView {
   }
 }
 /** 방공 구축함의 조준: 시야각과 앞질러 겨눌 점으로 끌어 주는 각 */
-const SKY = { fov: 60, pull: 0.2 } as const;
+const SKY = { fov: 60, pull: 0.2, chase: 40 } as const;
 /** 놓친 탄두가 떨어져 내리는 길 */
 const FALL = { from: { x: 900, y: 2700, z: -3300 }, to: { x: 150, y: 0, z: -1050 } } as const;
 
@@ -226,7 +226,13 @@ export class LastFront extends NavalFront<Last, LastView> {
 
   camera(dt: number): void {
     const g = this.rules!;
-    if (!g.under) return this.frame(g.shield, g.aim.yaw, g.aim.pitch, 0, SKY.fov, dt);
+    if (!g.under) {
+      const [at] = this.fall;
+      // 놓친 탄두가 보이면 눈이 그쪽을 따라간다
+      const k = at ? smooth(0, 0.9, this.fell) : 0;
+      const [yaw, pitch] = at ? [yawOf(g.shield, at), Math.atan2(at.y - g.shield.y, flat(at, g.shield))] : [0, 0];
+      return this.frame(g.shield, lerp(g.aim.yaw, yaw, k), lerp(g.aim.pitch, pitch - 0.06, k), 0, lerp(SKY.fov, SKY.chase, k), dt);
+    }
     const { yaw, pitch } = this.game.input.state;
     const at = this.follow({ x: g.me.x, y: -g.me.y, z: g.me.z }, g.led, dt);
     const { k } = this.ride;
@@ -238,11 +244,13 @@ export class LastFront extends NavalFront<Last, LastView> {
     if (g.under) out.set(g.me.x, -g.me.y, g.me.z);
     else out.set(0, 6, 0);
   }
-  /** 떨어지는 탄두의 자리 */
-  private get fall(): Vec3 | null {
-    const u = clamp(this.fell / REENTRY, 0, 1) ** 1.25;
+  /** 떨어지는 탄두의 자리와 그 뒤에 끌리는 불꼬리 */
+  private get fall(): Vec3[] {
     const { from, to } = FALL;
-    return this.fell ? { x: lerp(from.x, to.x, u), y: lerp(from.y, to.y, u), z: lerp(from.z, to.z, u) } : null;
+    return Array.from({ length: this.fell ? 9 : 0 }, (_, i) => {
+      const u = Math.max(0, clamp(this.fell / REENTRY, 0, 1) ** 1.25 - i * 0.011);
+      return { x: lerp(from.x, to.x, u), y: lerp(from.y, to.y, u), z: lerp(from.z, to.z, u) };
+    });
   }
   draw(dt: number, playing: boolean): void {
     const { game, view } = this;

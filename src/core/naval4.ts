@@ -139,7 +139,9 @@ export class Last implements NavalRules {
     return this.risers.filter((r) => r.state === 'wait' || r.state === 'boost' || r.state === 'mid');
   }
   /** 지금 좇아야 할 탄: 가장 오래 난 것 */
+  /** 하나라도 놓쳐 탄두가 떨어지면 나머지를 겨눌 겨를이 없다 */
   get prey(): Riser | null {
+    if (this.phase === 'reentry') return null;
     return this.risers.filter((r) => r.state === 'boost' || r.state === 'mid').sort((a, b) => b.t - a.t)[0] ?? null;
   }
   steer(turn: number, lever: number): void {

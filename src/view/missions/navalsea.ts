@@ -307,7 +307,7 @@ export class SeaView {
 
   /* ---------- 제4막의 하늘 ---------- */
   /** fall: 놓친 탄두가 떨어지는 자리 */
-  last(g: Last, dt: number, height: number, camera: THREE.Camera, fall: Vec3 | null): void {
+  last(g: Last, dt: number, height: number, camera: THREE.Camera, fall: readonly Vec3[]): void {
     this.begin();
     this.moor({ x: 0, z: 9 }, 0, 6);
     this.bridge.visible = false;
@@ -329,10 +329,8 @@ export class SeaView {
       this.smoke(s.id + 1900, 'sam', s, 14);
       this.glow.push({ x: s.x, y: s.y - 2, z: s.z, s: 16 });
     }
-    if (fall) {
-      this.smoke(1899, 'slbm', fall, 24);
-      this.glow.push({ ...fall, s: 130 });
-    }
+    if (fall[0]) this.smoke(1899, 'slbm', fall[0], 24);
+    fall.forEach((p, i) => this.glow.push({ ...p, s: 330 / (1 + i * 0.7) }));
     this.shots.update([], camera.position);
     this.end(dt, height, camera);
   }

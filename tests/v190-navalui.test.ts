@@ -246,3 +246,19 @@ describe('세계관과 비용', () => {
   it('무전의 목소리에 이름이 있다', () => expect(Object.values(NAVAL_VOICES).every((v) => v.length > 1)).toBe(true));
   it('SLBM은 우리말로 풀어 적는다', () => expect(NAVAL_OPS[3]!.brief.join(' ') + NAVAL_OPS[3]!.about).toContain('잠수함발사탄도미사일'));
 });
+
+describe('놓친 탄두', () => {
+  it('떨어지는 동안에는 표적도 요격 창도 없다', () => {
+    const g = new Last(mulberry32(3));
+    g.jump('intercept');
+    for (let t = 0; t < 40 && !g.risers.some((r) => r.state === 'boost'); t += 0.1) g.step(0.1);
+    expect(panelOf(g).count!.note).toBe('요격 창');
+    g.jump('reentry');
+    const p = panelOf(g);
+    expect(g.prey).toBeNull();
+    expect(p.count).toBeNull();
+    expect(p.marks).toEqual([]);
+    expect(p.contact!.name).toBe('탄두');
+    expect(g.intercept()).toBe(false);
+  });
+});

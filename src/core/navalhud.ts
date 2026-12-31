@@ -177,16 +177,17 @@ function last(g: Last): Panel {
     };
   }
   const lead = prey && g.lead(prey);
+  const falling = g.phase === 'reentry';
   const open = prey ? Math.max(0, SLBM.out - prey.t) : 0;
   return {
     phase: PHASE_NAME[g.phase]!, goal: { breach: '수면을 뚫고 솟습니다. 조준을 준비하세요', intercept: `떠오르는 탄 ${g.flying.length}발을 요격하세요`, reentry: '탄두가 떨어지고 있습니다' }[g.phase as string] ?? '모두 막았습니다',
     meters: [{ name: '요격 제원', value: pct(g.track.k), k: g.track.k, low: false }, { name: '남은 탄', value: `${g.flying.length}발`, k: g.risers.length ? g.flying.length / g.risers.length : 0, low: g.flying.length > 0 }],
     scope: { kind: 'radar', title: '방공 레이더', mode: '', dots: g.blips().map(({ a, k, kind }) => ({ a, k, kind: kind as DotKind })) },
     arms: [{ ...arm('요격', g.spearsLeft, 0), k: g.track.k, state: !g.spearsLeft ? 'empty' : g.track.k >= 0.72 ? 'ready' : 'wait' }],
-    contact: prey ? { name: `탄도탄 ${prey.id}`, line: `${prey.state === 'boost' ? '추진 단계' : '중간 단계'} · 고도 ${far(prey.y)}`, note: lead ? `명중까지 ${lead.eta.toFixed(1)}초` : '요격 창이 닫혔습니다', k: g.track.k, state: g.track.k >= 0.72 ? 'good' : 'weak' } : { name: '표적 없음', line: '수평선을 살피세요', note: '', k: 0, state: 'none' },
+    contact: prey ? { name: `탄도탄 ${prey.id}`, line: `${prey.state === 'boost' ? '추진 단계' : '중간 단계'} · 고도 ${far(prey.y)}`, note: lead ? `명중까지 ${lead.eta.toFixed(1)}초` : '요격 창이 닫혔습니다', k: g.track.k, state: g.track.k >= 0.72 ? 'good' : 'weak' } : { name: falling ? '탄두' : '표적 없음', line: falling ? '재진입 · 요격 창이 닫혔습니다' : '수평선을 살피세요', note: '', k: 0, state: 'none' },
     depth: null,
     count: prey ? { value: `${open.toFixed(1)}초`, note: '요격 창', hot: open < 7 } : null,
-    marks: g.risers.filter((r) => r.state === 'boost' || r.state === 'mid').map((r): Mark => ({ at: r, label: `탄도탄 ${far(r.y)}`, kind: r === prey ? 'main' : 'foe' })),
+    marks: g.risers.filter((r) => !falling && (r.state === 'boost' || r.state === 'mid')).map((r): Mark => ({ at: r, label: `탄도탄 ${far(r.y)}`, kind: r === prey ? 'main' : 'foe' })),
     lead: lead ?? null, fall: null, gauge: g.track.k, threat: null,
   };
 }
