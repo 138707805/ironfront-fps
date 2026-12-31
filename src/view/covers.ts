@@ -16,7 +16,7 @@ const hash = (n: number): number => {
   return h - Math.floor(h);
 };
 
-function crateGeo(): THREE.BufferGeometry {
+export function crateGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder(true);
   b.b(0, 0.5, 0, 0.94, 0.94, 0.94, WOOD);
   const t = 0.1;
@@ -50,7 +50,7 @@ function barrelGeo(): THREE.BufferGeometry {
   return b.build();
 }
 /** 낮은 폴리 자루. 뒤쪽 인덱스 구간에는 그림자용 상자를 함께 담는다. */
-function bagGeo(): { geo: THREE.BufferGeometry; main: number; shadow: number } {
+export function bagGeo(): { geo: THREE.BufferGeometry; main: number; shadow: number } {
   const pos: number[] = [];
   const ring = (x: number, ry: number, rz: number): THREE.Vector3[] =>
     Array.from({ length: 6 }, (_, i) => new THREE.Vector3(x, Math.sin((i / 6) * 6.2832) * ry, Math.cos((i / 6) * 6.2832) * rz));
