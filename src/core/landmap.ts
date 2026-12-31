@@ -1,3 +1,4 @@
+import { CAR } from './assaultcar';
 import { STAGES } from './frontline';
 import { CRAFT, CRAFTS } from './landing';
 import { Builder, CON, GLASS, grassiness, HALF_X, HALF_Z, LIT, shade, STEEL, type Layout } from './layout';
@@ -167,10 +168,62 @@ function beach(b: Builder): void {
 function waterline(b: Builder): void {
   for (const s of [-1, 1]) {
     b.sandbags(-45.5, 3.6 * s, 'z', 3.4, 5);
-    b.sandbags(-42.4, 9.6 * s, 'z', 3.8, 5);
+    if (s > 0) b.sandbags(-42.4, 9.6, 'z', 3.8, 5);
     hedgehog(b, -40.6, 1.7 * s);
     hedgehog(b, -34, 4.6 * s);
   }
+}
+
+/**
+ * 해변에 멈춰 선 아군 수륙양용 장갑차. 물결 앞쪽에서 먼저 올라왔다가 맞거나 장애물에 걸렸다.
+ * 뱃머리는 뭍(+x)을 보고, 겉모습은 view/assaultcar가 플레이어의 차와 같은 부품으로 그린다.
+ */
+export const WRECKS = [
+  { x: -42.5, z: -10.4, burnt: false }, { x: -28, z: 13, burnt: true }, { x: -23.4, z: -12.9, burnt: true },
+] as const;
+/** 파도에 밀려 올라온 콘크리트 방파제 블록의 한가운데 */
+export const BREAKERS = [
+  { x: -37.2, z: -2.8 }, { x: -41.6, z: 6.4 }, { x: -33.2, z: -14.6 }, { x: -22.5, z: 3.6 }, { x: -12.9, z: 7.6 }, { x: -32.6, z: -6.6 },
+] as const;
+const BLOCK = { w: 2.2, h: 1.45 } as const;
+/** 방벽 뒤 보급 진지에서 해변을 때리는 박격포 */
+export const MORTAR = { x: 16.2, y: 0, z: 0.6 } as const;
+
+/** 장갑차와 방파제 블록의 충돌체. 난수를 쓰지 않고 맨 끝에 붙여, 먼저 놓인 것들은 그대로다. */
+function armor(b: Builder): void {
+  // 1: 후방 램프가 +x(타고 온 차), -1: 뱃머리가 +x(먼저 올라온 차)
+  const shell = (x: number, z: number, dir: 1 | -1, open: boolean): void => {
+    const slab = (x0: number, x1: number, y0: number, y1: number, half: number, off = 0): void => void b.solid(x + (dir * (x0 + x1)) / 2, y0, z + off, x1 - x0, y1 - y0, half * 2, 'metal');
+    const { outer, inner, track, top, roof, bulkhead, lip, nose, vane } = CAR;
+    if (!open) slab(bulkhead, 5.9, 0, top, outer);
+    else {
+      for (const s of [-1, 1]) slab(bulkhead, 4.9, CRAFT.wall, top, (outer - inner) / 2, (s * (outer + inner)) / 2);
+      slab(bulkhead, lip, roof, top, outer);
+      for (const s of [-1, 1]) slab(CAR.bench.x0, CAR.bench.x1, CRAFT.deck, CAR.bench.y, (CAR.bench.z1 - CAR.bench.z0) / 2, (s * (CAR.bench.z0 + CAR.bench.z1)) / 2);
+    }
+    for (const s of [-1, 1]) slab(-5.45, 5.6, 0, 1.17, (track - outer) / 2, (s * (track + outer)) / 2);
+    // 경사 철갑은 두 층으로 깎는다
+    if (!open) {
+      slab(-4.75, bulkhead, 0.2, 2.6, outer);
+      slab(nose, -4.75, 0.5, 1.9, outer);
+    }
+    slab(vane, nose, 0.7, 2.2, 2.25);
+    slab(-0.8, 0.7, top, top + 0.8, 0.65, 1.25 * dir);
+  };
+  for (const c of CRAFTS) shell(c.x, c.z, 1, true);
+  for (const w of WRECKS) shell(w.x, w.z, -1, false);
+  BREAKERS.forEach(({ x, z }, i) => {
+    b.solid(x, 0, z, BLOCK.w, BLOCK.h, BLOCK.w, 'concrete');
+    b.vis(x, 0, z, BLOCK.w, BLOCK.h - 0.12, BLOCK.w, shade(CONCRETE, 0.86 + (i % 3) * 0.06));
+    b.vis(x, BLOCK.h - 0.12, z, BLOCK.w - 0.24, 0.12, BLOCK.w - 0.24, shade(CONCRETE, 1.04));
+    for (const s of [-1, 1]) b.vis(x + s * 0.55, BLOCK.h - 0.06, z, 0.08, 0.2, 0.42, 0x5a3f33);
+    b.vis(x, 0, z, BLOCK.w + 0.1, 0.34, BLOCK.w + 0.1, 0x5c6a58);
+  });
+  // 박격포: 받침판과 비스듬한 포신, 두 다리
+  const { x, z } = MORTAR;
+  b.vis(x + 0.35, 0, z, 0.8, 0.08, 0.8, 0x33383c);
+  b.vis(x, 0.02, z, 0.17, 1.35, 0.17, 0x2a2e31, { rz: 0.52 });
+  for (const s of [-1, 1]) b.vis(x - 0.5, 0, z + s * 0.22, 0.06, 0.95, 0.06, 0x3c4246, { rz: -0.3, rx: s * 0.2 });
 }
 
 function seawall(b: Builder): void {
@@ -387,5 +440,6 @@ export function buildLanding(): Layout {
     b.out.trees.push({ x: -6 + b.rng() * 110, y: 0, z: s * (HALF_Z + 6 + b.rng() * 46), s: 1.3 + b.rng() * 1.2, r: b.rng() * 6.28, kind: 0 });
   }
   waterline(b);
+  armor(b);
   return b.out;
 }

@@ -75,7 +75,16 @@
       </div>
     </section>
 
-    <section id="landing" data-testid="landing" aria-label="상륙 오프닝">
+    <section id="landfall" data-testid="landfall" aria-label="접안 시네마틱" hidden>
+      <div id="landfall-lens" data-testid="landfall-lens" aria-hidden="true"><i></i><u></u></div>
+      <div id="landfall-dark" aria-hidden="true"></div>
+      <div id="landfall-flash" aria-hidden="true"></div>
+      <div class="dawn"><p><small>해안 상륙작전</small><b>OPERATION DAWN</b></p><p class="line" data-testid="landfall-line" role="status"><b class="badge"></b><span></span></p></div>
+      <button id="landfall-skip" class="btn" data-testid="landfall-skip" type="button">건너뛰기 <kbd>Enter</kbd></button>
+    </section>
+
+    <!-- 옛 접안 화면: 모듈과 함께 남겨 두지만 띄우지 않는다 -->
+    <section id="landing" data-testid="landing" aria-label="상륙 오프닝" hidden>
       <div class="dawn"><p><small>해안 상륙작전</small><b>OPERATION DAWN</b></p><p class="line" data-testid="landing-line" role="status"><b class="badge"></b><span></span></p></div>
       <div id="landing-glare" aria-hidden="true"></div>
       <div id="landing-hud">
@@ -132,6 +141,15 @@
         </div>
       </header>
       <div id="frontline" data-testid="frontline-hud" hidden><p role="status"></p><ol></ol></div>
+      <div id="landop" data-testid="landop" hidden>
+        <p id="landop-step" data-testid="landop-step" role="status"></p>
+        <p id="landop-cover" data-testid="landop-cover"></p>
+        <p id="landop-goal" data-testid="landop-goal"></p>
+        <p id="landop-foes" data-testid="landop-foes"></p>
+        <p id="landop-next" data-testid="landop-next"></p>
+        <p id="landop-hold" data-testid="landop-hold"></p>
+        <div class="bar" aria-hidden="true"><i></i></div>
+      </div>
       <div id="objectives" data-testid="campaign-objectives"><p role="status"></p><ol></ol></div>
       <canvas id="minimap" data-testid="minimap" width="300" height="300" aria-label="미니맵"></canvas>
       <p id="landing-cover" data-testid="landing-cover" role="status" hidden></p>

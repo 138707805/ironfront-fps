@@ -1,17 +1,19 @@
 import * as THREE from 'three';
-import { CRAFT, CRAFTS, type Landing } from '../core/landing';
-import type { LandingAct } from '../core/landingact';
+import { rampAngle } from '../core/assaultcar';
+import { AT, type Landfall } from '../core/landfall';
+import { CRAFT, CRAFTS } from '../core/landing';
 import { POOL, waveClock } from '../core/landingwave';
-import { SHORE } from '../core/landmap';
+import { SHORE, WRECKS } from '../core/landmap';
 import type { Coast } from '../core/layout';
 import type { FirstWave } from '../core/firstwave';
 import { NESTS, type Post } from '../core/resistance';
-import { clamp, damp, lerp, yawTo } from '../core/math';
+import { damp, yawTo } from '../core/math';
 import type { Sim } from '../core/sim';
 import { MIRROR_GLSL, WAVE_GLSL } from '../render/ocean';
 import { AIR, AIR_GLSL, HAZE_GLSL } from './atmosphere';
 import { GeoBuilder, NOISE_GLSL } from './build';
-import { LandingWaveView, rampGeo } from './landingwave';
+import { CabinView, carGeo, carRampGeo, type CabinLight } from './assaultcar';
+import { LandingWaveView } from './landingwave';
 import { Searchlights } from './searchlights';
 
 const SPLASHES = 6;
@@ -119,31 +121,6 @@ function seaMaterial(time: { value: number }, swell: { value: number }): THREE.S
   });
 }
 
-/** 상륙정 한 척. 원점은 배 바닥 한가운데, 뱃머리는 +x. */
-function hullGeo(): THREE.BufferGeometry {
-  const b = new GeoBuilder(true);
-  const { len, wid, deck, wall } = CRAFT;
-  const [H, D, T] = [0x5f7480, 0x48596a, 0x7d929c];
-  b.b(0, deck / 2 - 0.06, 0, len, deck, wid, 0x50565a);
-  for (let x = -3; x < len / 2; x += 0.8) b.b(x, deck - 0.05, 0, 0.08, 0.06, wid - 0.7, 0x3d4246);
-  for (const s of [-1, 1]) {
-    const z = s * (wid / 2 - 0.13);
-    b.b(0, wall / 2, z, len, wall, 0.26, H).b(0, wall + 0.05, z, len + 0.1, 0.14, 0.42, T);
-    b.b(0, 0.5, s * (wid / 2 + 0.03), len, 0.24, 0.12, D);
-    for (let x = -4.5; x <= 5; x += 1.6) b.b(x, 1.05, s * (wid / 2 - 0.3), 0.14, 1.5, 0.12, D).b(x, 1.05, s * (wid / 2 + 0.02), 0.12, 1.4, 0.08, D);
-    // 방어대의 푸른 띠
-    b.b(1.6, 1.42, s * (wid / 2 + 0.02), 5.6, 0.34, 0.06, 0x3c86d6);
-    b.b(len / 2 - 0.15, wall / 2 + 0.25, z, 0.42, wall + 0.5, 0.42, D);
-  }
-  // 조타실
-  b.b(-len / 2 + 1.2, 1.35, 0, 2.4, 2.7, wid, H).b(-len / 2 + 1.2, 2.86, 0, 2.8, 0.2, wid + 0.3, T);
-  b.b(-len / 2 + 2.42, 2.15, 0, 0.06, 0.6, wid - 1, 0x24323d).b(-len / 2 + 2.44, 0.95, 1.1, 0.06, 1.7, 0.95, D);
-  for (const s of [-1, 1]) b.b(-len / 2 + 1.1, 2.15, s * (wid / 2 + 0.01), 1.4, 0.55, 0.06, 0x24323d);
-  b.b(-len / 2 + 0.3, 4, -2, 0.12, 2.3, 0.12, 0xcfcac0).b(-len / 2 + 0.3, 4.5, -2, 0.1, 0.1, 1.2, 0xcfcac0).b(-len / 2 + 0.3, 5.2, -2, 0.24, 0.24, 0.24, 0xff5a3c);
-  for (const s of [-1, 1]) b.b(-len / 2 - 0.25, 0.6, s * 1.3, 0.5, 0.9, 0.9, D);
-  return b.build();
-}
-
 /** 방벽 위 기관총 진지: 바다 쪽으로 굽은 모래주머니 세 줄과 탄약통. 원점은 방벽 윗면, 총구는 -x. */
 function nestGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder(true, 0.4);
@@ -215,7 +192,11 @@ function splashMesh(max: number): THREE.InstancedMesh {
   return m;
 }
 
-/** 해안 맵에서만 움직이는 것들: 바다, 상륙정, 철조망, 토치카 총열, 물기둥 */
+/** 불에 그을린 차체의 색 */
+const BURNT = new THREE.Color(0x3a3532);
+const CLEAN = new THREE.Color(0xffffff);
+
+/** 해안 맵에서만 움직이는 것들: 바다, 상륙돌격차, 철조망, 토치카 총열, 물기둥 */
 export class CoastView {
   readonly group = new THREE.Group();
   private readonly swell = { value: 0.5 };
@@ -229,6 +210,10 @@ export class CoastView {
   private head = 0;
   private readonly wire: THREE.InstancedMesh;
   readonly lights = new Searchlights();
+  private readonly cabin = new CabinView();
+  private readonly sea: THREE.Mesh;
+  /** 차체 세 대의 자세. 실내와 램프가 따라간다. */
+  private readonly poses = CRAFTS.map(() => new THREE.Matrix4());
   /** 둘레의 상륙정 물결과 먼 함대, 연막과 물보라 */
   readonly wave: LandingWaveView;
 
@@ -241,8 +226,17 @@ export class CoastView {
       this.group.add(i);
       return i;
     };
-    this.hulls = add(hullGeo(), CRAFTS.length);
-    this.ramps = add(rampGeo(), CRAFTS.length);
+    // 해변에 멈춰 선 차들도 같은 차체다. 타고 온 차 뒤에 이어 붙이고 자리는 고정한다.
+    this.hulls = add(carGeo(), CRAFTS.length + WRECKS.length);
+    this.ramps = add(carRampGeo(), CRAFTS.length + WRECKS.length);
+    for (const m of [this.hulls, this.ramps]) for (let i = 0; i < CRAFTS.length; i++) m.setColorAt(i, CLEAN);
+    WRECKS.forEach((w, k) => {
+      const i = CRAFTS.length + k;
+      hull.copy(at(w.x, 0, w.z, 0, Math.PI, 0));
+      this.hulls.setMatrixAt(i, hull);
+      this.ramps.setMatrixAt(i, at(CRAFT.len / 2, CRAFT.deck, 0, 0, 0, rampAngle(0)).premultiply(hull));
+      for (const m of [this.hulls, this.ramps]) m.setColorAt(i, w.burnt ? BURNT : CLEAN);
+    });
     this.guns = add(new GeoBuilder().b(0, 0, -0.1, 0.16, 0.2, 0.9, 0x2a2d31).tube(0, 0.02, -0.85, 0.045, 0.9, 0x1b1d20, 7).tube(0, 0.02, -1.3, 0.07, 0.16, 0x3a3e43, 7).build(), coast.pillboxes.length + NESTS.length);
     this.nests = add(nestGeo(), NESTS.length);
     NESTS.forEach((n, i) => this.nests.setMatrixAt(i, at(n.x, n.y, n.z)));
@@ -256,11 +250,11 @@ export class CoastView {
     wire.castShadow = false;
     bits.forEach((p, i) => wire.setMatrixAt(i, at(p.x + Math.sin(i * 7) * 0.08, 0, p.z, 0, i % 2 ? Math.PI : 0)));
 
-    const sea = new THREE.Mesh(seaGeo(), seaMaterial(time, this.swell));
+    const sea = (this.sea = new THREE.Mesh(seaGeo(), seaMaterial(time, this.swell)));
     sea.frustumCulled = false;
     sea.renderOrder = -1;
     this.wave = new LandingWaveView(time, splashMesh(POOL.bursts));
-    this.group.add(sea, this.splash, this.lights.group, this.wave.group, this.wave.shore);
+    this.group.add(sea, this.splash, this.lights.group, this.wave.group, this.wave.shore, this.cabin.group);
   }
 
   /** 다른 전장을 펼친 동안에는 바다와 상륙정만 남긴다 */
@@ -279,27 +273,26 @@ export class CoastView {
     (this.splash.geometry.getAttribute('aLife') as THREE.InstancedBufferAttribute).setY(i, sand ? 1 : 0);
   }
 
-  /** away: 상륙정이 램프를 올린 채 바다에서 기다리는 거리. 비우면 상륙 연출을 따른다. wave: 맞아 가라앉는 배. posts: 방벽 위 기관총이 겨누는 곳. act: 진행 중인 상륙 90초 대본. */
-  update(dt: number, sim: Sim, landing: Landing, swell: number, time: number, away?: number, wave?: FirstWave | null, posts?: readonly Post[], act?: LandingAct | null, eye?: THREE.Camera): void {
+  /**
+   * away: 상륙돌격차가 램프를 닫은 채 바다에서 기다리는 거리. 비우면 접안 시네마틱(core/landfall)을 따른다. wave: 맞아 가라앉는 차.
+   * posts: 방벽 위 기관총이 겨누는 곳. light: 연출 동안의 실내 빛. still: 움직임 줄이기.
+   */
+  update(dt: number, sim: Sim, landing: Landfall, swell: number, time: number, away?: number, wave?: FirstWave | null, posts?: readonly Post[], light: CabinLight | null = null, still = false, eye?: THREE.Camera): void {
     this.swell.value = swell;
-    this.wave.update(waveClock({ act: act?.active ? act.t : null, away, phase: landing.phase, elapsed: landing.elapsed, sim: sim.time }), time, landing.active && away === undefined, eye);
-    // 타이틀에서는 이미 닿아 램프를 내린 모습이다
-    const waiting = landing.phase === 'idle';
-    const off = away ?? (waiting ? 0 : landing.offshore);
-    const ramp = away !== undefined ? 0 : waiting ? 1 : landing.ramp;
-    CRAFTS.forEach((c, i) => {
-      const far = act ? act.off(i) : off;
-      const bob = Math.sin(time * 1.3 + i * 2) * 0.05 * clamp(far, 0, 1) * (act ? 2 : 1);
-      const w = (i === 1 && act?.sinking) || wave?.wreck(i);
-      const sway = act && !w ? act.weave : null;
-      const k = i ? 0.7 : 1;
-      const rock = act && !w ? act.rock(i) : null;
-      const down = lerp(Math.PI * 0.5, -Math.atan2(CRAFT.deck, CRAFT.ramp), Math.min(ramp, w?.ramp ?? 1));
-      hull.copy(at(c.x - far, bob + (act && i !== 1 ? act.lift : 0) + (rock?.y ?? 0) - (w?.drop ?? 0), c.z + (i ? 0 : (sway?.z ?? 0)), w?.roll ?? (sway?.roll ?? 0) * k, (sway?.yaw ?? 0) * k, bob * 0.4 + (rock?.pitch ?? 0) + (w?.pitch ?? 0)));
-      this.hulls.setMatrixAt(i, hull);
-      this.ramps.setMatrixAt(i, at(CRAFT.len / 2, CRAFT.deck, 0, 0, 0, down).premultiply(hull));
+    const crossing = landing.active && away === undefined;
+    // 닫힌 차체 안에서는 물결도 둘레의 배도 보이지 않는다. 물에 잠긴 바닥으로 물결이 비쳐 들지 않게 통째로 끈다.
+    this.sea.visible = !(crossing && landing.sealed);
+    this.wave.update(waveClock({ act: landing.wave, away, phase: landing.phase === 'idle' ? 'idle' : 'done', elapsed: 0, sim: sim.time }), time, crossing && landing.t > AT.shells, eye);
+    const ramp = away !== undefined ? 0 : landing.ramp;
+    CRAFTS.forEach((_, i) => {
+      const p = landing.pose(i, time, away, still);
+      const w = wave?.wreck(i);
+      const pose = this.poses[i]!.copy(at(p.x, p.y - (w?.drop ?? 0), p.z, w?.roll ?? p.roll, p.yaw, p.pitch + (w?.pitch ?? 0)));
+      this.hulls.setMatrixAt(i, pose);
+      this.ramps.setMatrixAt(i, at(CRAFT.len / 2, CRAFT.deck, 0, 0, 0, rampAngle(Math.min(ramp, w?.ramp ?? 1))).premultiply(pose));
     });
     this.hulls.instanceMatrix.needsUpdate = this.ramps.instanceMatrix.needsUpdate = true;
+    this.cabin.update(this.poses, time, light);
 
     sim.pillboxes.forEach((b, i) => {
       const a = this.aim[i]!;

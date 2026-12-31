@@ -3111,7 +3111,6 @@ body:not(.touch) #btn-pause {
 :is(#landing, #mv-cut, #c6-cut) {
   display: none;
 }
-.landing[data-phase="playing"] #landing,
 :is([data-view="transition"], [data-view="aa-intro"])[data-phase="playing"] #mv-cut,
 [data-view="tank-intro"][data-phase="playing"] #c6-cut {
   position: fixed;
@@ -3125,7 +3124,7 @@ body:not(.touch) #btn-pause {
 :is(.landing, [data-view="transition"], [data-view="aa-intro"], [data-view="tank-intro"]) :is(#hud, #touch) {
   visibility: hidden;
 }
-:is(#landing, #mv-cut, #c6-cut) .dawn {
+:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn {
   position: absolute;
   left: calc(5vw + var(--sl));
   bottom: calc(9% + 22px);
@@ -3133,29 +3132,29 @@ body:not(.touch) #btn-pause {
   text-shadow: 0 2px 12px rgba(5, 6, 10, 0.85);
   animation: rise 0.7s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-:is(#landing, #mv-cut, #c6-cut) .dawn small {
+:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn small {
   font-size: 17px;
   font-weight: 700;
 }
-:is(#landing, #mv-cut, #c6-cut) .dawn p:first-child {
+:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn p:first-child {
   display: grid;
 }
-:is(#landing, #mv-cut, #c6-cut) .dawn .line {
+:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn .line {
   min-height: 1.7em;
   margin-top: 8px;
   font-size: 18px;
   font-weight: 700;
 }
-:is(#landing, #mv-cut, #c6-cut) .dawn p:first-child b {
+:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn p:first-child b {
   font: 900 clamp(27px, 5vw, 58px) / 1.1 "Arial Black", var(--num);
 }
-:is(#landing-skip, #mv-skip, #c6-skip) {
+:is(#landing-skip, #landfall-skip, #mv-skip, #c6-skip) {
   position: absolute;
   right: calc(5vw + var(--sr));
   bottom: calc(9% + 22px);
   background: rgba(14, 16, 24, 0.72);
 }
-.touch :is(#landing, #mv-cut, #c6-cut) kbd {
+.touch :is(#landing, #landfall, #mv-cut, #c6-cut) kbd {
   display: none;
 }
 
@@ -3739,7 +3738,7 @@ body:not([data-view="tank-intro"]) #dialogue.show {
     padding: 8px 26px;
     font-size: 19px;
   }
-  :is(#landing, #mv-cut, #c6-cut) .dawn {
+  :is(#landing, #landfall, #mv-cut, #c6-cut) .dawn {
     bottom: calc(9% + 88px);
   }
   :is(#t-landing-pump, #t-landing-duck) {
@@ -3946,7 +3945,7 @@ body:not([data-view="tank-intro"]) #dialogue.show {
     translate: none;
     width: min(242px, calc(100vw - 148px));
   }
-  :is(#landing, #mv-cut, #c6-cut) .dawn {
+  :is(#landing, #landfall, #mv-cut, #c6-cut) .dawn {
     right: 22px;
     left: 22px;
   }
@@ -7414,7 +7413,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     line-height: 16px;
   }
   .touch #airdrop-hud .warn {
-    top: calc(117px + var(--st));
+    top: calc(122px + var(--st));
     left: 50%;
     translate: -50% 0;
   }
@@ -7567,7 +7566,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     left: calc(122px + var(--sl));
   }
   .touch #jam {
-    top: calc(117px + var(--st));
+    top: calc(122px + var(--st));
     left: calc(122px + var(--sl));
     width: 172px;
     padding: 0 6px;
@@ -9330,7 +9329,7 @@ body #hud #drone-hud[data-fpv] {
 }
 @media (max-height: 480px) {
   #special-hud .cuas {
-    top: calc(117px + var(--st));
+    top: calc(122px + var(--st));
     left: calc(10px + var(--sl));
     grid-template-columns: 68px 1fr;
     gap: 0 9px;
@@ -9921,11 +9920,9 @@ body:has(#mount-offzone:not([hidden])) #timing-tip {
     outline: 3px solid #5dffa0;
   }
 }
-/* 상륙 연출에서는 위쪽을 출력·선체 판이 쓰므로 팁이 갑판 쪽으로 내려온다 */
-@media (min-aspect-ratio: 1/1) {
-  body.landing #timing-tip {
-    top: 68% !important;
-  }
+/* 접안 시네마틱에는 자막과 건너뛰기만 남긴다 */
+body.landing #timing-tip {
+  display: none;
 }
 /* 넓은 화면에서는 피격 방향 표시와 겹치지 않게 조준선 아래에 둔다 */
 @media (min-width: 761px) and (min-height: 481px) {
@@ -11653,4 +11650,279 @@ body:not([data-ct]) :is(#t-ct-flash, #t-ct-smoke),
 }
 #thermal-overlay.raw {
   backdrop-filter: grayscale(1) contrast(1.3) brightness(1.15);
+}
+/* ---------- v0.24.0 접안 시네마틱 · 해변 돌파 ---------- */
+/* 렌즈가 마르는 동안에도 남는 층이라 손가락과 마우스는 모두 지나간다 */
+#landfall {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+#landfall[hidden],
+body:not(.landing) #landfall :is(.dawn, #landfall-skip),
+#landop[hidden],
+.landop #frontline {
+  display: none;
+}
+#landfall::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(#05060a 0 9%, transparent 9% 91%, #05060a 91%);
+  transition: opacity 0.5s;
+}
+.landing #landfall::before {
+  opacity: 1;
+  transition: none;
+}
+:is(#landfall-dark, #landfall-flash, #landfall-lens, #landfall-lens > *) {
+  position: absolute;
+  inset: 0;
+}
+#landfall-dark {
+  opacity: 0;
+  background: #030406;
+}
+#landfall-flash {
+  opacity: 0;
+  background: radial-gradient(circle at 50% 46%, #fff, rgba(255, 246, 226, 0.94) 42%, rgba(255, 224, 178, 0.72));
+}
+/* 물방울: 위에 맺힌 빛, 뒤집혀 비친 하늘, 어두운 테두리 */
+#landfall-lens i {
+  opacity: var(--drops, 0);
+  background:
+    radial-gradient(ellipse 5.4px 3.8px at calc(13% - 5.4px) calc(24% - 8.0px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 12.8px 9.9px at 13% calc(24% + 6.7px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 16px 19.5px at 13% 24%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 10.2px 7.2px at calc(81% - 10.2px) calc(19% - 15.0px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 24.0px 18.6px at 81% calc(19% + 12.6px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 30px 36.6px at 81% 19%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 4.1px 2.9px at calc(68% - 4.1px) calc(72% - 6.0px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 9.6px 7.4px at 68% calc(72% + 5.0px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 12px 14.6px at 68% 72%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 7.5px 5.3px at calc(24% - 7.5px) calc(78% - 11.0px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 17.6px 13.6px at 24% calc(78% + 9.2px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 22px 26.8px at 24% 78%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 3.1px 2.2px at calc(45% - 3.1px) calc(13% - 4.5px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 7.2px 5.6px at 45% calc(13% + 3.8px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 9px 11.0px at 45% 13%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 5.1px 3.6px at calc(92% - 5.1px) calc(57% - 7.5px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 12.0px 9.3px at 92% calc(57% + 6.3px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 15px 18.3px at 92% 57%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 6.5px 4.6px at calc(5% - 6.5px) calc(56% - 9.5px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 15.2px 11.8px at 5% calc(56% + 8.0px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 19px 23.2px at 5% 56%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 2.7px 1.9px at calc(57% - 2.7px) calc(88% - 4.0px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 6.4px 5.0px at 57% calc(88% + 3.4px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 8px 9.8px at 57% 88%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 2.0px 1.4px at calc(36% - 2.0px) calc(41% - 3.0px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 4.8px 3.7px at 36% calc(41% + 2.5px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 6px 7.3px at 36% 41%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 2.4px 1.7px at calc(73% - 2.4px) calc(43% - 3.5px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 5.6px 4.3px at 73% calc(43% + 2.9px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 7px 8.5px at 73% 43%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 5.8px 4.1px at calc(88% - 5.8px) calc(86% - 8.5px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 13.6px 10.5px at 88% calc(86% + 7.1px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 17px 20.7px at 88% 86%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%),
+    radial-gradient(ellipse 4.1px 2.9px at calc(30% - 4.1px) calc(9% - 6.0px), rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(ellipse 9.6px 7.4px at 30% calc(9% + 5.0px), rgba(255, 244, 226, 0.4), transparent),
+    radial-gradient(ellipse 12px 14.6px at 30% 9%, rgba(22, 32, 40, 0.16) 0 58%, rgba(14, 22, 30, 0.5) 88%, transparent 100%);
+}
+#landfall-lens u {
+  opacity: var(--dust, 0);
+  background:
+    radial-gradient(circle at 50% 50%, transparent 38%, rgba(74, 54, 34, 0.55) 78%, rgba(40, 28, 18, 0.86)),
+    radial-gradient(circle 5px at 18% 34%, rgba(58, 42, 26, 0.9), transparent 100%),
+    radial-gradient(circle 8px at 76% 30%, rgba(58, 42, 26, 0.8), transparent 100%),
+    radial-gradient(circle 6px at 33% 66%, rgba(58, 42, 26, 0.85), transparent 100%),
+    radial-gradient(circle 10px at 86% 74%, rgba(58, 42, 26, 0.75), transparent 100%),
+    radial-gradient(circle 4px at 62% 22%, rgba(58, 42, 26, 0.9), transparent 100%);
+}
+/* 자막은 아래 검은 띠에 걸쳐 장면을 비워 둔다 */
+#landfall .dawn {
+  bottom: calc(9% - 8px);
+}
+#landfall-skip {
+  bottom: calc(9% - 14px);
+  padding: 6px 14px;
+  font-size: 14px;
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  /* 세워 들면 자막이 두 줄이 되므로 건너뛰기 위로 올린다 */
+  #landfall .dawn {
+    bottom: calc(9% + 38px);
+  }
+}
+@media (max-width: 760px) and (max-height: 480px) {
+  /* 낮고 좁은 화면에서는 오른쪽의 건너뛰기를 비켜 줄을 바꾼다 */
+  #landfall .dawn {
+    right: calc(5vw + 156px + var(--sr));
+  }
+}
+/* 작전명은 첫 장면에만 뜬다 */
+#landfall .dawn p:first-child {
+  transition: opacity 0.8s;
+}
+#landfall:not([data-scene="calm"]) .dawn p:first-child {
+  opacity: 0;
+}
+#landfall-skip {
+  min-height: 44px;
+  opacity: 0.72;
+  pointer-events: auto;
+}
+#landfall-skip:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+/* 목표 칸: 전선 칸의 자리를 그대로 쓴다. 왼쪽은 할 일과 갈 곳, 오른쪽은 형편이다. */
+#landop {
+  position: absolute;
+  top: calc(66px + var(--st));
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  grid-template: "step cover" "goal foes" "next hold" "bar bar" / minmax(0, 1fr) auto;
+  gap: 1px 10px;
+  align-items: center;
+  width: 290px;
+  padding: 5px 10px 7px;
+  background: var(--panel);
+}
+#landop p {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#landop #landop-step {
+  grid-area: step;
+  font-size: 15px;
+  font-weight: 800;
+}
+#landop #landop-goal {
+  grid-area: goal;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--amber);
+}
+#landop #landop-next {
+  grid-area: next;
+  color: #a9dcff;
+}
+#landop #landop-foes {
+  grid-area: foes;
+  text-align: right;
+}
+#landop #landop-hold {
+  grid-area: hold;
+  color: var(--amber);
+}
+#landop #landop-cover {
+  grid-area: cover;
+  padding: 0 8px;
+  font-weight: 800;
+  background: rgba(10, 12, 18, 0.6);
+}
+#landop .bar {
+  grid-area: bar;
+  height: 4px;
+  margin-top: 3px;
+}
+#landop .bar i {
+  background: var(--amber);
+}
+#landop[data-cover="safe"] #landop-cover {
+  color: #06170e;
+  background: #8dffbb;
+}
+#landop[data-cover="hot"] #landop-cover,
+#landop[data-cover="hot"] #landop-next {
+  color: #fff;
+  background: rgba(196, 44, 26, 0.9);
+}
+.dead #landop {
+  visibility: hidden;
+}
+/* 목표 칸이 전선 칸보다 높아, 아래의 점령·배너·정찰 칸이 그만큼 내려온다 */
+.landop #capture {
+  top: calc(158px + var(--st));
+}
+.landop #drone-hud {
+  top: calc(206px + var(--st));
+}
+.landop #banner {
+  top: max(19% + 40px, 210px + var(--st));
+}
+/* 단계 배너가 길어 처치 기록의 넷째 줄부터 닿는다 */
+.landop #killfeed li:nth-child(n + 4) {
+  display: none;
+}
+@media (max-width: 760px), (max-height: 480px) {
+  /* 작은 화면에서는 두 줄이다. 제압은 막대로만 읽는다. */
+  #landop {
+    grid-template: "step foes cover" "goal next next" "bar bar bar" / minmax(0, 1fr) auto auto;
+    gap: 0 7px;
+    padding: 2px 7px 4px;
+  }
+  #landop :is(p, #landop-step, #landop-goal) {
+    font-size: 12px;
+    line-height: 17px;
+  }
+  #landop #landop-cover {
+    padding: 0 5px;
+  }
+  #landop #landop-hold {
+    display: none;
+  }
+  #landop .bar {
+    height: 3px;
+    margin-top: 1px;
+  }
+}
+@media (max-width: 760px) {
+  #landop {
+    top: calc(112px + var(--st));
+    right: 10px;
+    left: auto;
+    translate: none;
+    width: min(242px, 100vw - 148px);
+  }
+  .landop #capture {
+    top: calc(162px + var(--st));
+  }
+  .landop #drone-hud {
+    top: calc(226px + var(--st));
+  }
+  .landop #banner {
+    top: calc(320px + var(--st));
+  }
+}
+@media (max-height: 480px) {
+  #landop {
+    top: calc(47px + var(--st));
+    right: auto;
+    left: 50%;
+    translate: -50% 0;
+    width: 262px;
+  }
+  .touch.landop #capture,
+  .touch.landop :is(#uplink-btn, #uplink, #aa-mount) {
+    top: calc(91px + var(--st));
+  }
+  .landop #drone-hud {
+    top: calc(97px + var(--st));
+  }
+  body.touch.landop:not(:has(#uplink-btn:not([hidden]), #uplink:not([hidden]), #aa-mount:not([hidden]))):has(#hud) #banner {
+    top: calc(122px + var(--st));
+  }
+}
+@media (max-width: 760px) and (max-height: 480px) {
+  #landop {
+    width: 248px;
+  }
 }

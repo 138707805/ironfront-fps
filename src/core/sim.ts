@@ -251,7 +251,7 @@ export class Sim {
   private readonly wires: readonly Rect[];
   private wireT = 0;
   /** 토치카 사수. 명단에는 없고, 피해를 준 쪽으로만 이름이 나온다. */
-  private readonly gunner: Soldier;
+  readonly gunner: Soldier;
   private readonly pressure = new Pressure();
   private readonly barrages: readonly Barrage[];
 

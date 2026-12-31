@@ -51,8 +51,8 @@ export class Beach {
   get cast(): Figure[] {
     const { wave, holdout } = this;
     if (!wave) return [];
-    const { boat } = this.game;
-    return [...boat.cast(wave.clock), ...(boat.offshore ? [] : this.runners.filter((_, i) => wave.seen(i))), ...(holdout!.active ? this.foes : [])];
+    const { landfall } = this.game;
+    return [...landfall.cast, ...(landfall.offshore ? [] : this.runners.filter((_, i) => wave.seen(i))), ...(holdout!.active ? this.foes : [])];
   }
   get clock(): number {
     return this.wave?.clock ?? 0;
@@ -61,11 +61,11 @@ export class Beach {
   step(dt: number): void {
     const { game, wave, holdout } = this;
     if (!wave || !holdout || game.manned) return;
-    const { sim, landing, boat } = game;
+    const { sim, landing, landfall } = game;
     const live = game.phase === 'playing';
-    // 바다를 건너는 동안의 일은 상륙 대본이 전한다. 여기서는 시계만 맞춘다.
-    const offshore = boat.offshore;
-    const events = wave.step(landing.active ? Math.max(0, boat.act.wave - wave.clock) : dt);
+    // 바다를 건너는 동안의 일은 접안 시네마틱이 전한다. 여기서는 시계만 맞춘다.
+    const { offshore } = landfall;
+    const events = wave.step(landing.active ? Math.max(0, landing.elapsed - wave.clock) : dt);
     for (const e of offshore ? [] : events) {
       if (e.t === 'fall') this.fall(e.i, e.at, live);
       else if (e.t === 'hit') this.boom(e.at, live);
@@ -158,10 +158,9 @@ export class Beach {
     // 느린 화면에서도 기둥이 끊기지 않게 밀린 몫까지 뿜는다
     for (this.due += dt * 11; this.due >= 1; this.due--) {
       CRAFTS.forEach((c, id) => {
-        const { act } = this.game.boat;
-        const w = (id === 1 && act.sinking) || this.wave!.wreck(id);
+        const w = this.wave!.wreck(id);
         if (!w) return;
-        const x = c.x - act.off(id);
+        const x = c.x - this.game.landing.off(id);
         const y = Math.max(0.2, 1.7 - w.drop);
         if (Math.random() < 1.1 - w.k * 0.5) fx.emit({ x: x - 0.5 + rnd(3.6 - w.k * 1.6), y, z: c.z + rnd(1.5), vx: rnd(0.5), vy: 2.4 + Math.random() * 2.2, vz: rnd(0.5), life: 0.6 + Math.random() * 0.5, size: 1.9 - w.k * 0.8, grow: 0.3, color: Math.random() < 0.5 ? 0xff6a1a : 0xffa234, alpha: 0.8, add: 0.35, drag: 0.9 });
         if (Math.random() < 0.72 - w.k * 0.22) fx.emit({ x: x - 2 + rnd(1.6), y: y + 1, z: c.z + rnd(1.1), vx: -0.6 + rnd(0.3), vy: 3 + Math.random() * 1.6, vz: 0.7 + rnd(0.3), life: 6 + Math.random() * 2.5, size: 2.2, grow: 2.4, color: Math.random() < 0.6 ? 0x26211f : 0x453d39, alpha: 0.66, drag: 0.1 });

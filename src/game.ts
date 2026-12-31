@@ -9,7 +9,8 @@ import { ACTS, actOf, clearAct, freshProgress, hearScene, JOURNAL, nextScene, ob
 import { Dialogue } from './core/dialogue';
 import { STAGES } from './core/frontline';
 import { JAMMERS } from './core/jammer';
-import { Landing, LANDING_SEC } from './core/landing';
+import { Beachhead } from './core/beachhead';
+import { AT, Landfall } from './core/landfall';
 import { buildField } from './core/fieldmap';
 import { NO_ASSAULT } from './core/landingassault';
 import { buildLanding, CLIFF, SHORE } from './core/landmap';
@@ -33,7 +34,7 @@ import { HDRI, iblOf } from './core/hdri';
 import { ARC_TIME, bearing, closeShake, HEAVY_DAMAGE, Hitstop, streakLabel, winLabel } from './core/feedback';
 import type { Nav } from './core/nav';
 import { raySoldier } from './core/hit';
-import { makeBody, PHYS, type Body } from './core/physics';
+import { makeBody, type Body } from './core/physics';
 import { Radio } from './core/radio';
 import { BOT_VS_PLAYER, idleInput, makeNav, Sim, type GameEvent, type Mission, type Soldier, type SpawnId } from './core/sim';
 import { blocked, rayWorld } from './core/solids';
@@ -43,7 +44,7 @@ import { recoilKick } from './core/weapons';
 import { Sound } from './audio';
 import { Input } from './input';
 import { FULL_KEY, KeyLock } from './keylock';
-import { BRIEFING, DAWN, FIELD_PLACES, PLACES, RADIO, TAGLINE, TIDE, type ActNo, type CodexTab, type Place, type RadioKind, type Stage12No } from './story';
+import { BRIEFING, DAWN, FIELD_PLACES, PLACES, RADIO, TAGLINE, type ActNo, type CodexTab, type Place, type RadioKind, type Stage12No } from './story';
 import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import type { CampaignTab } from './ui/campaign12';
 import { Hud } from './ui/hud';
@@ -51,7 +52,8 @@ import { Panels } from './ui/panels';
 import { hudLayout, hudReport, RotateTip } from './ui/hudsafe';
 import { tap } from './ui/tap';
 import { StoryUi } from './ui/story';
-import { Beach, KNEEL } from './beach';
+import { Beach } from './beach';
+import { LandfallFront } from './landfallfront';
 import { LandingFront } from './landingfront';
 import { LastLight } from './campaign12';
 import { isSky, STAGES10 } from './core/campaign10';
@@ -151,9 +153,7 @@ export class Game {
   private free = this.mode;
   private readonly fields = new Map<Mode, Field>();
   readonly mobile = matchMedia('(pointer: coarse)').matches;
-  readonly landing = new Landing();
-  /** 상륙 연출 동안 플레이어와 분대원이 뛰어갈 자리. 연출이 끝나면 정확히 여기에 선다. */
-  private squadAt: Vec3[] = [];
+  readonly landing = new Landfall();
   private readonly shore = new Ambient();
   private readonly rng = mulberry32(Date.now());
   readonly fx = new Fx();
@@ -168,7 +168,9 @@ export class Game {
   readonly tide: Tide;
   readonly beach = new Beach(this);
   readonly mp: MpSession;
+  /** 옛 접안 대본(90초). 검증용 상태와 훅만 남기고, 미션 흐름에서는 시작하지 않는다. */
   readonly boat = new LandingFront(this);
+  readonly landfall = new LandfallFront(this);
   readonly six: LastLight;
   private readonly relays = new JammerView();
   talk = new Dialogue();
@@ -491,9 +493,9 @@ export class Game {
     addEventListener('keydown', (e) => {
       if ((this.landing.active || this.cut) && this.phase === 'playing') {
         if (e.repeat || !['Space', 'Enter', 'NumpadEnter', 'Escape'].includes(e.code)) return;
-        // 박자 구간의 Space는 건너뛰기가 아니라 펌프다. 길게 누르면 건너뛴다.
-        if (e.code === 'Space' && this.landing.active && this.boat.act.pumping) return;
         e.preventDefault();
+        // 뛰어내릴 때를 기다리며 Space를 두드려도 장면이 끊기지 않는다
+        if (e.code === 'Space' && this.landing.active && !this.cut) return;
         if (this.six.cut) this.six.skipKey();
         else if (this.tide.mv.cut) this.tide.skipKey();
         else this.skipLanding();
@@ -725,6 +727,7 @@ export class Game {
     this.campaign.reset();
     this.landing.reset();
     this.boat.stop();
+    this.landfall.close();
     this.beach.close();
     this.hud.reset();
     this.trauma = this.punch = this.recover = this.roll = this.tilt = this.post.shock = 0;
@@ -741,7 +744,8 @@ export class Game {
   /** 통합 캠페인도 보병 막을 이 길로 연다 */
   launch(mode: Mode, act: ActNo | 0, opening = true): void {
     this.tide.leave();
-    this.deploy(mode, act);
+    // 자유 모드의 해안은 해변 돌파 임무(core/beachhead)로 싸운다. 막은 저마다의 목표가 있다.
+    this.deploy(mode, act, mode === 'landing' && !act ? () => new Beachhead() : undefined);
     const dawn = this.mode === 'landing';
     if (!act) this.radio.say(dawn ? 'ashore' : 'start', 0);
     // 3막은 이미 뭍에 올라와 있다
@@ -819,45 +823,11 @@ export class Game {
     this.campaign.title();
   }
 
-  /** 상륙 연출: 매치는 멈춰 둔 채 분대만 배에서 스폰 자리로 뛰게 한다 */
+  /** 접안 시네마틱(landfallfront): 매치는 멈춰 둔 채 상륙돌격차 안에서 시작한다 */
   openLanding(): void {
     this.shore.use(this.mode);
     this.dinT = 0.35;
-    const { player, soldiers } = this.sim;
-    const team = [...soldiers.filter((s) => s.brain && s.team === 'ally'), player];
-    this.squadAt = team.map(({ x, y, z }) => ({ x, y, z }));
-    // 연출 동안에는 건너뛰기 단추를 누를 수 있게 커서를 풀어 둔다
-    this.input.unlock();
-    this.landing.start();
-    this.boat.start();
-    this.beach.open();
-    this.poseSquad();
-  }
-  private poseSquad(): void {
-    const { player, soldiers } = this.sim;
-    const team = [...soldiers.filter((s) => s.brain && s.team === 'ally'), player];
-    const { x, y, z } = this.boat.shift;
-    // 숙이면 분대도 뱃전 아래로 웅크린다
-    const low = this.boat.offshore && this.boat.act.duck.down;
-    team.forEach((s, i) => {
-      const at = this.landing.place(i, this.squadAt[i]!);
-      Object.assign(s, { x: at.x + x, y: at.y + y + this.boat.tilt(at.x + x), z: at.z + z, height: low && s !== player ? KNEEL : PHYS.height });
-    });
-  }
-  /** 90초 대본(boat)이 흐르다가, 끝의 4.6초를 기존 연출(landing)이 맡는다 */
-  private stepLanding(dt: number): void {
-    const before = this.landing.ramp;
-    const { act } = this.boat;
-    this.boat.step(dt);
-    const ended = this.landing.step(act.active ? act.landed - this.landing.elapsed : LANDING_SEC);
-    if (!before && this.landing.ramp) {
-      this.shore.cue('ramp');
-      this.sound.ramp();
-    }
-    this.poseSquad();
-    if (act.act > 1) this.din(dt);
-    this.boat.caption((this.tide.active ? TIDE : DAWN).opening);
-    if (ended) this.beginAssault();
+    this.landfall.open();
   }
   /** 해변의 첫 파도: 멀리서 이어지는 기관총과 잦은 포격. 포탄은 플레이어를 피해 떨어진다. */
   private din(dt: number): void {
@@ -871,19 +841,15 @@ export class Game {
   skipLanding(): boolean {
     if (this.phase !== 'playing' || !this.landing.skip()) return false;
     this.beach.wave?.skip();
-    this.boat.stop();
-    this.poseSquad();
-    this.beginAssault();
+    this.beginAssault(true);
     return true;
   }
-  private beginAssault(): void {
-    this.sound.engine(null);
-    this.sound.rush(null);
+  private beginAssault(skipped = false): void {
+    this.hud.banner(`전선 1 · ${STAGES[0].place}를 점령하세요`, 'ally');
+    this.landfall.begin(skipped);
     this.placePlayer();
-    this.boat.ashore();
     this.input.clear();
     this.input.lock();
-    this.hud.banner(`전선 1 · ${STAGES[0].place}를 점령하세요`, 'ally');
   }
   pause(): void {
     if (this.phase === 'playing') this.setPhase('paused');
@@ -899,6 +865,7 @@ export class Game {
     this.tide.leave();
     this.landing.reset();
     this.boat.stop();
+    this.landfall.close();
     this.beach.close();
     // 캠페인이 바꿔 둔 맵과 하늘을 고른 대로 되돌린다
     this.forced = null;
@@ -987,7 +954,7 @@ export class Game {
     this.adapt(raw);
     const paused = this.phase === 'paused';
     const step = Math.min(raw, 0.25);
-    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) * this.bunker.tempo : step;
+    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) * this.bunker.tempo * this.landing.tempo : step;
     this.frameNo++;
     if (this.phase === 'briefing') {
       this.briefing.step(dt);
@@ -995,7 +962,10 @@ export class Game {
     }
 
     const { landing, tide } = this;
-    if (this.phase === 'playing' && landing.active) this.stepLanding(step);
+    if (this.phase === 'playing' && landing.active) {
+      if (this.landfall.step(step)) this.beginAssault();
+      else if (landing.t > AT.shells) this.din(dt);
+    }
     if (dt) tide.step(dt);
     if (dt) this.six.step(dt);
     this.input.taps.clear();
@@ -1020,12 +990,14 @@ export class Game {
         }
         this.onEvent(e);
         this.beach.hear(e);
+        this.landfall.hear(e);
       }
       sim.events.length = 0;
+      this.landfall.tell();
     }
     if (dt) this.beach.step(dt);
     if (dt && !landing.active && this.phase === 'playing') this.transmit();
-    if (landing.active) this.landingCamera(dt);
+    if (landing.active) this.landfall.camera(dt);
     else if (six.seat) six.seat.camera(dt, six.cut ? six.flow.elapsed : null);
     else if (tide.manned) tide.camera(dt);
     else if (six.eyes) six.eyes.camera(dt);
@@ -1052,10 +1024,11 @@ export class Game {
       const { lx, lz } = this.briefing.view();
       focus.set(lx, 0, lz);
     }
+    this.world.indoors = landing.inside && landing.t < AT.slow;
     this.world.update(dt, sim, this.camera, focus, h);
-    this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away, this.beach.wave, this.beach.holdout?.active ? this.beach.holdout.posts : undefined, landing.active ? this.boat.act : null, this.camera);
-    this.world.coast?.lights.update(landing.active ? this.boat.act : null, this.boat.craft, this.camera.position);
-    this.boat.draw(dt);
+    this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away, this.beach.wave, this.beach.holdout?.active ? this.beach.holdout.posts : undefined, this.landfall.light, this.still.matches, this.camera);
+    this.world.coast?.lights.update(null, sim.player, this.camera.position);
+    this.landfall.draw(dt);
     if (dt) this.stepShore(dt);
     if (dt) this.ambient(dt);
     if (dt) this.boat.skirmish(dt);
@@ -1113,7 +1086,7 @@ export class Game {
     }
     v1.copy(this.camera.position).addScaledVector(SUN, 1000).project(this.camera);
     this.post.shock = Math.max(0, this.post.shock - dt * 0.55);
-    this.post.render(r, this.world.time.value, v1.z < 1 ? sunUv.set(v1.x * 0.5 + 0.5, v1.y * 0.5 + 0.5) : null);
+    this.post.render(r, this.world.time.value, v1.z < 1 && !this.world.indoors ? sunUv.set(v1.x * 0.5 + 0.5, v1.y * 0.5 + 0.5) : null);
     // 그림자는 두 프레임에 한 번 그리므로, 그린 프레임의 값(최대치)을 남긴다
     if (this.frameNo % 2 === 1) this.stats = { drawCalls: r.info.render.calls, triangles: r.info.render.triangles };
   };
@@ -1159,16 +1132,12 @@ export class Game {
     if (this.campaign.speak(talk, this.radio.current?.team ?? null)) this.sound.squelch(talk.team === 'enemy');
   }
 
-  private landingCamera(dt: number): void {
-    this.setFov(lerp(62, BASE_FOV, smooth(3, 5, this.landing.elapsed)));
-    this.boat.camera(dt, this.landing.camera(this.squadAt.at(-1)!));
-  }
-
   /** 바다: 파도 소리의 박자와, 이따금 떨어지는 포탄 */
   private stepShore(dt: number): void {
     const hit = this.shore.step(dt, this.rng);
     // 함포 사수가 제 탄착을 헷갈리지 않게, 자리에 앉은 동안에는 다른 포탄이 떨어지지 않는다
-    if (this.manned || (this.landing.active && this.boat.act.act === 1)) return;
+    // 접안의 정적과 닫힌 차 안에서는 대본의 포탄만 떨어진다
+    if (this.manned || (this.landing.active && this.landing.t < AT.ramp)) return;
     if (hit) this.shell(hit.x, hit.z);
     if (this.phase === 'playing' && this.sim.surging && !this.landing.active) this.din(dt);
   }
@@ -1771,9 +1740,10 @@ export class Game {
       mode: this.mode,
       /** 방 코드 멀티플레이. 창이 닫혀 있으면 null. */
       mp: this.mp.state(),
-      // 대본이 흐르는 동안 craft는 실제 뱃전의 자리다
-      landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT, rush: this.boat.rushState() },
+      landing: { ...this.landing.state(), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT, rush: this.boat.rushState() },
       landingAct: this.boat.act.state(),
+      /** 접안 시네마틱(cinema)과 해변 돌파 임무(op). 임무는 자유 모드의 해안에서만 있다. */
+      landingOp: this.landfall.state(),
       /** 화면 아래의 키 안내와 첫 진입 팁 */
       guide: this.guide.state(),
       // campaign12 아래의 것과 같다. 하늘 막의 상태를 바로 읽는 검증 도구를 위한 지름길이다.
@@ -2017,7 +1987,13 @@ export class Game {
       return true;
     },
     skipLanding: (): boolean => this.skipLanding(),
-    /** 상륙 대본(90초)을 그 초로 옮긴다. 진행 중일 때만 된다. */
+    /** 접안 시네마틱(0~22초)을 그 초로 옮긴다. 진행 중일 때만 된다. */
+    landfallSeek: (sec: number): boolean => this.landfall.seek(sec),
+    /** 해변 돌파의 지금 단계를 바로 끝낸다. 자유 모드의 해안에서만 된다. */
+    landopAdvance: (): boolean => this.landfall.advance(),
+    /** 투하 드론을 바로 부른다 */
+    landopDrone: (): boolean => this.onFoot && !!this.landfall.op?.scramble(),
+    /** 옛 상륙 대본(90초)을 그 초로 옮긴다. 대본이 흐를 때만 된다. */
     landingSeek: (sec: number): boolean => this.phase === 'playing' && this.boat.seek(sec),
     /** 지금 열린 펌프 창을 성공(기본)이나 실패로 판정한다. 열린 창이 없으면 false. */
     landingQte: (ok = true): boolean => this.boat.judge(ok),

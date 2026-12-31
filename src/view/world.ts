@@ -284,6 +284,8 @@ export class World {
   private readonly flagAt: { x: number; y: number; z: number; y0: number; color: THREE.Color }[] = [];
   private readonly covers: CoverView;
   private readonly sunGlow = makeSunGlow();
+  /** 카메라가 닫힌 차 안에 있다. 벽 너머로 해의 광휘가 비치지 않게 한다. */
+  indoors = false;
   /** 점령 구역 원통. ringOf[i] = i번 원통이 속한 거점 번호 */
   private zones!: THREE.InstancedMesh;
   private readonly ringOf: number[] = [];
@@ -591,6 +593,7 @@ export class World {
     this.covers.update(sim);
     this.sky.position.copy(camera.position);
     this.sunGlow.position.copy(camera.position).addScaledVector(SUN, 420);
+    this.sunGlow.visible = !this.indoors && this.sunGlow.material.opacity > 0;
     this.lightStreet(focus, sim);
     (this.glow.material as THREE.ShaderMaterial).uniforms.uScale!.value = (viewH * camera.projectionMatrix.elements[5]!) / 2;
 
