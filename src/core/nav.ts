@@ -134,6 +134,12 @@ export class Nav {
         }
       }
     }
+    if (best >= 0) return best;
+    // 둘레에 걸을 곳이 없으면 온 지도에서 찾는다. 아무 칸이나 돌려주면 갇힌 골에 서게 된다.
+    this.nodes.forEach((q, n) => {
+      const d = Math.hypot(q.x - p.x, q.z - p.z) + Math.abs(q.y - p.y) * 2;
+      if (this.reach[n] && d < bd) [bd, best] = [d, n];
+    });
     return Math.max(0, best);
   }
 

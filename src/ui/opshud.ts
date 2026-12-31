@@ -3,6 +3,7 @@ import type { Blackout } from '../core/blackout';
 import { HALO, verdictOf } from '../core/halo';
 import { wrapAngle, yawTo } from '../core/math';
 import type { HeloState, MountainOp, MountPhase } from '../core/mountain';
+import type { Guideway } from '../core/guideway';
 import { SITE } from '../core/mountmap';
 import { OffZone } from '../core/offzone';
 import { bar, text } from './missions';
@@ -120,6 +121,12 @@ export const altText = (m: MountainOp, y: number): string => (m.phase === 'drop'
 export const lzText = (m: MountainOp, me: { x: number; z: number }, yaw: number): string =>
   (m.cabin ? '' : m.phase === 'drop' || (m.phase === 'exfil' && !m.aboard) ? `${m.phase === 'drop' ? '착지 지점' : '퇴출 지점'} ${arrowTo(m.lz.x - me.x, m.lz.z - me.z, yaw)} ${Math.round(m.lzDist(me))}m` : '');
 export const exfilText = (m: MountainOp): string => (m.phase !== 'exfil' ? '' : m.riding ? `남은 길 ${Math.round(m.wheels!.left)}m` : m.helo === 'none' ? `남은 시간 ${Math.floor(Math.max(0, m.left) / 60)}:${String(Math.floor(Math.max(0, m.left) % 60)).padStart(2, '0')}` : HELO_NAME[m.helo]);
+/** 「↗ 경로 132m」 */
+export function wayText(r: Guideway, me: { x: number; z: number }, yaw: number): string {
+  if (r.arrived) return '도착';
+  const to = r.heading(me);
+  return to ? `${arrowTo(to.x, to.z, yaw)} 경로 ${Math.round(r.left(me))}m` : '';
+}
 /** 고도계의 눈금 꼭대기(m) */
 export const DIAL = 700;
 /** 고도계 아래의 한마디: 지금 할 일 */
@@ -143,6 +150,7 @@ export class MountainUi {
   private readonly dialCells = [q('halo-alt'), q('halo-call')] as const;
   private readonly off = q('mount-offzone');
   private readonly pain = q('mount-hurt');
+  private readonly chip = q('way-chip');
   private readonly jumpKeys = [q('touch-halo-jump'), q('touch-halo-open'), q('touch-halo-reserve'), q('touch-car-smoke')] as const;
 
   constructor() {
@@ -179,6 +187,21 @@ export class MountainUi {
     this.jumpKeys[1].classList.toggle('ready', verdictOf(m.alt) !== 'high');
     this.jumpKeys[2].classList.toggle('ready', h.mainFailed);
   }
+  /** 미니맵 아래쪽의 길 안내 */
+  way(r: Guideway, me: { x: number; z: number }, yaw: number): void {
+    const line = r.path.length ? wayText(r, me, yaw) : '';
+    this.chip.hidden = !line;
+    text(this.chip, line);
+    this.chip.classList.toggle('there', r.arrived);
+  }
+  /** 도착한 순간 표적 틀과 길 안내가 반짝인다 */
+  arrive(): void {
+    for (const el of [this.chip, q('special-panel')]) {
+      el.classList.remove('arrive');
+      void el.offsetWidth;
+      el.classList.add('arrive');
+    }
+  }
   /** 맞은 순간 화면 가장자리가 붉게 번쩍인다 */
   hurt(): void {
     this.pain.classList.remove('show');
@@ -186,7 +209,7 @@ export class MountainUi {
     this.pain.classList.add('show');
   }
   hide(): void {
-    this.box.hidden = this.dial.hidden = this.off.hidden = true;
+    this.box.hidden = this.dial.hidden = this.off.hidden = this.chip.hidden = true;
     this.pain.classList.remove('show');
   }
 }

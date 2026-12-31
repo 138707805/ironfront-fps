@@ -1837,6 +1837,7 @@ export class Game {
       ct: this.six.ops.ct.ctState(),
       mountain: this.six.ops.mountain(),
       halo: this.six.ops.halo(),
+      way: this.six.ops.way(),
       mount: this.six.ops.mount(),
       special: this.six.ops.state(),
       strike: this.six.ops.strike.state(),

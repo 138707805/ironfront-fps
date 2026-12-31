@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import { CRY } from '../core/crisis';
 import { gap } from '../core/flight';
 import { GARAGE, GETAWAY, Getaway, type GetawayEvent } from '../core/getaway';
+import { Guideway } from '../core/guideway';
 import { HALO, Halo, verdictOf, type HaloEvent, type HaloPhase } from '../core/halo';
 import type { Layout } from '../core/layout';
 import { clamp, damp, lerp, mulberry32, smooth, wrapAngle, yawTo, type Rng, type Vec3 } from '../core/math';
@@ -44,6 +45,8 @@ export const idleHalo = () => ({
   phase: 'idle' as HaloPhase | 'idle', alt: 0, descent: 0, ramp: 0, green: false, chuteOpen: false, reserveLeft: 0, mainFailed: false, verdict: null as ReturnType<typeof verdictOf> | null, pulledAt: null as number | null, hit: false,
   exfil: { mode: null as 'helo' | 'car' | null, car: { dist: 0, left: 0, speed: 0, smokes: 0, chasers: 0, downs: 0 } },
 });
+/** getState().guide.way */
+export const idleWay = () => ({ active: false, goal: null as { x: number; z: number } | null, left: 0, next: null as { x: number; z: number } | null, turns: 0, arrived: false });
 export const idleMount = () => ({ offzone: false, beyond: 0, radius: 0, heat: 0, firing: false, shots: 0, hits: 0, hp: 0 });
 
 /** 고공침투 → 산악 임무 → 퇴출의 틀. 하늘과 헬기에서는 여기서, 땅에서는 보병 전장이 규칙을 굴린다. */
@@ -70,6 +73,8 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
   private leakT = 0;
   private roadT = 0;
   private burstNo = 0;
+  /** 목표까지 걸어갈 길 */
+  protected readonly route = new Guideway();
   /** 길섶에 세워 둔 차. 타고 나면 치운다. */
   private parked: Solid | null = null;
 
@@ -129,6 +134,8 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
       delete document.body.dataset.sub;
       delete document.body.dataset.mountain;
       delete document.body.dataset.halo;
+      this.route.reset();
+      this.game.hud.route = null;
       this.mui.hide();
     }
     super.close();
@@ -167,6 +174,7 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
     if (m.riding) this.road(m, dt);
     this.heardT -= dt;
     this.garb();
+    this.guide(m, dt);
     if (!playing) return;
     m.holding = !m.aloft && input.held(MG_KEY) && sim.player.alive;
     if (input.pressed.use && sim.player.alive && !this.manned && m.use(sim) && m.riding) this.getIn(m);
@@ -685,6 +693,28 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
     const at = verdictOf(m.alt);
     return at === 'high' ? '몸을 기울여 초록 원 위로 흐르세요' : at === 'ok' ? (touch ? '초록 띠! 산개 단추를 누르세요' : '초록 띠! Space로 산개하세요') : '고도 부족! 즉시 산개하세요';
   }
+  /** 지금 걸어갈 곳. 정찰할 때는 계곡이 내려다보이는 자리부터 간다. */
+  protected lead(m: M): Vec3 | null {
+    if (m.phase === 'infil') return m.goal;
+    if (m.phase !== 'exfil' || m.aboard) return null;
+    if (m.helo !== 'none' || !m.wheels) return m.goal;
+    const { me } = this;
+    return Math.hypot(GARAGE.x - me.x, GARAGE.z - me.z) < m.lzDist(me) ? GARAGE : m.lz;
+  }
+  private guide(m: M, dt: number): void {
+    const { route: r, game } = this;
+    r.update(game.sim.nav, game.sim.player, this.manned || m.over ? null : this.lead(m), dt);
+    game.hud.route = r.path.length ? r.path : null;
+    if (!r.took()) return;
+    this.mui.arrive();
+    game.sound.order();
+  }
+  way(): ReturnType<typeof idleWay> {
+    const { route: r } = this;
+    if (!this.on || !r.goal) return idleWay();
+    const next = r.path[0];
+    return { active: true, goal: at2(r.goal), left: r2(r.left(this.me)), next: next ? at2(next) : null, turns: r.path.length, arrived: r.arrived };
+  }
   /** 경계 게이지와 그것을 올리는 네 가지 */
   private watching(): Pick<SpecialHud, 'gauge' | 'data' | 'hp'> {
     const { watch: w } = this.mission!;
@@ -733,6 +763,8 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
     this.ui.update(panel, game.camera);
     this.mui.update(m, me, yaw, panel.count, this.objective, this.heardT > 0 ? this.heard : '');
     this.mui.dive(m, yaw, game.input.touch);
+    this.mui.way(this.route, me, yaw);
+    this.view?.guide(this.route, me, time);
   }
   /** 착지한 시각. 접힌 낙하산이 얼마나 주저앉았는지 센다. */
   private get landedAt(): number {

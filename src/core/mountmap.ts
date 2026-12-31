@@ -17,6 +17,11 @@ export const PEAK = {
   blend: 10,
   /** 이보다 가파르면 암벽이다(1m마다 오르는 높이) */
   climb: 0.82,
+  /** 이보다 작고(칸) 낮은(m) 가파른 조각은 벼랑이 아니라 밟고 넘는 턱이다 */
+  crumb: 30,
+  ledge: 3,
+  /** 길에서 이만큼까지는 가팔라도 다져진 길이다(m) */
+  worn: 0.6,
 } as const;
 
 type Way = readonly (readonly [x: number, z: number, y: number])[];
@@ -146,11 +151,43 @@ export function massif(): Massif {
     return k >= 1 ? rest(far, x, z) : k > 0 ? lerp(peakAt(x, z), rest(far, x, z), k) : peakAt(x, z);
   });
   const height = (x: number, z: number): number => rest(Math.abs(x) < hx && Math.abs(z) < hz ? near : far, x, z);
-  const steep = (x: number, z: number): boolean => {
+  const sheer = (x: number, z: number): boolean => {
     const [gx, gz] = [height(x + 0.6, z) - height(x - 0.6, z), height(x, z + 0.6) - height(x, z - 0.6)];
     return gx * gx + gz * gz > (PEAK.climb * 1.2) ** 2;
   };
-  return (made = { near, far, height, steep });
+  return (made = { near, far, height, steep: cliffs(height, sheer) });
+}
+/**
+ * 막는 벼랑. 외따로 떨어진 작은 턱과 길바닥은 뺀다: 풀밭에서 이유 없이 막히는 투명한 벽이 된다.
+ * 길찾기 그물과 같은 1m 칸으로 가른다. 칸 안에서 다시 가르면 길 안내가 보이지 않는 귀퉁이에 걸린다.
+ */
+function cliffs(height: Land['height'], sheer: Land['steep']): Land['steep'] {
+  const [w, h] = [HALF_X * 2, HALF_Z * 2];
+  const mid = (c: number): [number, number] => [(c % w) + 0.5 - HALF_X, Math.floor(c / w) + 0.5 - HALF_Z];
+  const raw = Uint8Array.from({ length: w * h }, (_, c) => +sheer(...mid(c)));
+  const out = new Uint8Array(w * h);
+  const around = (c: number): number[] => {
+    const [i, j] = [c % w, Math.floor(c / w)];
+    const all: number[] = [];
+    for (let b = Math.max(0, j - 1); b <= Math.min(h - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(w - 1, i + 1); a++) all.push(b * w + a);
+    return all;
+  };
+  const seen = new Uint8Array(w * h);
+  for (let c = 0; c < raw.length; c++) {
+    if (!raw[c] || seen[c]) continue;
+    seen[c] = 1;
+    const patch = [c];
+    let [lo, hi] = [Infinity, -Infinity];
+    for (const k of patch) {
+      const y = height(...mid(k));
+      [lo, hi] = [Math.min(lo, y), Math.max(hi, y)];
+      for (const n of around(k)) if (raw[n] && !seen[n]) patch.push((seen[n] = 1, n));
+    }
+    if (patch.length <= PEAK.crumb && hi - lo < PEAK.ledge) continue;
+    for (const k of patch) out[k] = 1;
+  }
+  for (let c = 0; c < out.length; c++) if (out[c] && trail(...mid(c)).gap <= PEAK.worn) out[c] = 0;
+  return (x, z) => (Math.abs(x) >= HALF_X || Math.abs(z) >= HALF_Z ? sheer(x, z) : !!out[Math.floor(z + HALF_Z) * w + Math.floor(x + HALF_X)]);
 }
 
 /* ---------- 산 위에 세운 것들 ---------- */
@@ -239,12 +276,35 @@ export function buildMountain(): Layout {
     b.out.flags.push({ x, y: 5.6, z, team: 'enemy' });
   });
   dress(b, land);
-  // 보이지 않는 가장자리
+  fence(b, land);
+  // 작전 구역의 가장자리. 걸어서 닿는 곳에는 철조망(fence)이 서 있다.
   for (const s of [-1, 1]) {
     b.solid(0, 0, s * (HALF_Z - 0.3), HALF_X * 2, 140, 0.6, 'concrete');
     b.solid(s * (HALF_X - 0.3), 0, 0, 0.6, 140, HALF_Z * 2, 'concrete');
   }
   return b.out;
+}
+/** 걸어서 닿는 가장자리의 철조망. 보이지 않는 벽 앞에 왜 막혔는지 보이는 것을 세운다. */
+export const FENCE = { gap: 3, inset: 0.9 } as const;
+function fence(b: Builder, land: Land): void {
+  const run = (len: number, at: (s: number) => [number, number]): void => {
+    for (let s = -len; s < len; s += FENCE.gap) {
+      const [[x, z], [u, v]] = [at(s), at(Math.min(len, s + FENCE.gap))];
+      if (land.steep(x, z) && land.steep(u, v)) continue;
+      const [y, w] = [land.height(x, z), land.height(u, v)];
+      b.vis(x, y - 0.4, z, 0.12, 2.1, 0.12, 0x4a4036);
+      // 기운 땅을 따라 가로줄을 몇 토막으로 나눠 단다
+      const n = Math.max(1, Math.ceil(Math.abs(w - y) / 0.22));
+      for (let i = 0; i < n; i++) {
+        const k = (i + 0.5) / n;
+        for (const h of [0.45, 0.95, 1.45]) b.vis(lerp(x, u, k), lerp(y, w, k) + h, lerp(z, v, k), Math.max(0.05, Math.abs(u - x) / n), 0.05, Math.max(0.05, Math.abs(v - z) / n), 0x9a9fa3);
+      }
+    }
+  };
+  for (const s of [-1, 1]) {
+    run(HALF_X - FENCE.inset, (x) => [x, s * (HALF_Z - FENCE.inset)]);
+    run(HALF_Z - FENCE.inset, (z) => [s * (HALF_X - FENCE.inset), z]);
+  }
 }
 /** 비탈의 소나무와 너덜, 마른풀 */
 function dress(b: Builder, land: Land): void {
@@ -265,7 +325,13 @@ function dress(b: Builder, land: Land): void {
     const { gap } = trail(x, z);
     if (gap < 0.6 || !clear(x, z, 1.2)) continue;
     // 길가의 바위 뒤에는 몸을 숨길 수 있다
-    stand(x, z, () => b.rock(x, z, gap < 5 ? 1.2 + rng() * 0.8 : 1 + rng() * 2.2), 0.15);
+    stand(x, z, () => {
+      const s = gap < 5 ? 1.2 + rng() * 0.8 : 1 + rng() * 2.2;
+      b.rock(x, z, s, false);
+      // 네모 하나로는 모서리가 둥근 바위 밖으로 튀어나와 헛것에 걸린다. 두 장을 엇걸어 귀를 깎는다.
+      b.solid(x, 0, z, s * 1.4, s * 0.85, s * 0.8, 'concrete');
+      b.solid(x, 0, z, s * 0.8, s * 0.85, s * 1.4, 'concrete');
+    }, 0.15);
     n++;
   }
   for (let i = 0; i < 5000 && out.tufts.length < 1300; i++) {

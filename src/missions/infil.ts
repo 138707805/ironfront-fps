@@ -1,6 +1,6 @@
 import { MOONLIT, type Environment } from '../core/environment';
 import type { Layout } from '../core/layout';
-import type { Rng } from '../core/math';
+import type { Rng, Vec3 } from '../core/math';
 import { MountainStealth, MountainTel, type MountEvent } from '../core/mountain';
 import { SITE, TEL_TRAIL, TRAIL_HIDES } from '../core/mountmap';
 import { BOMB } from '../core/stealth';
@@ -135,6 +135,9 @@ export class TelFront extends MountainFront<MountainTel> {
       goals: m.stage === 'search' ? TRAIL_HIDES.map((i) => ({ at: { x: TEL_TRAIL[i]![0], y: TEL_TRAIL[i]![2] + 2, z: TEL_TRAIL[i]![1] }, label: '의심 지점' })) : [{ at: m.at, label: `${d}m` }],
       a: lase ? '레이저' : prey ? '제압' : null,
     };
+  }
+  protected override lead(m: MountainTel): Vec3 | null {
+    return m.phase === 'infil' && m.stage === 'search' ? SITE.overlook : super.lead(m);
   }
   protected achieve(m: MountainTel): void {
     m.strike();

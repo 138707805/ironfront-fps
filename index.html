@@ -127,6 +127,7 @@
       <div id="frontline" data-testid="frontline-hud" hidden><p role="status"></p><ol></ol></div>
       <div id="objectives" data-testid="campaign-objectives"><p role="status"></p><ol></ol></div>
       <canvas id="minimap" data-testid="minimap" width="300" height="300" aria-label="미니맵"></canvas>
+      <p id="way-chip" data-testid="way-chip" role="status" hidden></p>
       <div id="jam" data-testid="jam-status" role="status" hidden></div>
       <div id="lamp" data-testid="radio-lamp" role="img" aria-label="무전 표시등"><i></i><span>무전</span></div>
       <div id="cover" data-testid="hud-cover"><span>엄폐물 <b>100%</b></span><div class="bar"><i></i></div><small></small></div>
@@ -442,7 +443,7 @@
       <p id="pause-key-guide" data-testid="pause-key-guide" aria-label="지금 임무의 조작 키" hidden></p>
       <ul class="keys special strike"><li><kbd>마우스</kbd><span>표적 지정</span></li><li><kbd>좌클릭 · Space</kbd><span>발사 · 일제 발사</span></li><li><kbd>우클릭</kbd><span>쌍안경</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys special defense"><li><kbd>마우스</kbd><span>대공포 조준</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>연사</span></li><li><kbd>E</kbd><span>엄폐호로 숨기 · 나오기</span></li><li><kbd>Q</kbd><span>요격탄 · 미사일과 드론</span></li><li><kbd>R</kbd><span>철우산 · 포탄 요격</span></li><li><kbd>T</kbd><span>철우산 자동 전환</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-      <ul class="keys special mountain"><li><kbd>W A S D</kbd><span>낙하 이동 · 낙하산 활공</span></li><li><kbd>마우스</kbd><span>둘러보기 · 활공 방향</span></li><li><kbd>Space</kbd><span>강하 → 산개 → 누르기 감속</span></li><li><kbd>X</kbd><span>예비산개 (주 낙하산 이상)</span></li><li><kbd>E</kbd><span>헬기 · 차량 탑승 / 연막</span></li><li><kbd>좌클릭</kbd><span>차량 퇴출 사격</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+      <ul class="keys special mountain"><li><kbd>W A S D</kbd><span>낙하 이동 · 낙하산 활공</span></li><li><kbd>마우스</kbd><span>둘러보기 · 활공 방향</span></li><li><kbd>Space</kbd><span>강하 → 산개 → 줄 당겨 감속</span></li><li><kbd>X</kbd><span>예비산개 (주 낙하산 이상)</span></li><li><kbd>E</kbd><span>차량 · 헬기 탑승 / 연막</span></li><li><kbd>좌클릭</kbd><span>차량 퇴출 사격</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys bomber"><li><kbd>마우스</kbd><span>터렛 조준</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>쌍열 기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys drop"><li><kbd>Space</kbd><span>문에서 강하</span></li><li><kbd>W A S D · 방향키</kbd><span>낙하산 조종</span></li><li><kbd>마우스</kbd><span>둘러보기</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
       <ul class="keys dogfight"><li><kbd>마우스</kbd><span>기수 조준</span></li><li><kbd>W S</kbd><span>속도 올리기 · 줄이기</span></li><li><kbd>Shift 누르기</kbd><span>부스트</span></li><li><kbd>C 누르기</kbd><span>감속</span></li><li><kbd>A D</kbd><span>선회 보조</span></li><li><kbd>좌클릭 · Space 누르기</kbd><span>기관총 연사</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>

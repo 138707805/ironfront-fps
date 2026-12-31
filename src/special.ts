@@ -7,7 +7,7 @@ import type { MissionEnd, SkyMission } from './missions/base';
 import { CtFront } from './missions/ct';
 import { DefenseFront } from './missions/defense';
 import { StealthFront, TelFront } from './missions/infil';
-import { idleHalo, idleMount, idleMountain } from './missions/mountain';
+import { idleHalo, idleMount, idleWay, idleMountain } from './missions/mountain';
 import { StrikeFront } from './missions/strike';
 import { TrenchFront } from './missions/trench';
 import { statRows, SpecialSheet } from './ui/special';
@@ -162,6 +162,9 @@ export class SpecialOps {
   }
   halo() {
     return this.peak?.halo() ?? idleHalo();
+  }
+  way() {
+    return this.peak?.way() ?? idleWay();
   }
   mount() {
     return this.peak?.mount() ?? idleMount();

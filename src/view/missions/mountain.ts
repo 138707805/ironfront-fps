@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, noise2, smooth, yawTo, type Vec3 } from '../../core/math';
 import { GARAGE, GETAWAY } from '../../core/getaway';
+import { WAY, type Guideway } from '../../core/guideway';
 import { DOOR, MOUNT, type MountainOp, type MountainStealth, type MountainTel } from '../../core/mountain';
 import { massif, SITE, TOWER, trail, type Massif, type Sheet } from '../../core/mountmap';
 import { NESTS, nests } from '../../core/offzone';
@@ -38,7 +39,8 @@ function terrainGeo(m: Massif): THREE.BufferGeometry {
       const n = noise2(x * 0.11 + 7, z * 0.11);
       c.copy(TURF).lerp(SCREE, smooth(16, 52, y + n * 16));
       if (!hole) c.lerp(DUST, 1 - smooth(-0.4, 1.8, trail(x, z).gap - n * 0.8));
-      c.lerp(CLIFF, smooth(0.6, 0.95, slope)).lerp(SNOW, smooth(96, 170, y + n * 40) * (1 - smooth(0.7, 1.3, slope)));
+      // 막힌 벼랑은 드러난 바위, 걸을 수 있는 비탈은 풀빛이 남는다
+      c.lerp(CLIFF, hole ? smooth(0.6, 0.95, slope) : m.steep(x, z) ? 1 : smooth(0.6, 0.95, slope) * 0.3).lerp(SNOW, smooth(96, 170, y + n * 40) * (1 - smooth(0.7, 1.3, slope)));
       // 둘레보다 낮은 골은 어둡다
       const round = (at(i + reach, j) + at(i - reach, j) + at(i, j + reach) + at(i, j - reach)) / 4;
       const k = clamp(1 - ((round - y) / (reach * s.cell)) * 0.55, 0.5, 1.15) * (0.9 + n * 0.2);
@@ -85,6 +87,13 @@ function terrain(): THREE.Mesh {
   ground.matrixAutoUpdate = false;
   return ground;
 }
+
+/** 땅에 눕힌 꺾쇠. −z가 앞이다. */
+function chevronGeo(): THREE.BufferGeometry {
+  const s = new THREE.Shape([[0, 0.42], [0.46, -0.08], [0.46, -0.34], [0, 0.14], [-0.46, -0.34], [-0.46, -0.08]].map(([x, y]) => new THREE.Vector2(x, y)));
+  return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
+}
+const DUMMY = new THREE.Object3D();
 
 /* ---------- 안개 ---------- */
 /** 계곡에 고인 안개의 높이들과, 강하 때 뚫고 내려오는 낮은 구름 */
@@ -241,6 +250,8 @@ export class MountainView {
   private readonly nests = new Nests(NESTS.length);
   private readonly cabin = new RampCabin();
   private readonly car = new CarView(GETAWAY.foes);
+  /** 다음 굽이로 이끄는 바닥의 화살표 */
+  private readonly marks = new THREE.InstancedMesh(chevronGeo(), new THREE.MeshBasicMaterial({ color: 0x5dffa0, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }), WAY.marks);
   /** 기다리는 차를 알리는 고리 */
   private readonly spot: THREE.Mesh;
   /** 수송기가 나아가는 쪽 */
@@ -281,7 +292,9 @@ export class MountainView {
     this.chute.rotation.order = 'YXZ';
     this.over.frustumCulled = false;
     this.over.renderOrder = 9;
-    this.group.add(this.ground, this.mist.mesh, this.helo.group, this.chute, this.over, this.ring, this.column, this.beam, this.pool, this.bulb, this.plane.mesh, this.discs.mesh, this.convoys.mesh, this.nests.mesh, this.cabin.group, this.car.group, this.spot);
+    this.group.add(this.ground, this.mist.mesh, this.helo.group, this.chute, this.over, this.ring, this.column, this.beam, this.pool, this.bulb, this.plane.mesh, this.discs.mesh, this.convoys.mesh, this.nests.mesh, this.cabin.group, this.car.group, this.spot, this.marks);
+    this.marks.frustumCulled = false;
+    this.marks.visible = false;
     for (const v of [this.stealth, this.tel]) if (v) this.group.add(v.group);
   }
 
@@ -305,6 +318,23 @@ export class MountainView {
     this.search(m);
     if (this.stealth) this.plant(m as MountainStealth, time);
     if (this.tel) this.launcher(m as MountainTel, camera, eye, dt, time);
+  }
+  /** 걸어갈 길을 땅에 비춘다. 물결치듯 앞으로 흐른다. */
+  guide(r: Guideway, me: Vec3, time: number): void {
+    const { height } = massif();
+    const all = r.path.length && !r.arrived ? r.marks(me) : [];
+    this.marks.visible = !!all.length;
+    this.marks.count = all.length;
+    all.forEach((p, i) => {
+      const y = height(p.x, p.z);
+      const k = 0.72 + 0.28 * Math.max(0, Math.sin(time * 5 - i * 0.7));
+      DUMMY.position.set(p.x, y + 0.16, p.z);
+      DUMMY.rotation.set(-Math.atan2(y - height(p.x + p.dx, p.z + p.dz), 1), Math.atan2(-p.dx, -p.dz), 0, 'YXZ');
+      DUMMY.scale.setScalar(k);
+      DUMMY.updateMatrix();
+      this.marks.setMatrixAt(i, DUMMY.matrix);
+    });
+    this.marks.instanceMatrix.needsUpdate = true;
   }
   /** 기내에서 내 눈의 자리 */
   eye(m: MountainOp): THREE.Vector3 {
