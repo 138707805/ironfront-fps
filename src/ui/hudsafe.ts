@@ -46,7 +46,7 @@ export class RotateTip {
 
 /* ---------- 자동 검증용 ---------- */
 /** 지금 화면에 떠 있는 하늘 임무 HUD의 칸들. 조준선과 표적 괄호의 테두리는 화면 위에 겹쳐 쓰라고 있는 것이라 뺀다. */
-const PARTS = '[data-mountain] #special-hud > .aim, #halo-dial, #landing-cover, #landing-qte, #landing-call, #landing-count, #landing-duck-warn, #mount-offzone, .sky-hud > :is(.card, .warn, .msg, .hint, .goal-line, .result, #ct-blackout, #drop-light, #bomber-heat, #modern-lock, #modern-radio, #navalop-radio, #airdef-radio), #drone-hud, #killfeed, #breach-prompt, #door-hp, #breach-window, #cqb-doors, #key-guide, #timing-tip, .sky-hud > .lock-on.show > b, #dialogue.show, #hud .sys, #banner.show, #rotate-tip, #touch > :not(#look)';
+const PARTS = '[data-mountain] #special-hud > .aim, #halo-dial, #landing-cover, #landing-qte, #landing-call, #landing-count, #landing-duck-warn, #mount-offzone, .sky-hud > :is(.card, .warn, .msg, .hint, .goal-line, .result, #ct-blackout, #drop-light, #bomber-heat, #modern-lock, #modern-radio, #navalop-radio, #airdef-radio), #drone-hud, #killfeed, #breach-prompt, #door-hp, #breach-window, #cqb-doors, #key-guide, #timing-tip, .sky-hud > .lock-on.show > b, #dialogue.show, #hud .sys, #banner.show, #rotate-tip, #touch > :not(#look), #mp-game[open] :is(#mp-hud > .part, #mp-touch > :not(#mp-look))';
 export const hudLayout = () => {
   const portrait = isPortrait(innerWidth, innerHeight);
   const { view, sub } = document.body.dataset;
@@ -57,7 +57,7 @@ export function hudReport() {
   const boxes = [...document.querySelectorAll<HTMLElement>(PARTS)].flatMap((el) => {
     const css = getComputedStyle(el);
     const b = boxOf(el);
-    if (!b.w || !b.h || css.visibility === 'hidden' || +css.opacity < 0.05 || (!el.textContent!.trim() && !el.closest('#touch') && !el.matches('.sys'))) return [];
+    if (!b.w || !b.h || css.visibility === 'hidden' || +css.opacity < 0.05 || (!el.textContent!.trim() && !el.closest('#touch, #mp-touch') && !el.matches('.sys, #mp-pause-open'))) return [];
     return [{ id: [el.dataset.testid, el.id, el.matches('b') && el.parentElement!.id, el.className].find(Boolean) as string, ...b }];
   });
   return { ...hudLayout(), overlaps: clashes(boxes), boxes };

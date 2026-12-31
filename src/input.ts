@@ -3,7 +3,7 @@ import { clamp, wrapAngle } from './core/math';
 import { idleInput, SPAWN_IDS, type PlayerInput, type SpawnId } from './core/sim';
 import { orderOfKey, ORDERS } from './core/squad';
 import { cycleSlot, slotOfKey } from './core/weapons';
-import { tap } from './ui/tap';
+import { drag, tap } from './ui/tap';
 
 const MOUSE_SENS = 0.0021;
 const TOUCH_SENS = 0.0062;
@@ -292,34 +292,6 @@ export class Input {
 
   private touchControls(): void {
     const s = this.state;
-    /** 한 손가락을 추적하는 드래그 영역 */
-    const drag = (el: HTMLElement, down: (e: PointerEvent) => void, move: (e: PointerEvent, dx: number, dy: number) => void, up: () => void): void => {
-      let id = -1;
-      let x = 0;
-      let y = 0;
-      el.addEventListener('pointerdown', (e) => {
-        if (id !== -1) return;
-        e.preventDefault();
-        id = e.pointerId;
-        x = e.clientX;
-        y = e.clientY;
-        el.setPointerCapture(id);
-        down(e);
-      });
-      el.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== id) return;
-        move(e, e.clientX - x, e.clientY - y);
-        x = e.clientX;
-        y = e.clientY;
-      });
-      const end = (e: PointerEvent): void => {
-        if (e.pointerId !== id) return;
-        id = -1;
-        up();
-      };
-      el.addEventListener('pointerup', end);
-      el.addEventListener('pointercancel', end);
-    };
     const look = (_: PointerEvent, dx: number, dy: number): void => {
       const k = TOUCH_SENS * this.hooks.zoom() * this.hooks.assist();
       this.turn(dx * k, dy * k);

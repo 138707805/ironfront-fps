@@ -14,3 +14,31 @@ export function tap(el: HTMLElement, f: () => void): void {
     touched = false;
   });
 }
+/** 한 손가락을 추적하는 드래그 영역 */
+export function drag(el: HTMLElement, down: (e: PointerEvent) => void, move: (e: PointerEvent, dx: number, dy: number) => void, up: () => void): void {
+  let id = -1;
+  let x = 0;
+  let y = 0;
+  el.addEventListener('pointerdown', (e) => {
+    if (id !== -1) return;
+    e.preventDefault();
+    id = e.pointerId;
+    x = e.clientX;
+    y = e.clientY;
+    el.setPointerCapture(id);
+    down(e);
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    move(e, e.clientX - x, e.clientY - y);
+    x = e.clientX;
+    y = e.clientY;
+  });
+  const end = (e: PointerEvent): void => {
+    if (e.pointerId !== id) return;
+    id = -1;
+    up();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}

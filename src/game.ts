@@ -19,7 +19,7 @@ import type { MultiviewPhase } from './core/multiview';
 import type { PlaneKind } from './core/aa';
 import type { AaKind } from './core/aaplayer';
 import type { ThreatKind } from './core/aircity';
-import { clamp, damp, dirFromAngles, lerp, mulberry32, smooth, yawTo, type Team, type Vec3 } from './core/math';
+import { clamp, damp, dirFromAngles, fitFov, lerp, mulberry32, smooth, yawTo, type Team, type Vec3 } from './core/math';
 import { assistGain, assistPull, autoFire, findAssist, type AssistAim } from './core/assist';
 import type { Owner, PointId } from './core/conquest';
 import { BattleRecord, makeReport, type Report } from './core/ending';
@@ -79,6 +79,7 @@ import { inView, markersOf, scan, toScreen, type Dot, type Marker } from './core
 import { cycleThrowable, isThrowable, THROWABLES, WHEEL_SEC, type ThrowableId } from './core/throwables';
 import { r2 } from './missions/base';
 import type { CqbFront } from './missions/cqb';
+import { MpSession } from './mp/session';
 import { JammerView, LAMP_Y } from './view/jammers';
 import { gearColors, SoldierView } from './view/soldiers';
 import { Tactics } from './view/tactics';
@@ -92,8 +93,6 @@ const HARD: readonly Mode[] = ['city', 'bunker', 'crossroads', 'depot'];
 const MAX_DPR = 1.5;
 /** 해상도를 되돌려 올리는 횟수 제한: 올림↔내림이 반복되며 출렁이는 것을 막는다 */
 const MAX_RAISES = 3;
-/** 세로 화면에서도 확보할 최소 가로 시야 비율 */
-const MIN_ASPECT = 0.62;
 /** 이 간격(초) 안에 이어 쏘면 같은 연사로 보고 반동 패턴을 이어 간다 */
 const BURST_GAP = 0.35;
 /** 장비 설정을 만지는 동안 부활을 붙잡아 두는 남은 시간(초) */
@@ -140,11 +139,6 @@ const tint = new THREE.Color();
 const SMOKE_CAN = 0xdfe6ea;
 const eul = new THREE.Euler();
 
-const fitFov = (fov: number, aspect: number): number => {
-  const t = Math.tan((fov * Math.PI) / 360) * Math.max(1, MIN_ASPECT / aspect);
-  return (Math.atan(t) * 360) / Math.PI;
-};
-
 export class Game {
   phase: Phase = 'title';
   sim: Sim;
@@ -173,6 +167,7 @@ export class Game {
   readonly campaign: CampaignUi;
   readonly tide: Tide;
   readonly beach = new Beach(this);
+  readonly mp: MpSession;
   readonly boat = new LandingFront(this);
   readonly six: LastLight;
   private readonly relays = new JammerView();
@@ -351,7 +346,18 @@ export class Game {
     addEventListener('resize', () => this.resize());
     // 잠금은 늦게 허락되기도 한다. 그새 카드가 떴다면 커서를 돌려준다.
     document.addEventListener('pointerlockchange', () => {
-      if (this.phase !== 'playing' && document.pointerLockElement) document.exitPointerLock();
+      if (this.phase !== 'playing' && document.pointerLockElement === canvas) document.exitPointerLock();
+    });
+    this.mp = new MpSession({
+      sound: this.sound,
+      mobile: this.mobile,
+      guard: () => this.campaign.guard(),
+      show: (on) => {
+        if (on && this.phase !== 'title') this.toTitle();
+        this.sound.quiet();
+        // 마당이 바꿔 둔 하늘을 되돌린다
+        if (!on) this.light();
+      },
     });
     this.bindButtons();
     requestAnimationFrame((t) => {
@@ -976,7 +982,8 @@ export class Game {
     requestAnimationFrame(this.frame);
     const raw = (t - this.last) / 1000;
     this.last = t;
-    if (raw <= 0) return;
+    // 멀티플레이가 열려 있는 동안에는 뒤의 전장을 그리지 않는다
+    if (raw <= 0 || this.mp.active) return;
     this.adapt(raw);
     const paused = this.phase === 'paused';
     const step = Math.min(raw, 0.25);
@@ -1755,6 +1762,8 @@ export class Game {
     return {
       phase: this.phase,
       mode: this.mode,
+      /** 방 코드 멀티플레이. 창이 닫혀 있으면 null. */
+      mp: this.mp.state(),
       // 대본이 흐르는 동안 craft는 실제 뱃전의 자리다
       landing: { ...this.landing.state(), ...(this.landing.active && { craft: { x: this.boat.craft.x, z: this.boat.craft.z } }), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT, rush: this.boat.rushState() },
       landingAct: this.boat.act.state(),
@@ -1932,6 +1941,9 @@ export class Game {
    * 느린 소프트웨어 렌더러에서도 같은 결과가 나오도록 규칙(Sim)을 직접 움직인다.
    */
   readonly debug = {
+    /** 멀티플레이의 상태와 훅. __IRONFRONT__.mpDebug와 같은 것이다. */
+    mpState: () => this.mp.state(),
+    mpDebug: () => this.mp.debug,
     /** 연막탄을 보는 쪽으로 던진다 */
     throwSmoke: (): boolean => this.onFoot && this.sim.throwSmoke(),
     /** 가장 최근에 던진 연막탄을 바로 터뜨린다 */

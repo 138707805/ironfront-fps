@@ -53,3 +53,11 @@ export function noise2(x: number, y: number): number {
     v,
   );
 }
+
+/** 세로 화면에서도 확보할 최소 가로 시야 비율 */
+const MIN_ASPECT = 0.62;
+/** 좁은 화면에서 세로 화각을 넓혀 좌우 시야를 지킨다 */
+export const fitFov = (fov: number, aspect: number): number => {
+  const t = Math.tan((fov * Math.PI) / 360) * Math.max(1, MIN_ASPECT / aspect);
+  return (Math.atan(t) * 360) / Math.PI;
+};

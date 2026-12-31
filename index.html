@@ -8,6 +8,7 @@
     <title>IRONFRONT</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M0 0h32v32H0z' fill='%2314161f'/%3E%3Cpath d='M8 5h16v6h-5v10h5v6H8v-6h5V11H8z' fill='%23ffb24a'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/mp/lobby.css" />
   </head>
   <body data-phase="title">
     <canvas id="view" data-testid="game-canvas" aria-label="게임 화면"></canvas>
@@ -36,7 +37,10 @@
           </div>
         </div>
         <button id="tide-open" class="play tide" data-testid="title-multiview" type="button"><span>다중 시점 상륙전 — 함포 · 상륙 · 대공포</span><small>한 번의 새벽 상륙, 세 개의 시점</small><em id="tide-record" hidden></em></button>
-        <a class="play tide" href="normandy/" data-testid="title-normandy" style="text-decoration:none"><span>노르망디 상륙 — 1944년 6월 6일</span><small>여섯 단계 스토리 임무, 따로 열리는 화면</small></a>
+        <div class="tide-row">
+          <a class="play tide" href="normandy/" data-testid="title-normandy" style="text-decoration:none"><span>노르망디 상륙 — 1944년 6월 6일</span><small>여섯 단계 스토리 임무, 따로 열리는 화면</small></a>
+          <button id="mp-open" class="play tide" data-testid="title-mp" type="button" aria-haspopup="dialog"><span>멀티플레이 — 방 코드</span><small>최대 4인 · 2대2 작은 맵 · 0원</small></button>
+        </div>
         <div class="title-more">
           <button id="briefing-open" class="btn" data-testid="title-briefing" type="button">작전 브리핑</button>
           <button class="btn js-codex" data-testid="title-codex" type="button" aria-haspopup="dialog">작전 기록</button>
@@ -734,6 +738,79 @@
         <div class="tabs" role="tablist" aria-label="작전 일지"></div>
       </header>
       <div class="pages" data-testid="journal-scroll" tabindex="-1"></div>
+    </dialog>
+    <dialog id="mp-lobby" class="sheet" data-testid="mp-lobby" role="dialog" aria-modal="true" aria-labelledby="mp-title">
+      <header>
+        <div><p class="kicker">2대2 · 참호 마당</p><h2 id="mp-title">멀티플레이 — 방 코드</h2></div>
+        <button id="mp-close" class="icon-btn" data-testid="mp-close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6Z"/></svg></button>
+      </header>
+      <div class="pages" tabindex="-1">
+        <p id="mp-notice" data-testid="mp-notice" role="status"></p>
+        <section id="mp-entry" data-testid="mp-entry">
+          <div class="mp-name">
+            <label for="mp-nick">이름</label>
+            <input id="mp-nick" data-testid="mp-nick" type="text" maxlength="12" autocomplete="off" spellcheck="false" enterkeyhint="done" />
+            <button id="mp-nick-reroll" class="btn" data-testid="mp-nick-reroll" type="button">이름 바꾸기</button>
+          </div>
+          <div class="mp-ways">
+            <div class="mp-card"><h3>방 만들기</h3><p>네 글자 코드가 나옵니다. 친구에게 코드나 링크를 보내세요.</p><button id="mp-create" class="btn main" data-testid="mp-create" type="button">방 만들기</button></div>
+            <form id="mp-join-form" class="mp-card"><h3>코드로 입장</h3><input id="mp-code-input" data-testid="mp-code-input" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="ABCD" aria-label="방 코드 네 글자" /><button id="mp-join" class="btn main" data-testid="mp-join" type="submit">입장</button></form>
+          </div>
+        </section>
+        <section id="mp-room" data-testid="mp-room" hidden>
+          <div class="mp-share"><small>방 코드</small><b id="mp-code" data-testid="mp-code"></b><button id="mp-copy" class="btn" data-testid="mp-copy" type="button">링크 복사</button><p id="mp-link" data-testid="mp-link"></p></div>
+          <div class="mp-teams">
+            <div class="t0"><h3>블루가드</h3><ul><li id="mp-player-0" data-testid="mp-player-0"><b></b><span></span><em></em></li><li id="mp-player-2" data-testid="mp-player-2"><b></b><span></span><em></em></li></ul></div>
+            <div class="t1"><h3>아이언크라운</h3><ul><li id="mp-player-1" data-testid="mp-player-1"><b></b><span></span><em></em></li><li id="mp-player-3" data-testid="mp-player-3"><b></b><span></span><em></em></li></ul></div>
+            <p id="mp-countdown" data-testid="mp-countdown" role="status" hidden></p>
+          </div>
+          <p id="mp-hint" data-testid="mp-hint"></p>
+        </section>
+      </div>
+      <footer id="mp-foot" hidden>
+        <button id="mp-leave" class="btn" data-testid="mp-leave" type="button">나가기</button>
+        <button id="mp-start" class="btn main" data-testid="mp-start" type="button" disabled>전투 시작</button>
+      </footer>
+    </dialog>
+
+    <dialog id="mp-game" data-testid="mp-game" role="dialog" aria-modal="true" aria-label="참호 마당 전투">
+      <canvas id="mp-view" data-testid="mp-view" aria-label="멀티플레이 화면" tabindex="-1" autofocus></canvas>
+      <div id="mp-hurt" aria-hidden="true"><i></i></div>
+      <div id="mp-cross" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div id="mp-hitmark" aria-hidden="true"><i></i><i></i></div>
+      <div id="mp-touch" data-testid="mp-touch">
+        <div id="mp-look" data-testid="mp-look"></div>
+        <div id="mp-stick" data-testid="mp-stick" aria-label="이동"><i></i></div>
+        <button id="mp-fire" data-testid="mp-fire" type="button" aria-label="발사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c2.400 2.600 3.400 5.200 3.400 8H8.600c0-2.800 1-5.400 3.400-8ZM8.600 11.500h6.800V19H8.600ZM7.800 20.400h8.400V22H7.800Z"/></svg><span>발사</span></button>
+      </div>
+      <div id="mp-hud" data-testid="mp-hud">
+        <div class="part mp-top"><b id="mp-team" data-testid="mp-team"></b><strong id="mp-score" data-testid="mp-score"></strong><span id="mp-timer" data-testid="mp-timer"></span></div>
+        <div class="part mp-net"><span id="mp-conn" data-testid="mp-conn"></span><span id="mp-ping" data-testid="mp-ping"></span></div>
+        <button id="mp-pause-open" class="part icon-btn" data-testid="mp-pause-open" type="button" aria-label="일시정지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6ZM14 4h4v16h-4Z"/></svg></button>
+        <ul id="mp-killfeed" class="part" data-testid="mp-killfeed" aria-live="polite"></ul>
+        <div class="part mp-life"><small>체력</small><b id="mp-hp" data-testid="mp-hp"></b><i><u id="mp-hp-bar"></u></i></div>
+        <p id="mp-down" class="part" data-testid="mp-down" role="status" hidden><b>쓰러졌습니다</b><span></span></p>
+        <p id="mp-reconnect" class="part" data-testid="mp-reconnect" role="alert" hidden>재접속 중…</p>
+        <p id="mp-key-guide" class="part" data-testid="mp-key-guide">WASD 이동 · 마우스 시점 · 좌클릭 발사 · Esc 일시정지</p>
+      </div>
+    </dialog>
+
+    <dialog id="mp-pause" class="sheet mp-small" data-testid="mp-pause" role="dialog" aria-modal="true" aria-labelledby="mp-pause-title">
+      <header><div><p class="kicker">다른 사람의 시간은 멈추지 않습니다</p><h2 id="mp-pause-title">일시정지</h2></div></header>
+      <div class="pages" tabindex="-1"><p class="mp-help desk">WASD 이동 · 마우스 시점 · 좌클릭 발사 · Esc 일시정지 · M 음소거</p><p class="mp-help hand">왼쪽 스틱 이동 · 오른쪽 화면 끌기 시점 · 발사 단추</p></div>
+      <footer>
+        <button id="mp-pause-quit" class="btn" data-testid="mp-pause-quit" type="button">나가기</button>
+        <button id="mp-resume" class="btn main" data-testid="mp-resume" type="button" autofocus>계속</button>
+      </footer>
+    </dialog>
+
+    <dialog id="mp-result" class="sheet mp-small" data-testid="mp-result" role="dialog" aria-modal="true" aria-labelledby="mp-result-title">
+      <header><div><p class="kicker">참호 마당 · 판 끝</p><h2 id="mp-result-title" data-testid="mp-result-title"></h2></div></header>
+      <div class="pages" tabindex="-1"><p id="mp-result-score" data-testid="mp-result-score"></p><ol id="mp-result-list" data-testid="mp-result-list"></ol></div>
+      <footer>
+        <button id="mp-result-quit" class="btn" data-testid="mp-result-quit" type="button">나가기</button>
+        <button id="mp-again" class="btn main" data-testid="mp-again" type="button">다시 하기</button>
+      </footer>
     </dialog>
     <noscript>이 게임은 자바스크립트와 WebGL이 필요합니다.</noscript>
     <script type="module" src="/src/main.ts"></script>
