@@ -7,6 +7,7 @@ import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import { CAMP_LANES, LAUNCH_TRACKS } from '../core/opsmap';
 import { DEPTH, TANK_ROAD, TRENCH_PLOTS } from '../core/trenchmap';
 import type { Sim } from '../core/sim';
+import { lampDim } from '../core/glare';
 import { DEFAULT_ENV, ENVIRONMENTS, type Environment } from '../core/environment';
 import { damp, lerp, noise2, smooth } from '../core/math';
 import type { Mode } from '../core/mode';
@@ -294,7 +295,7 @@ export class World {
   private readonly windows = new THREE.MeshBasicMaterial({ vertexColors: true });
   private readonly street: THREE.PointLight[];
   private dead = false;
-  private readonly posts: { x: number; y: number; z: number; point: number }[];
+  private readonly posts: { x: number; y: number; z: number; point: number; dim: number }[];
   private readonly weather: Weather;
   /** 이 맵에만 있는 것들 */
   private readonly own: readonly THREE.Object3D[];
@@ -433,8 +434,8 @@ export class World {
 
     // 밤에만 켜는 점광원. 전장의 등불 전부가 아니라 가까운 몇 개만 옮겨 다니며 비춘다.
     this.posts = [
-      ...layout.lamps.filter((l) => l.kind === 0).map(({ x, y, z }) => ({ x, y: y - 0.4, z, point: -1 })),
-      ...points.map(({ x, y, z }, point) => ({ x, y: y + 5, z, point })),
+      ...layout.lamps.filter((l) => l.kind === 0).map(({ x, y, z, s }) => ({ x, y: y - 0.4, z, point: -1, dim: lampDim(s) })),
+      ...points.map(({ x, y, z }, point) => ({ x, y: y + 5, z, point, dim: 1 })),
     ];
     this.street = Array.from({ length: mobile ? 2 : 4 }, () => new THREE.PointLight(LAMP, 0, layout.mode === 'bunker' || layout.mode === 'depot' ? 15 : 24, 1.5));
     scene.add(...this.street, this.weather.mesh);
@@ -497,7 +498,7 @@ export class World {
       const owner = sim.points[p.point]?.owner;
       l.position.set(p.x, p.y, p.z);
       l.color.setHex(this.dead ? 0xff2e16 : owner ? TEAM_COLOR[owner] : LAMP);
-      l.intensity = this.env.street * (owner ? 60 : 85) * (1 - smooth(edge * 0.75, edge, d));
+      l.intensity = this.env.street * (owner ? 60 : 85) * p.dim * (1 - smooth(edge * 0.75, edge, d));
     });
   }
 

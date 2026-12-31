@@ -8,6 +8,7 @@ import { CtFront } from './missions/ct';
 import { DefenseFront } from './missions/defense';
 import { StealthFront, TelFront } from './missions/infil';
 import { idleHalo, idleMount, idleWay, idleMountain } from './missions/mountain';
+import { idleHelo, idleRaid } from './missions/raid';
 import { StrikeFront } from './missions/strike';
 import { TrenchFront } from './missions/trench';
 import { statRows, SpecialSheet } from './ui/special';
@@ -158,10 +159,17 @@ export class SpecialOps {
     return this.stealth.on ? this.stealth : this.tel.on ? this.tel : null;
   }
   mountain() {
-    return this.peak?.mountain() ?? idleMountain();
+    return { ...(this.peak?.mountain() ?? idleMountain()), ...(this.peak?.raid() ?? idleRaid()) };
   }
   halo() {
-    return this.peak?.halo() ?? idleHalo();
+    return { ...(this.peak?.halo() ?? idleHalo()), escort: this.escort };
+  }
+  /** 고공침투에서 함께 나는 기체의 수. 은밀 단독 강하라 늘 0이다. */
+  get escort(): number {
+    return this.peak?.escort ?? 0;
+  }
+  heloState() {
+    return this.peak?.heloState() ?? idleHelo();
   }
   way() {
     return this.peak?.way() ?? idleWay();

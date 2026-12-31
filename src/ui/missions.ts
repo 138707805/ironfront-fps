@@ -713,7 +713,7 @@ export class SpecialUi extends SkyUi {
     return [...this.hud.querySelectorAll<HTMLElement>(`[data-testid="special-${kind}"]`)];
   }
   protected override keepClear(): (Element | null)[] {
-    return [...document.querySelectorAll('#touch > :not(#look), #special-hud :is(.shield, .cuas)')];
+    return [...document.querySelectorAll('#touch > :not(#look), #special-hud :is(.shield, .cuas, #raid-goals), [data-mountain] :is(#special-hud > .aim, #way-chip)')];
   }
   protected override keepTags(): (Element | null)[] {
     return [this.q('panel'), document.querySelector('#hud .sys')];
@@ -731,7 +731,10 @@ export class SpecialUi extends SkyUi {
       if (!tag || !el.classList.contains('show')) return;
       // 겹치는 이름표는 뒤의 것을 감춘다. 괄호는 그대로 남는다.
       const w = tag.label.length * 14 + 14;
-      const box = { x: this.pinX - w / 2, y: this.pinY + 17, w, h: 28 };
+      // 긴 이름표는 화면 끝에서 안쪽으로 밀어 넣는다
+      const x = Math.max(2, Math.min(innerWidth - w - 2, this.pinX - w / 2));
+      (el.lastElementChild as HTMLElement).style.marginLeft = `${x + w / 2 - this.pinX}px`;
+      const box = { x, y: this.pinY + 17, w, h: 28 };
       const clash = [...this.labels, ...this.notes.get(), ...this.solids.get()].some((b) => meets(box, b));
       el.classList.toggle('mute', clash);
       if (!clash) this.labels.push(box);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HALO, type Halo } from '../../core/halo';
-import { damp, lerp, mulberry32, smooth, type Vec3 } from '../../core/math';
+import { damp, lerp, smooth, type Vec3 } from '../../core/math';
 import { GeoBuilder } from '../build';
 import { dollGeo } from '../planes';
 
@@ -24,6 +24,8 @@ const RED = new THREE.Color(1, 0.34, 0.26);
 const GREEN = new THREE.Color(0.14, 0.72, 0.5);
 const WHITE = new THREE.Color(1, 0.94, 0.84);
 const FLASH = new THREE.Color(1.5, 1.2, 0.8);
+/** 타는 엔진이 열린 램프로 들이치는 빛 */
+const BLAZE = new THREE.Color(1.25, 0.52, 0.2);
 const BULB = { red: new THREE.Color(1, 0.05, 0.03), green: new THREE.Color(0.04, 1, 0.22) } as const;
 /** 램프의 돌쩌귀(z)와 길이, 닫힌 각과 열린 각. 천장까지의 높이. */
 const RAMP = { z: -1.5, len: 2.7, shut: 1.05, open: -0.2, top: 2.34 } as const;
@@ -63,10 +65,6 @@ function rampGeo(): THREE.BufferGeometry {
   for (const s of [-1, 1]) b.b(s * (HALF - 0.1), 0.02, -RAMP.len / 2, 0.07, 0.05, RAMP.len, 0xd9b23a);
   return b.b(0, 0.02, -RAMP.len + 0.06, HALF * 2 - 0.1, 0.05, 0.08, 0xe8d9b0).build();
 }
-/** 함께 나는 편대: 내 기체를 기준으로 오른쪽, 위, 앞(m). 열린 램프 밖 뒤편에 늘어선다. */
-const seeded = mulberry32(0x4a10);
-export const CONVOY = [[-46, 5, -74], [44, -5, -104], [-84, 12, -168], [92, 3, -206]] as const;
-export const COLUMN: readonly (readonly [number, number, number])[] = Array.from({ length: 56 }, (_, i) => [(seeded() * 2 - 1) * 460, (seeded() * 2 - 1) * 58, -240 - i * 15 - seeded() * 40] as const);
 /** 기내에서 내 눈이 가는 길: 의자에서 일어나 램프 끝까지 */
 export const eyeZ = (h: Halo): number => lerp(2.4, RAMP.z - 0.7, smooth(4.4, HALO.green - 0.5, h.t));
 
@@ -107,8 +105,9 @@ export class RampCabin {
     const beat = hit.alarm && (hit.t / 0.46) % 1 < 0.5;
     const dim = crisis.dark ? 0.5 : hit.hit ? (Math.sin(hit.t * 47) * Math.sin(hit.t * 13) > 0.55 ? 0.35 : 0.82) : 1;
     this.tint.copy(beat ? RED : h.green ? GREEN : RED).lerp(WHITE, beat ? 0.05 : 0.3).multiplyScalar((beat ? 1.2 : h.green ? 0.72 : 0.95) * dim);
+    if (hit.hit) this.tint.lerp(BLAZE, h.ramp * (0.2 + 0.16 * Math.sin(hit.t * 23) * Math.sin(hit.t * 9.7)));
     this.shell.material.color.lerp(this.tint, damp(beat ? 30 : 9, dt));
-    // 램프 밖에서 포탄이 터지는 순간 안이 하얗게 드러난다
+    // 엔진이 터지는 순간 안이 하얗게 드러난다
     if (crisis.shock > 0.7) this.shell.material.color.lerp(FLASH, smooth(0.7, 1, crisis.shock));
   }
 }

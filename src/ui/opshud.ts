@@ -3,6 +3,9 @@ import type { Blackout } from '../core/blackout';
 import { HALO, verdictOf } from '../core/halo';
 import { wrapAngle, yawTo } from '../core/math';
 import type { HeloState, MountainOp, MountPhase } from '../core/mountain';
+import { plantSteps, type PlantMotion } from '../core/plantmotion';
+import { STAGE_NAME } from '../core/raid';
+import type { Sim } from '../core/sim';
 import type { Guideway } from '../core/guideway';
 import { SITE } from '../core/mountmap';
 import { OffZone } from '../core/offzone';
@@ -69,6 +72,7 @@ export class NvgUi {
   private readonly status = q('ct-nvg');
   private readonly lens = q('ct-nvg-overlay');
   private readonly key = q('touch-nvg') as HTMLButtonElement;
+  private readonly throws = [q('touch-ct-flash'), q('touch-ct-smoke')] as const;
 
   /** raw: 후처리가 꺼져 있으면 렌즈가 색까지 맡는다 */
   update(g: Blackout, touch: boolean, post: boolean): void {
@@ -83,6 +87,14 @@ export class NvgUi {
     this.key.disabled = !g.available;
     this.key.classList.toggle('ready', g.available && !g.on);
     press(this.key, g.on);
+  }
+  /** 빠른 투척 단추에 남은 수를 적는다 */
+  cans(sim: Sim): void {
+    const left = [sim.flashCount, sim.smokeCount];
+    this.throws.forEach((el, i) => {
+      text(el.lastElementChild!, String(left[i]));
+      el.classList.toggle('spent', !left[i]);
+    });
   }
   /** 아직 잠겨 있다는 표시로 칸을 흔든다 */
   refuse(): void {
@@ -141,6 +153,13 @@ export function dialText(m: MountainOp): string {
 /** 「구역까지 84m ↗」 */
 export const offzoneText = (m: MountainOp, yaw: number): string => `${arrowTo(SITE.drop.x - m.x, SITE.drop.z - m.z, yaw)} 구역까지 ${Math.ceil(OffZone.beyond(m, m.alt))}m`;
 /** 산악 작전의 칸: 단계, 고도, 할 일, 지점의 방향과 거리, 헬기, 무전 */
+/** 어느 단계인지. 늘린 임무에서는 여섯 가운데 몇째인지까지 적는다. */
+export function phaseText(m: MountainOp, count: string): string {
+  const { raid: r } = m;
+  if (r && !m.aloft && !m.over) return `${r.no}/6 ${STAGE_NAME[r.stage]}${count ? ` · ${count}` : ''}`;
+  if (m.aboard && !m.over && count) return count;
+  return m.phase === 'infil' && count ? `${PHASE_NAME.infil} · ${count}` : PHASE_NAME[m.phase];
+}
 export class MountainUi {
   private readonly box = q('mountain-hud');
   private readonly cells = (['phase', 'alt', 'objective', 'lz', 'exfil', 'radio'] as const).map((k) => q(`mountain-${k}`));
@@ -160,12 +179,55 @@ export class MountainUi {
   /** count: 임무에서 헤아리는 것(보초·발사까지), radio: 지금 들리는 무전. 잦아들면 비운다. */
   update(m: MountainOp, me: { x: number; y: number; z: number }, yaw: number, count: string, objective: string, radio: string): void {
     this.box.hidden = false;
-    [m.phase === 'infil' && count ? `${PHASE_NAME.infil} · ${count}` : PHASE_NAME[m.phase], altText(m, me.y), objective, lzText(m, me, yaw), exfilText(m), radio].forEach((v, i) => {
+    [phaseText(m, count), altText(m, me.y), objective, lzText(m, me, yaw), exfilText(m), radio].forEach((v, i) => {
       text(this.cells[i]!, v);
       this.cells[i]!.hidden = !v;
     });
     this.brake.classList.toggle('ready', m.phase === 'drop' && m.alt < 70);
     this.board.classList.add('ready');
+  }
+  private readonly row = q('raid-tools');
+  private readonly rowCells = (['thermal', 'scout', 'lure', 'c4', 'detour'] as const).map((k) => q(`raid-${k}`));
+  private readonly goals = q('raid-objectives');
+  private readonly steps = q('plant-steps');
+  private readonly heat = q('thermal-overlay');
+  private readonly kit = (['thermal', 'recon', 'lure', 'body', 'c4', 'detour'] as const).map((k) => q(`touch-${k}`));
+  /** 늘린 임무의 도구와 목표, 폭약을 놓는 네 단계 */
+  tools(m: MountainOp, motion: PlantMotion, sim: Sim, touch: boolean, post: boolean): void {
+    const r = m.raid;
+    const foot = !!r && !m.aloft && !m.over;
+    this.row.hidden = !foot || touch;
+    this.goals.hidden = !foot || touch;
+    this.steps.hidden = !motion.vulnerable;
+    this.heat.hidden = !r?.thermal.on || m.over || m.phase === 'drop';
+    this.heat.classList.toggle('raw', !post);
+    if (!r) return;
+    if (motion.vulnerable) plantSteps(motion).forEach((c, i) => (this.steps.children[i]!.className = c));
+    const { thermal, scout, lures, c4 } = r;
+    const cell = Math.ceil(thermal.battery);
+    const [heat, quad, stone, body, fuse, way] = this.kit as [HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+    press(heat, thermal.on);
+    text(heat.lastElementChild!, String(cell));
+    if (!foot) return;
+    [`N 열상 ${cell}초`, scout.up ? 'V 드론 비행 중' : `V 드론 ${scout.left}`, `L 돌 ${lures.left}`, `O 기폭 ${c4.label}`, `Z ${r.detour ? '우회로' : '지름길'}`].forEach((v, i) => text(this.rowCells[i]!, v));
+    [thermal.on, scout.up, !lures.ready, c4.mode === 'remote', r.detour].forEach((on, i) => this.rowCells[i]!.classList.toggle('on', on));
+    text(quad.lastElementChild!, scout.up ? '비행' : String(scout.left));
+    text(stone.lastElementChild!, String(lures.left));
+    quad.classList.toggle('spent', !scout.ready);
+    stone.classList.toggle('spent', !lures.ready || m.watch.alarm);
+    body.classList.toggle('ready', !m.watch.alarm && !!r.bodies.near(sim.player));
+    // 기폭 방식은 앞으로 놓을 폭약이 있을 때만 고른다
+    fuse.classList.toggle('ready', !m.primed && (r.stage === 'sabotage' || r.stage === 'recon' ? r.sites.some((s) => s.how === 'charge' && !s.done) : r.stage === 'strike') && (r.op === 'stealth' || r.stage !== 'strike'));
+    text(fuse.querySelector('span')!, c4.label);
+    press(way, r.detour);
+    if (touch) return;
+    const { objectives } = r;
+    if (this.goals.childElementCount !== objectives.length) this.goals.replaceChildren(...objectives.map(() => document.createElement('li')));
+    objectives.forEach((o, i) => {
+      const li = this.goals.children[i]!;
+      li.className = o.done ? 'done' : o.stage === r.stage ? 'on' : '';
+      text(li, `${o.label}${o.optional ? ' (선택)' : ''}`);
+    });
   }
   /** 고도계와 구역 이탈 경고 */
   dive(m: MountainOp, yaw: number, touch: boolean): void {
@@ -209,7 +271,7 @@ export class MountainUi {
     this.pain.classList.add('show');
   }
   hide(): void {
-    this.box.hidden = this.dial.hidden = this.off.hidden = this.chip.hidden = true;
+    for (const el of [this.box, this.dial, this.off, this.chip, this.row, this.goals, this.steps, this.heat]) el.hidden = true;
     this.pain.classList.remove('show');
   }
 }

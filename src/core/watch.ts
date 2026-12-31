@@ -38,6 +38,8 @@ export interface Guard {
   wait: number;
   /** 지금 나를 보는 정도 0..1 */
   sees: number;
+  /** 소리나 끊긴 응답에 끌려가는 길. t는 그 자리에서 살피는 시간이고, 다 살피면 제 길로 돌아간다. */
+  pull?: { path: Vec3[]; at: { x: number; z: number }; t: number } | null;
 }
 export type WatchEvent = { t: 'wary'; who: Soldier } | { t: 'alarm' } | { t: 'takedown'; who: Soldier };
 
@@ -158,9 +160,45 @@ export class Watch {
       }
     }
   }
+  /** 그 자리로 꾀어낸다. 가까운 순서로 most명까지, 끌려간 수를 돌려준다. */
+  lure(at: { x: number; y?: number; z: number }, sim: Sim, r: number, hold: number, most = 3): number {
+    if (this.alarm) return 0;
+    const { nav } = sim;
+    const to = { x: at.x, y: at.y ?? sim.solids.land?.height(at.x, at.z) ?? 0, z: at.z };
+    const gap = (g: Guard): number => Math.hypot(g.who.x - at.x, g.who.z - at.z);
+    const near = this.guards.filter((g) => g.who.alive && gap(g) < r).sort((a, b) => gap(a) - gap(b)).slice(0, most);
+    for (const g of near) g.pull = { path: nav.path(nav.nearest(g.who), nav.nearest(to)), at: { x: at.x, z: at.z }, t: hold };
+    return near.length;
+  }
+  /** 끌려간 자리로 걸어가 살피고, 다시 제 길로 돌아온다 */
+  private follow(sim: Sim, g: Guard, dt: number): void {
+    const { who, route } = g;
+    const pull = g.pull!;
+    const next = pull.path[0];
+    who.vx = who.vz = 0;
+    if (!next) {
+      who.yaw = wrapAngle(who.yaw + Math.sin(sim.time * 1.3 + who.id) * 1.2 * dt);
+      if ((pull.t -= dt) > 0) return;
+      const [x, z] = route[(g.leg + 1) % route.length]!;
+      const { nav } = sim;
+      const back = nav.path(nav.nearest(who), nav.nearest({ x, y: who.y, z }));
+      // 돌아가는 길에는 살피지 않는다
+      g.pull = pull.t > -100 && back.length > 1 ? { path: back, at: pull.at, t: -100 } : null;
+      return;
+    }
+    const [dx, dz] = [next.x - who.x, next.z - who.z];
+    const d = Math.hypot(dx, dz);
+    if (d < 0.4) return void pull.path.shift();
+    const v = WATCH.pace * 1.25;
+    [who.vx, who.vz] = [(dx / d) * v, (dz / d) * v];
+    who.x += who.vx * dt;
+    who.z += who.vz * dt;
+    who.yaw = wrapAngle(who.yaw + wrapAngle(yawTo(dx, dz) - who.yaw) * damp(4, dt));
+  }
   private patrol(sim: Sim, g: Guard, dt: number): void {
     const { who, route } = g;
     const wary = this.last && this.level > WATCH.wary && Math.hypot(this.last.x - who.x, this.last.z - who.z) < WATCH.range;
+    if (g.pull && !wary) return this.follow(sim, g, dt);
     const [x, z] = route[(g.leg + 1) % route.length]!;
     const [dx, dz] = [x - who.x, z - who.z];
     const d = Math.hypot(dx, dz);

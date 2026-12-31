@@ -22,7 +22,7 @@ function carGeo(paint: number, mark: number): THREE.BufferGeometry {
   return b.build();
 }
 /** 뒤를 보는 거치 기관총. 받침의 꼭대기가 원점이고 -z를 겨눈다. */
-function mountGeo(): THREE.BufferGeometry {
+export function mountGeo(): THREE.BufferGeometry {
   return new GeoBuilder().b(0, 0, 0.1, 0.13, 0.17, 0.62, 0x24292b).tube(0, 0.02, -0.62, 0.032, 0.9, 0x2d3335, 8).tube(0, 0.02, -1.06, 0.05, 0.14, 0x15181a, 8).b(0.17, -0.05, 0.02, 0.18, 0.2, 0.26, 0x4a5236).b(0, 0.12, -0.12, 0.03, 0.05, 0.36, 0x15181a).b(-0.09, -0.03, 0.46, 0.04, 0.14, 0.05, 0x15181a).b(0.09, -0.03, 0.46, 0.04, 0.14, 0.05, 0x15181a).build();
 }
 const m4 = new THREE.Matrix4();

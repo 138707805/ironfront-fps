@@ -32,7 +32,7 @@ export const BOT_RESPAWN = 5;
 export const ALLY_BOTS = SQUADS.ally.length;
 export const ENEMY_BOTS = SQUADS.enemy.length;
 export const MAX_GRENADES = THROWABLES.grenade.count;
-const MAX_HP = 100;
+export const MAX_HP = 100;
 const REGEN_DELAY = 4.5;
 const REGEN_RATE = 22;
 /** 봇 탄환 피해 보정: 플레이어가 순삭되지 않으면서 봇끼리는 교전이 늘어지지 않게 */

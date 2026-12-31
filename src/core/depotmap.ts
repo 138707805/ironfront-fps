@@ -1,5 +1,5 @@
-import { beacon, desk, lockers, NO_POINTS, pipes, rooms, work, type CqbPlan, type DoorDef, type SectorDef, type WallDef } from './bunkermap';
-import { Builder, LIT, shade, STEEL, type Layout } from './layout';
+import { beacon, desk, lockers, NO_POINTS, pipes, porch, rooms, work, type CqbPlan, type DoorDef, type SectorDef, type WallDef } from './bunkermap';
+import { Builder, shade, STEEL, type Layout } from './layout';
 
 /**
  * 대테러 작전의 건물: 전갈 분대가 차지한 창고 사무동. 서쪽 정문에서 로비, 사무 구역, 창고, 기계실이 이어진다.
@@ -70,15 +70,14 @@ function yard(b: Builder): void {
   for (const [x, z, w, d] of [[-50, -14.2, 20, 1], [-50, 14.2, 20, 1], [-60, 0, 1, 28]] as const) b.solid(x, 0, z, w, 30, d, 'concrete');
   b.truck(-52, -9, 'x', 0x4f6a86, 0x7c776a);
   b.car(-46, 9.5, 'x', 0x8a8f96);
+  // 세워 둔 차의 등은 꺼져 있다
+  for (const q of b.out.boxes) if (q.glow) q.glow = false;
   b.jersey(-45, -4, 'z', 2);
   b.jersey(-45, 4, 'z', 2);
   b.crate(-42, -7.5, 1.1);
   b.crate(-42.2, 7, 1);
   b.vis(-40.85, 2.6, 0, 0.7, 0.14, 4.4, 0x3d444a);
-  for (const z of [-3, 3]) {
-    b.vis(-40.75, 2.3, z, 0.3, 0.1, 0.3, LIT, { glow: true });
-    b.out.lamps.push({ x: -41.2, y: 2.4, z, s: 1.6, r: 0, kind: 0 });
-  }
+  for (const z of [-3, 3]) porch(b, -40.75, 2.3, z);
 }
 function furnish(b: Builder): void {
   // 1. 로비: 안내 데스크와 기둥, 경비실, 물품 보관실
