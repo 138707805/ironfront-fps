@@ -95,8 +95,11 @@ export class Drop {
   private pull = { x: 0, z: 0 };
   private tracerT = 2;
   private readonly wind0: number;
+  /** 맞은 기체가 처진 높이(m). 막이 위급상황(core/crisis)을 켰을 때만 는다. */
+  sag = 0;
 
-  constructor(private readonly rng: Rng) {
+  /** plan: 초록 불과 스스로 떠밀리는 때(초) */
+  constructor(private readonly rng: Rng, private readonly plan: { green: number; shove: number } = DROP) {
     this.wind0 = rng() * Math.PI * 2;
     this.sweep(0);
   }
@@ -145,13 +148,14 @@ export class Drop {
   private ride(dt: number): void {
     const was = this.t - dt;
     this.x += DROP.plane.speed * dt;
+    this.alt = DROP.alt - this.sag;
     this.door = smooth(...DROP.door, this.t);
     if (was < DROP.door[0] && this.t >= DROP.door[0]) this.events.push({ t: 'door' });
-    if (!this.green && this.t >= DROP.green) {
+    if (!this.green && this.t >= this.plan.green) {
       this.green = true;
       this.events.push({ t: 'green' });
     }
-    if (this.t >= DROP.shove) this.jump();
+    if (this.t >= this.plan.shove) this.jump();
   }
   private fall(dt: number): void {
     const was = this.canopy;

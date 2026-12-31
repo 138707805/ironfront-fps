@@ -1104,6 +1104,14 @@ export class Sound {
     this.tone(o, t, 0.26, 'square', [[0, 1040], [0.26, 1040]], 0.5, 0.01);
     this.tone(o, t, 0.26, 'sawtooth', [[0, 1046], [0.26, 1040]], 0.3, 0.01);
   }
+  /** 전기가 나간다: 불꽃이 튀는 합선 소리와 꺼져 가는 웅웅거림 */
+  short(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.5, 0.1, 0.25);
+    [0, 0.07, 0.19, 0.42].forEach((d, i) => this.hiss(o, t + d, 0.06, 'highpass', [[0, 3800 - i * 500], [0.06, 1500]], 0.9 - i * 0.12));
+    this.tone(o, t + 0.05, 0.9, 'sawtooth', [[0, 118], [0.9, 22]], 0.5, 0.01);
+  }
   /** 초록 불과 함께 울리는 종 */
   bell(): void {
     const t = this.now();

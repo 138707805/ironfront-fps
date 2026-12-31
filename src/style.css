@@ -6053,6 +6053,7 @@ body:not([data-view="modern"]) :is(#t-modern-gun, #t-modern-missile, #t-modern-f
   background: var(--panel);
 }
 /* 점프 신호등: 기내 등과 같은 빛 */
+#drop-hud .card p.low b { color: #ff8a72; }
 #drop-light {
   --lamp: #ff3b2c;
   top: calc(14px + var(--st));

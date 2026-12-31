@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { armadaAt, DISTANT, driftAt, DRIFTS, FIELD, landingOf, NEAR } from '../../core/armada';
-import { DROP, WINGS, type Drop } from '../../core/drop';
-import { PLANE_HIT, type Fates, type PlaneHit } from '../../core/drophit';
+import type { Crisis } from '../../core/crisis';
+import { DROP, LIGHTS, WINGS, type Drop } from '../../core/drop';
+import { NET, PLANE_HIT, type Fates, type PlaneHit } from '../../core/drophit';
+import { stickAt, STICKS, SWARM, swarmAt } from '../../core/horde';
 import { clamp, damp, lerp, smooth, type Vec3 } from '../../core/math';
 import { GeoBuilder } from '../build';
-import { Chutes, chuteGeo, clothOf, Discs, dollGeo, farChuteGeo, farTransportGeo, Fleet, PROPS, Swarm, type Pose } from '../planes';
+import { Nests } from '../nests';
+import { Chutes, chuteGeo, clothOf, Discs, dollGeo, farChuteGeo, farTransportGeo, Fleet, PROPS, specChuteGeo, specTransportGeo, Swarm, type Pose } from '../planes';
 import { LandDisc } from '../sky';
 import { beamMaterial, glow } from '../searchlights';
 
@@ -58,6 +61,9 @@ const RED = new THREE.Color(1, 0.36, 0.28);
 const GREEN = new THREE.Color(0.1, 0.62, 0.5);
 /** 신호등 알의 색. 번짐 뒤에도 빛깔이 남게 진하다. */
 const BULB = { red: new THREE.Color(0.95, 0.05, 0.03), green: new THREE.Color(0.04, 0.9, 0.2) } as const;
+/** 서치라이트 곁과 예광탄 그물의 자리에 선 대공 총좌 */
+export const GUNS: readonly Vec3[] = [...LIGHTS.map(({ x, z }) => ({ x: x + 3, y: 0, z })), ...NET.map(({ x, z }) => ({ x, y: 0, z }))];
+const FLASH = new THREE.Color(1.5, 1.2, 0.8);
 const UP = new THREE.Vector3(0, 1, 0);
 /** 내 기체의 배율. 동체의 창과 문짝 사이가 기내의 문과 꼭 맞는다. */
 const MINE = 1.15;
@@ -75,6 +81,12 @@ export class DropView {
   /** 중거리와 원거리의 수송기, 지평선까지 흩어진 낙하산 무리 */
   private readonly armada = new Swarm(farTransportGeo(), DISTANT.length, { emissive: 0x3a4a5c, haze: 0.3, lamps: 2.4 });
   private readonly field = new Swarm(farChuteGeo(0x3d4b5c), FIELD.count, { emissive: 0x1c2228, haze: 0.5, side: THREE.DoubleSide });
+  /** 그 너머 사방의 하늘을 끝없이 메우는 편대와 한 줄로 늘어진 낙하산 */
+  private readonly horde = new Swarm(specTransportGeo(), SWARM.length, { emissive: 0x33424f, haze: 0.24, lamps: 2.8 });
+  private readonly sticks = new Swarm(specChuteGeo(0x3d4b5c), STICKS.length, { emissive: 0x1a2026, haze: 0.4, side: THREE.DoubleSide });
+  /** 예광탄이 솟는 땅의 대공 총좌 */
+  private readonly nests = new Nests(GUNS.length);
+  private planeY: number = DROP.alt;
   /** 낙하산이 저마다 내려앉을 자리의 땅 높이 */
   private readonly floor = DRIFTS.map(() => 0);
   private clock = 0;
@@ -159,13 +171,13 @@ export class DropView {
     g.setAttribute('color', new THREE.Float32BufferAttribute(hue, 3));
     this.lights = new THREE.Points(g, new THREE.PointsMaterial({ map: glow(), size: 3.4, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
     this.lights.frustumCulled = false;
-    this.group.add(this.land.mesh, this.cabin, this.fleet.mesh, this.discs.mesh, this.armada.mesh, this.field.mesh, this.mine, this.own, this.chutes.mesh, this.dolls, this.beams, this.zone, this.lights);
+    this.group.add(this.land.mesh, this.cabin, this.fleet.mesh, this.discs.mesh, this.armada.mesh, this.field.mesh, this.horde.mesh, this.sticks.mesh, this.nests.mesh, this.mine, this.own, this.chutes.mesh, this.dolls, this.beams, this.zone, this.lights);
   }
 
   /** 지금 화면의 하늘에 함께 있는 수. chutes에는 이미 내려앉은 landed도 든다. */
-  get formation(): { planes: number; farPlanes: number; chutes: number; landed: number } {
-    const far = this.armada.mesh.count;
-    return { planes: this.fleet.mesh.count + far, farPlanes: far, chutes: this.field.mesh.count, landed: this.lain };
+  get formation(): { planes: number; farPlanes: number; chutes: number; landed: number; horde: number; sticks: number } {
+    const far = this.armada.mesh.count + this.horde.mesh.count;
+    return { planes: this.fleet.mesh.count + far, farPlanes: far, chutes: this.field.mesh.count + this.sticks.mesh.count, landed: this.lain, horde: this.horde.mesh.count, sticks: this.sticks.mesh.count };
   }
 
   point(p: Vec3): THREE.Vector3 {
@@ -192,17 +204,17 @@ export class DropView {
   }
 
   /** rise: 땅에 닿은 뒤 지난 시간. 하늘에 있으면 0. */
-  update(drop: Drop, dt: number, time: number, rise: number, camera: THREE.Camera, losses: Fates, hit: PlaneHit): void {
+  update(drop: Drop, dt: number, time: number, rise: number, camera: THREE.Camera, losses: Fates, hit: PlaneHit, crisis: Crisis): void {
     const plane = drop.phase === 'plane';
     const down = drop.phase === 'ground';
     this.land.mesh.visible = !down || rise < 1.5;
     this.land.follow(camera.position, -1.2);
     this.cabin.visible = plane;
     this.column.visible = !down;
-    if (plane) this.planeX = drop.x;
+    if (plane) [this.planeX, this.planeY] = [drop.x, drop.alt];
     else this.planeX += dt * 30;
     // 맞은 뒤에는 문이 난 왼쪽으로 기울며 기수를 숙인다
-    this.cabin.position.set(this.planeX, DROP.alt, DROP.plane.z);
+    this.cabin.position.set(this.planeX, this.planeY, DROP.plane.z);
     this.cabin.rotation.set(-hit.tilt, 0, -hit.nose);
     this.cabin.updateMatrixWorld();
     // 뛰어내린 몸이 동체에 걸리지 않게 비켜 난다
@@ -217,8 +229,10 @@ export class DropView {
       this.lamp.material.color.copy(drop.green ? BULB.green : BULB.red);
       // 경보등이 돌면 기내가 붉게 깜박이고, 전기가 나간 벽등은 떤다
       const beat = hit.alarm && (hit.t / PLANE_HIT.beep) % 1 < 0.5;
-      const dim = hit.hit ? (Math.sin(hit.t * 47) * Math.sin(hit.t * 13) > 0.55 ? 0.35 : 0.82) : 1;
+      const dim = crisis.dark ? 0.5 : hit.hit ? (Math.sin(hit.t * 47) * Math.sin(hit.t * 13) > 0.55 ? 0.35 : 0.82) : 1;
       this.shell.material.color.lerp(this.tint.copy(beat ? RED : drop.green ? GREEN : RED).lerp(new THREE.Color(1, 0.94, 0.84), beat ? 0.05 : 0.34).multiplyScalar((beat ? 1.25 : drop.green ? 0.6 : 1) * dim), damp(beat ? 30 : 9, dt));
+      // 문밖에서 포탄이 터지는 순간 기내가 하얗게 드러난다
+      if (crisis.shock > 0.7) this.shell.material.color.lerp(FLASH, smooth(0.7, 1, crisis.shock));
     }
 
     // 타고 온 수송기와 편대. 맞은 기체는 프로펠러가 느려지고, 터지면 사라진다.
@@ -236,6 +250,10 @@ export class DropView {
     this.armada.begin();
     if (!down) for (const s of DISTANT) this.armada.put({ ...armadaAt(s, this.planeX, time), yaw: -Math.PI / 2 });
     this.armada.end();
+    this.horde.begin();
+    if (!down) for (const s of SWARM) this.horde.put({ ...swarmAt(s, this.planeX, drop.x, time), yaw: -Math.PI / 2 });
+    this.horde.end();
+    this.nests.update(rise < 9 ? GUNS : [], drop);
     this.multitude(dt, time, down);
 
     // 내 낙하산: 펴지면 머리 위를 덮고, 내린 뒤에는 뒤로 주저앉는다
@@ -285,6 +303,14 @@ export class DropView {
       this.field.put({ x: p.x, y: p.y, z: p.z, yaw: d.yaw, pitch: sway, bank: sway * 0.7 }, 0.2 + 0.8 * p.open + p.flat * 0.25, (0.6 + 0.4 * p.open) * (1 - p.flat * 0.88), this.tint.setHex(clothOf(i, false)));
     });
     this.field.end();
+    this.sticks.begin();
+    STICKS.forEach((d, i) => {
+      const p = stickAt(d, this.clock);
+      if ((down && p.age < this.since) || p.flat >= 1) return;
+      const sway = Math.sin(time * 0.8 + d.yaw) * 0.09;
+      this.sticks.put({ x: p.x, y: p.y, z: p.z, yaw: d.yaw, pitch: sway, bank: sway }, 0.25 + 0.75 * p.open, (0.6 + 0.4 * p.open) * (1 - p.flat * 0.9), this.tint.setHex(clothOf(i, false)));
+    });
+    this.sticks.end();
   }
   /** 앞서거니 뒤서거니 내려오는 분대의 낙하산 */
   private squad(drop: Drop, time: number, rise: number): void {

@@ -504,6 +504,17 @@ export function farTransportGeo(): THREE.BufferGeometry {
   // 항법등은 멀어도 점으로 남게 크게 단다
   return b.b(-14, 0.6, -0.3, 0.8, 0.5, 0.8, NAV_L).b(14, 0.6, -0.3, 0.8, 0.5, 0.8, NAV_R).b(0, 1.1, 10.6, 0.6, 0.6, 0.6, NAV_T).build();
 }
+/** 지평선의 수송기: 동체와 날개, 꼬리만 남긴 윤곽과 항법등 */
+export function specTransportGeo(): THREE.BufferGeometry {
+  const { base: P, dark: D } = LIVERY.transport!;
+  return new GeoBuilder().b(0, 0.1, 0, 2.6, 2.7, 17, P).b(0, 0.6, -1.2, 27, 0.4, 2.6, D).b(0, 1, 9.2, 9, 0.2, 1.7, P).b(0, 2.3, 9, 0.3, 2.8, 1.7, P)
+    .b(-14, 0.6, -0.3, 1.1, 0.8, 1.1, NAV_L).b(14, 0.6, -0.3, 1.1, 0.8, 1.1, NAV_R).build();
+}
+/** 지평선의 낙하산: 여섯 모 고깔 천과 매달린 병사 */
+export function specChuteGeo(cloth: number): THREE.BufferGeometry {
+  const { r, rim, top } = CHUTE;
+  return new GeoBuilder().geo(new THREE.ConeGeometry(r, top - rim, 6, 1, true), new THREE.Matrix4().makeTranslation(0, (rim + top) / 2, 0), 0xffffff, 1, true).b(0, 0.95, 0, 0.55, 1.8, 0.45, cloth).build();
+}
 /** 멀리서 본 낙하산: 여덟 폭 천과 줄 넷, 매달린 병사를 한 덩이로. 원점은 발밑이다. */
 export function farChuteGeo(cloth: number): THREE.BufferGeometry {
   const b = new GeoBuilder();

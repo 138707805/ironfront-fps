@@ -319,7 +319,7 @@ export class DropUi extends SkyUi {
     document.body.dataset.sub = this.lane = lane;
   }
   /** foes: 땅에 내려 총을 든 뒤 남은 적. 하늘에 있으면 null. */
-  update(drop: Drop, { hit, light, alarm }: PlaneHit, cam: THREE.PerspectiveCamera, foes: number | null, manned: boolean): void {
+  update(drop: Drop, { hit, light, alarm }: PlaneHit, lost: number, cam: THREE.PerspectiveCamera, foes: number | null, manned: boolean): void {
     const { zone } = DROP;
     const plane = drop.phase === 'plane';
     this.q('result').classList.toggle('show', performance.now() < this.resultEnd);
@@ -336,7 +336,9 @@ export class DropUi extends SkyUi {
     lamp.dataset.light = light;
     lamp.classList.toggle('alarm', alarm);
     text(lamp.lastElementChild!, light === 'red' ? '빨간불 · 대기' : '초록불 · 강하');
-    text(this.q('alt').lastElementChild!, `${Math.round(drop.alt)}m`);
+    // 맞은 기체가 처지는 동안에는 잃은 높이도 함께 알린다
+    this.q('alt').classList.toggle('low', plane && lost > 2);
+    text(this.q('alt').lastElementChild!, plane && lost > 2 ? `${Math.round(drop.alt)}m ▼${Math.round(lost)}` : `${Math.round(drop.alt)}m`);
     text(this.q('zone').lastElementChild!, `집결지 ${Math.round(drop.distance)}m`);
     this.q('zone').classList.toggle('in', drop.distance < zone.r);
     const { x, z } = drop.wind;
