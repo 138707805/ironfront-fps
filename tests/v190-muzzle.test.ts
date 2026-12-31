@@ -5,7 +5,7 @@ import { AA_KINDS, AA_POSTS, AA_SEAT, AA_SPECS, AaPlayer, mouthOfPost, tubeOfPos
 import { Airdrop } from '../src/core/airdrop';
 import { Battery, GUN_Y, GUNS, type BatteryEvent } from '../src/core/battery';
 import { anglesTo, gap } from '../src/core/flight';
-import { dirFromAngles, mulberry32 } from '../src/core/math';
+import { dirFromAngles } from '../src/core/math';
 import { AXIS_Y, MOUTH, mouthOf, PIT, tubeOfGun } from '../src/core/muzzle';
 import front from '../src/missions/airdrop.ts?raw';
 import aaView from '../src/view/aa.ts?raw';
@@ -19,7 +19,7 @@ const drawn = (at: { x: number; z: number }, yaw: number, pitch: number, t: { x:
   return new THREE.Vector3(0, MOUTH.y, MOUTH.z).applyMatrix4(new THREE.Matrix4().compose(p, q, new THREE.Vector3(t.w, t.w, t.l)));
 };
 const fight = (b: Battery, sec: number, order: boolean | null = null): { e: Shot; gun: { x: number; z: number; yaw: number; pitch: number } }[] => {
-  const drop = new Airdrop(mulberry32(3));
+  const drop = new Airdrop(3, Array.from({ length: 24 }, (_, i) => ({ x: (i % 6) * 9 - 24, y: 0, z: -30 - Math.floor(i / 6) * 9 })));
   b.order = order;
   const out: { e: Shot; gun: { x: number; z: number; yaw: number; pitch: number } }[] = [];
   for (let i = 0; i < sec * 60; i++) for (const e of b.step(1 / 60, drop)) if (e.t === 'shot') out.push({ e, gun: { ...b.guns[e.gun]! } });

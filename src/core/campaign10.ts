@@ -44,7 +44,7 @@ export const isSky = (n: number): n is SkyNo => n >= 5 && n <= 8;
 export const FIELDS10: Record<Stage10No, readonly string[]> = {
   0: FIELDS6[0], 1: FIELDS6[1], 2: FIELDS6[2], 3: FIELDS6[3], 4: FIELDS6[4], 9: FIELDS6[5],
   5: ['downed', 'landed', 'total', 'line', 'accuracy', 'sec'],
-  6: ['kills', 'total', 'formation', 'accuracy', 'sec'],
+  6: ['kills', 'total', 'formation', 'accuracy', 'sec', 'wing'],
   7: ['error', 'inside', 'kills', 'deaths', 'sec'],
   8: ['kills', 'total', 'hp', 'allies', 'accuracy', 'sec'],
 };
@@ -88,7 +88,7 @@ export function recordRows10(stage: Stage10No, raw: Record10 | null): [label: st
   const pct = (k: number): string => `${Math.round(k * 100)}%`;
   switch (stage) {
     case 5: return [['낙하 저지', `${r.downed}/${r.total}`], ['착지', `${r.landed}`], ['방어선', `${r.line}`], ['명중률', pct(r.accuracy!)], time];
-    case 6: return [['격추', `${r.kills}/${r.total}`], ['편대', `${r.formation}`], ['명중률', pct(r.accuracy!)], time];
+    case 6: return [['격추', `${r.kills}/${r.total}`], ...(r.wing ? [['편대 사수', `${r.wing}기`] as [string, string]] : []), ['편대', `${r.formation}`], ['명중률', pct(r.accuracy!)], time];
     case 7: return [['착지 오차', `${r.error!.toFixed(1)}m`], ['집결지', r.inside ? '원 안' : '원 밖'], ['처치', `${r.kills}`], time];
     default: return [['격추', `${r.kills}/${r.total}`], ['내구도', `${r.hp}`], ['아군 생존', `${r.allies}/3`], ['명중률', pct(r.accuracy!)], time];
   }

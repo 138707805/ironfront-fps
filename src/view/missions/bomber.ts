@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { BACKLIGHT } from '../../core/backlight';
 import { BOMBER, MATES, type Bomber } from '../../core/bomber';
 import type { Fates } from '../../core/drophit';
+import { POSTS } from '../../core/gunners';
 import { damp, lerp, wrapAngle, type Vec3 } from '../../core/math';
 import { GeoBuilder } from '../build';
-import { Discs, Fleet, marksOf, rivet, Shots, type Pose } from '../planes';
+import { Discs, Fleet, marksOf, rivet, Shots, Swarm, type Pose } from '../planes';
 import { Clouds, CloudSea } from '../sky';
 
 const RAIDERS = 9;
@@ -68,6 +69,12 @@ function frameGeo(): THREE.BufferGeometry {
   ring(1.15);
   return b.build();
 }
+/** 동료 기체의 총좌: 유리 덮개와 쌍열. 원점이 도는 축이고 -z가 총구 쪽이다. */
+function postGeo(): THREE.BufferGeometry {
+  const b = new GeoBuilder().ball(0, 0.06, 0.1, 0.62, 0x5d8496, 9, 1, 0.8, 1).b(0, -0.1, -0.25, 0.5, 0.2, 0.7, IRON);
+  for (const s of [-0.17, 0.17]) b.tube(s, 0, -1.1, 0.055, 1.5, IRON, 6).tube(s, 0, -1.82, 0.085, 0.18, EDGE, 6);
+  return b.build();
+}
 const bombGeo = (): THREE.BufferGeometry => {
   const b = new GeoBuilder().ball(0, 0, 0, 0.34, 0x3c4540, 8, 1, 1, 2.2);
   for (const a of [0, Math.PI / 2]) b.b(0, 0, 0.92, 0.62, 0.03, 0.4, 0x2a302d, 0, 0, a);
@@ -82,6 +89,9 @@ export class BomberView {
   private readonly marks = marksOf(this.bombers);
   private readonly raiders = new Fleet('raider', RAIDERS, this.discs, lift(BACKLIGHT.hull.raider));
   private readonly shots = new Shots(90, 15);
+  /** 동료 사수들의 총열과 탄. 꼬리가 총구 뒤로 삐져나오지 않게 짧다. */
+  private readonly posts = new Swarm(postGeo(), MATES.length * POSTS.length, { emissive: BACKLIGHT.hull.bomber });
+  private readonly wing = new Shots(110, 8, 0xffb04a);
   private readonly sea: CloudSea;
   readonly clouds: Clouds;
   private readonly turret = new THREE.Group();
@@ -104,7 +114,7 @@ export class BomberView {
     this.group.add(new THREE.HemisphereLight(BACKLIGHT.hemi.sky, BACKLIGHT.hemi.ground, BACKLIGHT.hemi.power));
     this.bombs.frustumCulled = false;
     this.bombs.visible = false;
-    this.group.add(this.sea.mesh, this.clouds.mesh, this.bombers.mesh, this.marks, this.raiders.mesh, this.discs.mesh, this.shots.mesh, this.turret, this.bombs);
+    this.group.add(this.sea.mesh, this.clouds.mesh, this.bombers.mesh, this.marks, this.raiders.mesh, this.discs.mesh, this.shots.mesh, this.posts.mesh, this.wing.mesh, this.turret, this.bombs);
   }
 
   point(p: Vec3): THREE.Vector3 {
@@ -168,6 +178,11 @@ export class BomberView {
     this.raiders.end();
     this.discs.end();
     this.shots.update(b.rounds, BOMBER.eye);
+    const w = b.gunners;
+    this.posts.begin();
+    for (const g of w?.crew ?? []) if (!b.gone.has(g.mate)) this.posts.put({ ...w!.pivot(g), yaw: g.yaw, pitch: g.pitch });
+    this.posts.end();
+    this.wing.update(w?.rounds ?? [], BOMBER.eye);
 
     if (this.fallT >= 0) this.rain(dt, losses);
     this.bombs.visible = this.fallT >= 0;

@@ -204,7 +204,7 @@
         <p id="bomber-warn" class="warn" data-testid="bomber-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
         <p id="bomber-friendly-warn" class="warn" data-testid="bomber-friendly-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
         <ol id="bomber-friendly-hp" class="card" data-testid="bomber-friendly-hp" aria-label="아군기 손상" hidden><li><b></b><i></i></li><li><b></b><i></i></li><li><b></b><i></i></li><li><b></b><i></i></li></ol>
-        <div class="card left"><p><b data-testid="bomber-kills"></b><span data-testid="bomber-wave"></span></p><div class="meter" data-testid="bomber-formation"><span></span><div class="bar"><i></i></div></div></div>
+        <div class="card left"><p><b data-testid="bomber-kills"></b><span data-testid="bomber-wave"></span></p><p class="wing"><span data-testid="bomber-wing"></span></p><div class="meter" data-testid="bomber-formation"><span></span><div class="bar"><i></i></div></div></div>
         <div id="bomber-heat" class="heat" data-testid="bomber-heat" role="meter" aria-label="기관총 과열" aria-valuemin="0" aria-valuemax="100"><span data-testid="bomber-status" role="status"></span><div class="bar"><i></i></div></div>
         <p class="msg" data-testid="bomber-msg" role="status"></p>
       </div>
@@ -263,7 +263,7 @@
       </div>
       <div id="atk-hud" class="sky-hud" data-testid="atk-hud">
         <i id="atk-scope" class="lens" aria-hidden="true"></i>
-        <div id="atk-fpv" data-testid="atk-fpv"><i aria-hidden="true"></i><svg viewBox="-60 -60 120 120" aria-hidden="true"><path d="M-46 -30V-46H-30M30 -46H46V-30M46 30V46H30M-30 46H-46V30M-14 0H-5M5 0H14M0 5V14"/><circle r="1.800"/></svg><p role="status"></p><dl><dt>배터리</dt><dd></dd><dt>고도</dt><dd></dd><dt>시속</dt><dd></dd></dl><div class="bar"><i></i></div><small><kbd>W A S D</kbd>비행 <kbd>좌클릭</kbd>돌진 <kbd>6</kbd>불러들이기</small></div>
+        <div id="atk-fpv" data-testid="atk-fpv"><i aria-hidden="true"></i><svg viewBox="-60 -60 120 120" aria-hidden="true"><path d="M-46 -30V-46H-30M30 -46H46V-30M46 30V46H30M-30 46H-46V30M-14 0H-5M5 0H14M0 5V14"/><circle r="1.800"/></svg><p role="status"></p><dl><dt>배터리</dt><dd></dd><dt>고도</dt><dd></dd><dt>시속</dt><dd></dd><dt>기체</dt><dd data-testid="atk-drone-wear"></dd></dl><div class="bar"><i></i></div><small><kbd>W A S D</kbd>비행 <kbd>좌클릭</kbd>돌진 <kbd>6</kbd>불러들이기</small></div>
         <div id="atk-focus" class="lock-on" aria-hidden="true"><i></i><b></b></div>
         <div id="atk-ladder" aria-hidden="true"><i><b>50</b></i><i><b>100</b></i><i><b>150</b></i><i><b>200</b></i></div>
         <svg id="atk-reticle" class="reticle" data-testid="atk-reticle" viewBox="-60 -60 120 120" aria-hidden="true"><path d="M-50 0H-14M14 0H50M0 -50V-14M-50 -9V9M50 -9V9"/><circle class="dot" r="1.800"/></svg>

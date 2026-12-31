@@ -1227,6 +1227,36 @@ export class Sound {
     for (const [f, d] of [[92, 0.6], [231, 0.45], [617, 0.3]] as const) this.tone(o, t + 1.2, d, 'triangle', [[0, f], [d, f * 0.8]], 0.95, 0.002);
     this.hiss(o, t + 1.2, 0.5, 'lowpass', [[0, 2600], [0.45, 180]], 1.1);
   }
+  /** 드론을 쏘는 소총과 기관총의 짧은 연사. 멀수록 둔하다. */
+  smallArms(dist: number, pan: number, heavy: boolean): void {
+    const t = this.now(0);
+    if (t < 0) return;
+    const o = this.out((heavy ? 0.8 : 0.6) / (1 + dist * 0.03), pan, 0.4);
+    const dull = Math.max(0.3, 1 - dist / 130);
+    const v = 0.94 + Math.random() * 0.12;
+    for (let i = 0; i < 3; i++) {
+      const at = t + i * (heavy ? 0.095 : 0.13);
+      this.hiss(o, at, 0.07, 'lowpass', [[0, (heavy ? 4600 : 6400) * dull * v], [0.065, 480]], 1);
+      this.tone(o, at, 0.06, 'triangle', [[0, (heavy ? 128 : 190) * v], [0.055, 46]], 0.9);
+    }
+  }
+  /** 드론 몸통에 박히는 총알: 얇은 플라스틱과 알루미늄이 깨지는 소리 */
+  droneTick(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.8, (Math.random() - 0.5) * 0.8, 0.1);
+    this.hiss(o, t, 0.035, 'bandpass', [[0, 3600], [0.03, 2100]], 1.3, 3);
+    for (const [f, d] of [[1240, 0.09], [2310, 0.06]] as const) this.tone(o, t, d, 'triangle', [[0, f], [d, f * 0.7]], 0.55, 0.001);
+  }
+  /** 모터 하나가 죽은 드론이 울부짖으며 떨어진다 */
+  droneFall(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.55, 0, 0.2);
+    this.tone(o, t, 0.9, 'sawtooth', [[0, 620], [0.2, 760], [0.9, 130]], 0.5, 0.01);
+    this.tone(o, t, 0.9, 'square', [[0, 311], [0.9, 71]], 0.18, 0.01);
+    this.hiss(o, t, 0.7, 'bandpass', [[0, 1800], [0.7, 420]], 0.5, 1.2, 0.02);
+  }
   /** 토치카 기관총 한 발. 소총보다 무겁고 짧다. */
   pillbox(dist: number, pan: number): void {
     const t = this.now(dist < 40 ? 1 : 0);

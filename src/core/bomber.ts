@@ -1,4 +1,5 @@
 import { angleOf, clockAt, flyRound, gap, leadOf, len, sub, turnToward, unit, type Mover, type Round } from './flight';
+import type { WingGunners } from './gunners';
 import type { LossPlan } from './losses';
 import { clamp, dirFromAngles, wrapAngle, type Rng, type Vec3 } from './math';
 
@@ -102,7 +103,8 @@ export type BomberEvent =
   | { t: 'overheat' | 'cooled' | 'bombs' | 'done' | 'fail' }
   | { t: 'wave'; no: number; count: number; clock: number }
   | { t: 'hit'; who: Raider; at: Vec3 }
-  | { t: 'kill'; who: Raider; left: number }
+  /** by: 떨어뜨린 동료의 차례. 내가 떨어뜨렸으면 없다. */
+  | { t: 'kill'; who: Raider; left: number; by?: number }
   | { t: 'gun'; who: Raider; to: Vec3 }
   | { t: 'formation'; hp: number }
   | { t: 'friendly'; id: number; at: Vec3; damage: number }
@@ -135,6 +137,10 @@ export class Bomber {
   readonly gone = new Set<number>();
   /** 내 총에 맞은 동료들의 누적 손해와 맞은 횟수. 적기가 깎는 편대 내구도와는 따로 센다. */
   readonly friendly = { damage: MATES.map(() => 0), hits: 0, downed: 0, failed: false };
+  /** 동료 폭격기의 사수들. 붙이지 않으면 나만 쏜다. */
+  gunners: WingGunners | null = null;
+  /** 동료 사수들이 떨어뜨린 수. kills와 합하면 total이 된다. */
+  wingKills = 0;
   events: BomberEvent[] = [];
   private wait = 0;
   private side: 1 | -1 = 1;
@@ -191,6 +197,7 @@ export class Bomber {
     this.slew(dt);
     this.gun(dt);
     this.shoot(dt);
+    this.gunners?.step(dt, this);
     for (const p of this.raiders) this.fly(p, dt);
     if (this.over) return;
     if ((this.flakT -= dt) <= 0) this.flak();
@@ -277,15 +284,17 @@ export class Bomber {
     this.events.push({ t: 'fail' });
     return true;
   }
-  hurt(p: Raider, dmg: number): void {
+  /** by: 쏜 동료의 차례 */
+  hurt(p: Raider, dmg: number, by?: number): void {
     if (!p.alive) return;
     p.hp = Math.max(0, p.hp - dmg);
     if (p.hp > 0) return;
     p.alive = p.firing = false;
     p.state = 'falling';
     p.t = 0;
-    this.kills++;
-    this.events.push({ t: 'kill', who: p, left: this.total - this.kills });
+    if (by === undefined) this.kills++;
+    else this.wingKills++;
+    this.events.push({ t: 'kill', who: p, left: this.total - this.kills - this.wingKills, ...(by !== undefined && { by }) });
     if (this.alive.length) return;
     this.rest = this.wave >= this.waves ? BOMBER.outro : BOMBER.rest;
     if (this.wave !== BOMB_RUN || this.bombed) return;

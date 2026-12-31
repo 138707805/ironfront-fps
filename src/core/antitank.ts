@@ -1,5 +1,6 @@
 import { blastAt, type Blast } from './explosion';
 import { AttackDrone, DRONE, type DroneSpot, type DroneStick } from './atdrone';
+import type { DroneGuard, GuardEvent } from './counterdrone';
 import { fireOf, HEAVY, pierceOf, rocketOf, scorch, stageOf, trackOf, type Plating, type StageNo } from './atescale';
 import { aheadOf, MINE, MineField, mineSpot, reachSpot, under, type Mine } from './atmine';
 import type { Point } from './conquest';
@@ -241,6 +242,8 @@ export type AtkEvent =
   | { t: 'mine'; ev: 'blast'; at: Vec3; id: number; v: Vehicle | null; killed: boolean }
   /** 소이탄이 차체에 바로 맞아 불이 붙었다 */
   | { t: 'ignite'; at: Vec3; v: Vehicle }
+  /** 대드론 사격. 'wear'가 down이면 드론을 잃었다. */
+  | { t: 'guard'; e: GuardEvent }
   /** 로켓이 아닌 것에 부서졌다 */
   | { t: 'wreck'; v: Vehicle; by: 'drone' | 'mine' | 'fire' }
   | { t: 'done' | 'fail' };
@@ -277,6 +280,8 @@ export class AntitankMission implements Mission {
   /** 마지막 일격이 어느 부위였는지. other: 드론·지뢰·소이탄 */
   readonly kills: Record<ArmorZone | 'other', number> = { front: 0, side: 0, rear: 0, other: 0 };
   readonly drone = new AttackDrone();
+  /** 드론을 쏘는 보병과 승무원. 붙이지 않으면 드론은 배터리와 재밍만 걱정한다. */
+  guard: DroneGuard | null = null;
   /** 드론의 조종간. 화면 쪽이 채운다. */
   stick: DroneStick = { mx: 0, mz: 0, sprint: false };
   /** 드론을 띄우기 전에 서 있었는지 */
@@ -339,6 +344,7 @@ export class AntitankMission implements Mission {
     if (this.launcher.step(dt)) this.events.push({ t: 'loaded' });
     this.supply(dt);
     this.flow(dt);
+    this.resist(sim, dt);
     this.pilot(sim, dt);
     this.field(sim, dt);
     for (const v of this.vehicles) {
@@ -494,6 +500,13 @@ export class AntitankMission implements Mission {
   /** 드론을 내려놓고 띄우기 전의 자세로 돌아온다 */
   stand(sim: Sim): void {
     if (this.stood) sim.player.crouch = false;
+  }
+  /** 드론이 다가오면 보병과 승무원이 쏜다. 연막과 섬광은 이들의 눈도 가린다. */
+  private resist(sim: Sim, dt: number): void {
+    const { guard: g } = this;
+    if (!g) return;
+    g.step(dt, this.drone, this.vehicles, sim.solids.filter((s) => s.y1 < 39), (from, to) => sim.smoke.sight(from, to) * sim.flash.sightMult(from));
+    for (const e of g.events.splice(0)) this.events.push({ t: 'guard', e });
   }
   private pilot(sim: Sim, dt: number): void {
     if (!this.drone.active) return;

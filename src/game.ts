@@ -2404,6 +2404,9 @@ export class Game {
     atkDroneLaunch: (): boolean => this.six.antitank.launch(),
     /** 떠 있는 드론을 가장 가까운 차로 돌진시킨다 */
     atkDroneDive: (): boolean => this.six.antitank.dive(),
+    /** 떠 있는 드론에 소총탄 n발을 맞힌다. 비우면 격추한다. */
+    atkDroneShot: (n?: number): boolean => this.six.antitank.shootDrone(n),
+    atkGuard: () => this.six.antitank.guard(),
     /** 지뢰를 묻는다. 자리를 비우면 플레이어 앞 1.8m. 묻은 지뢰의 id, 못 묻으면 null. */
     atkMinePlace: (x?: number, z?: number): number | null => this.six.antitank.placeMine(x, z),
     /** 장전된 지뢰를 바로 터뜨린다. id를 비우면 가장 가까운 것. */
@@ -2476,6 +2479,8 @@ export class Game {
     bomberFriendlyHit: (id?: number, n?: number): boolean => this.six.bomber.friendlyHit(id, n),
     /** 내 총으로 동료를 떨어뜨린다. 아군 오사로 호위 실패가 된다. */
     bomberFriendlyKill: (id?: number): boolean => this.six.bomber.friendlyKill(id),
+    /** 동료 폭격기 사수들의 지금: 자리, 겨누는 수, 쏜 수, 격추 */
+    bomberGunners: () => this.six.bomber.gunners(),
     bomberDamageFormation: (n: number): boolean => this.six.bomber.damage(n),
     completeBomber: (): boolean => this.six.bomber.complete(),
     /** 제7막. 초록 불을 기다리지 않고 문에서 뛴다. */

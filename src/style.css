@@ -6603,6 +6603,21 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
   margin: 0;
   text-align: right;
 }
+#atk-fpv dd[data-wear="smoke"] {
+  color: var(--amber);
+}
+#atk-fpv dd:is([data-wear="cripple"], [data-wear="down"]) {
+  color: var(--enemy);
+}
+#atk-fpv.hurt {
+  box-shadow: inset 0 0 0 5px var(--enemy);
+  animation: fpv-hit 0.28s ease-out forwards;
+}
+@keyframes fpv-hit {
+  to {
+    box-shadow: inset 0 0 0 5px transparent;
+  }
+}
 #atk-fpv .bar {
   left: calc(36px + var(--sl));
   bottom: calc(158px + var(--sb));
@@ -6633,7 +6648,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
 }
 .touch #atk-fpv .bar {
   left: calc(19px + var(--sl));
-  top: calc(83px + var(--st));
+  top: calc(104px + var(--st));
   bottom: auto;
 }
 .touch #atk-fpv small {
@@ -8532,7 +8547,7 @@ body:not([data-ct]) .keys .nvg {
 #bomber-hud #bomber-friendly-hp {
   top: auto;
   left: calc(16px + var(--sl));
-  bottom: calc(118px + var(--sb));
+  bottom: calc(140px + var(--sb));
   width: 168px;
   padding: 6px 10px 8px;
 }

@@ -8,6 +8,7 @@ import { stageOf } from '../core/atescale';
 import { MINE, mineProgress } from '../core/atmine';
 import { labelOf, ROCKET, rocketPitch, VEHICLES, WAVES, ZONE_TEXT, type AntitankMission, type ArmorZone, type Sight } from '../core/antitank';
 import { BOMBER, scarOf, type Bomber } from '../core/bomber';
+import { WEAR_TEXT, type DroneGuard } from '../core/counterdrone';
 import { CQB, sectorAt, type CqbMission } from '../core/cqb';
 import { SIGN_TEXT, type DoorSign } from '../core/doorleaf';
 import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
@@ -260,6 +261,7 @@ export class BomberUi extends SkyUi {
     bar(form, hp / BOMBER.formation);
     text(this.q('wave'), `${b.wave}/${b.waves}파`);
     text(this.q('kills'), `격추 ${b.kills}/${b.total}`);
+    text(this.q('wing'), b.gunners ? `편대 사수 ${b.wingKills}기` : '');
     const heat = this.q('heat');
     heat.dataset.level = b.overheated ? 'lock' : b.heat > 65 ? 'hot' : '';
     // 끝난 뒤에는 낮은 화면에서 결과 배너와 겹치지 않게 걷는다
@@ -550,14 +552,18 @@ export class AtkUi extends SkyUi {
       text(mark.lastElementChild!, labelOf(v) + (feed ? ` ${Math.round(far!)}m` : ''));
       mark.style.setProperty('--s', `${Math.round(clamp((innerHeight * 3.4) / far! / Math.tan((cam.fov * Math.PI) / 360), 26, 260))}px`);
     }
-    this.fpv(q, feed);
+    this.fpv(q, feed, m.guard);
     this.q('hit').classList.toggle('show', m.time < this.hitEnd);
     this.gear(m, cam);
     this.vital(hp);
     this.clock(m.time);
   }
+  /** 드론이 총에 맞은 순간 화면 테두리가 번쩍인다 */
+  shot(): void {
+    this.blink('fpv');
+  }
   /** 드론의 눈: 배터리, 고도와 속도, 잡힌 표적, 거칠어지는 영상 */
-  private fpv(q: AntitankMission['drone'], feed: number): void {
+  private fpv(q: AntitankMission['drone'], feed: number, guard: DroneGuard | null): void {
     const el = this.q('fpv');
     el.classList.toggle('show', !!feed);
     const [fire, gear] = ['t-atk-fire', 't-atk-drone'].map((id) => document.getElementById(id)!) as [HTMLElement, HTMLElement];
@@ -572,10 +578,12 @@ export class AtkUi extends SkyUi {
     const lost = !q.active;
     const ram = q.phase === 'dive';
     el.dataset.state = lost ? 'lost' : ram ? 'ram' : q.target ? 'lock' : 'free';
-    const [bat, alt, spd] = el.querySelectorAll('dd');
+    const [bat, alt, spd, body] = el.querySelectorAll('dd');
     text(bat!, `${Math.ceil(q.battery)}초`);
     text(alt!, `${Math.round(q.y)}m`);
     text(spd!, `${Math.round(q.speed * 3.6)}`);
+    text(body!, guard ? `${WEAR_TEXT[guard.wear]} ${Math.ceil(guard.hp)}` : WEAR_TEXT.ok);
+    body!.dataset.wear = guard?.wear ?? 'ok';
     bar(el, q.battery / DRONE.battery);
     el.classList.toggle('low', q.battery < 6);
     text(el.querySelector('p')!, lost ? '신호 끊김' : ram ? '돌진' : q.target ? `조준 · ${SPOT_TEXT[q.spot]}` : '');
