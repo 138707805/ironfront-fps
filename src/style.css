@@ -8716,7 +8716,7 @@ body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
 }
 @media (max-height: 480px) {
   /* 낮은 화면에서는 퇴출 길의 네 칸을 접어 조준점을 비운다. 경계 막대는 남는다. */
-  :is([data-mountain="exfil"], [data-mountain="board"]) #special-hud .aim dl {
+  :is([data-mountain="drop"], [data-mountain="exfil"], [data-mountain="board"]) #special-hud .aim dl {
     display: none;
   }
   body[data-mountain][data-sky] #special-hud .warn {
@@ -9572,5 +9572,185 @@ body:not(.touch) .sys button[data-label]::after,
   }
   [data-sky="airdrop"] #banner {
     margin-top: 46px;
+  }
+}
+
+/* ---------- v0.19.0: 고고도 강하와 차량 퇴출 ---------- */
+body:not([data-halo="cabin"]) #t-halo-jump,
+body:not([data-halo="freefall"]) #t-halo-open,
+body:not([data-halo="torn"]) #t-halo-reserve,
+body:not([data-mountain="ride"]) #t-car-smoke,
+:is([data-halo="cabin"], [data-halo="freefall"], [data-halo="opening"], [data-halo="torn"]) #t-mountain-brake,
+[data-halo="cabin"] :is(#t-mountain-left, #t-mountain-right, #stick),
+[data-mountain="ride"] #stick {
+  display: none !important;
+}
+[data-mountain="ride"] #t-special-fire {
+  display: grid;
+}
+#t-car-smoke {
+  --x: 128px;
+  --y: 98px;
+}
+#t-halo-open {
+  background: rgba(30, 132, 74, 0.9) !important;
+}
+#touch #t-halo-reserve {
+  animation: call 0.35s linear infinite alternate;
+}
+#halo-dial {
+  left: calc(16px + var(--sl));
+  top: calc(50% - 140px);
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  width: 92px;
+  padding: 9px 6px 8px;
+  text-align: center;
+  background: var(--panel);
+}
+#halo-dial .scale {
+  position: relative;
+  width: 26px;
+  height: 180px;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.55) 0 1px, transparent 1px calc(100% / 7)), rgba(255, 255, 255, 0.08);
+  border-left: 2px solid rgba(255, 255, 255, 0.6);
+}
+#halo-dial .band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--lo) * 100%);
+  height: calc((var(--hi) - var(--lo)) * 100%);
+  background: rgba(70, 224, 126, 0.55);
+  outline: 1px solid #7dffb0;
+}
+#halo-dial .needle {
+  position: absolute;
+  left: 2px;
+  bottom: calc(var(--alt, 1) * 100% - 7px);
+  width: 34px;
+  height: 14px;
+  background: #fff;
+  clip-path: polygon(0 50%, 34% 0, 100% 0, 100% 100%, 34% 100%);
+}
+#halo-dial b {
+  font: 800 19px/1.2 var(--num);
+}
+#halo-dial span {
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--dim);
+}
+#halo-dial[data-call="ok"] :is(b, span) {
+  color: #8dffbb;
+}
+#halo-dial[data-call="low"] {
+  background: rgba(156, 28, 14, 0.88);
+}
+#halo-dial[data-call="low"] span {
+  color: #fff;
+}
+#mount-offzone {
+  left: 50%;
+  top: calc(200px + var(--st));
+  translate: -50% 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0 9px;
+  padding: 5px 15px;
+  font-size: 16px;
+  white-space: nowrap;
+  background: rgba(156, 28, 14, 0.92);
+  animation: call 0.35s linear infinite alternate;
+}
+#mount-offzone i {
+  width: 18px;
+  height: 16px;
+  background: #fff;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+#mount-offzone span {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-weight: 800;
+  color: #ffd9a0;
+}
+#mount-offzone.fire {
+  outline: 2px solid rgba(255, 214, 190, 0.8);
+}
+/* 구역 이탈 경고가 떠 있는 동안에는 그 자리의 다른 경고를 접는다 */
+#special-hud:has(#mount-offzone:not([hidden])) .warn,
+body:has(#mount-offzone:not([hidden])) #timing-tip {
+  visibility: hidden;
+}
+#mount-hurt {
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(200, 22, 8, 0.75) 100%);
+}
+#mount-hurt.show {
+  animation: mount-hurt 0.7s ease-out;
+}
+@keyframes mount-hurt {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (min-width: 761px) and (min-height: 481px) {
+  body[data-mountain][data-sky]:has(#mount-offzone:not([hidden])) #banner {
+    top: calc(266px + var(--st));
+  }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  body[data-halo][data-sky]:has(#hud) #banner {
+    top: calc(342px + var(--st));
+  }
+  #halo-dial {
+    left: calc(10px + var(--sl));
+    top: calc(392px + var(--st));
+    padding: 6px 4px 5px;
+    width: 84px;
+  }
+  #halo-dial .scale {
+    height: 100px;
+  }
+  #mount-offzone {
+    top: calc(244px + var(--st));
+  }
+}
+@media (max-height: 480px) {
+  .touch #touch :is(#t-halo-jump, #t-halo-open, #t-halo-reserve) {
+    --y: 78px;
+  }
+  /* 왼쪽 위는 경고가, 가운데는 산악 칸이 쓴다 */
+  #halo-dial {
+    left: auto;
+    right: calc(92px + var(--sr));
+    top: calc(8px + var(--st));
+    padding: 6px 4px 5px;
+  }
+  #halo-dial .scale {
+    height: 90px;
+  }
+  #mount-offzone {
+    top: calc(148px + var(--st));
+    font-size: 14.5px;
+  }
+  body[data-mountain][data-sky]:has(#mount-offzone:not([hidden])) #banner {
+    top: calc(204px + var(--st));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mount-offzone,
+  #touch #t-halo-reserve {
+    animation: none;
   }
 }

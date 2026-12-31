@@ -1836,6 +1836,8 @@ export class Game {
       cqb: this.bunker.state(),
       ct: this.six.ops.ct.ctState(),
       mountain: this.six.ops.mountain(),
+      halo: this.six.ops.halo(),
+      mount: this.six.ops.mount(),
       special: this.six.ops.state(),
       strike: this.six.ops.strike.state(),
       defense: this.six.ops.defense.state(),
@@ -2392,6 +2394,17 @@ export class Game {
     mountainComplete: (): boolean => !!this.six.ops.peak && this.six.ops.complete(),
     mountainExfil: (): boolean => this.six.ops.peak?.exfil() ?? false,
     mountainRetry: (): boolean => this.six.ops.again(),
+    /** 고고도 강하: 초록 불을 기다리지 않고 램프에서 뛴다 */
+    haloJump: (): boolean => this.six.ops.peak?.leap() ?? false,
+    /** 주 낙하산을 편다 */
+    haloOpen: (): boolean => this.six.ops.peak?.deploy() ?? false,
+    /** 예비 낙하산을 편다. 주 낙하산이 멀쩡히 펴졌거나 이미 썼으면 false. */
+    haloReserve: (): boolean => this.six.ops.peak?.reserve() ?? false,
+    /** 주 낙하산을 찢는다. 아직 펴지 않았으면 펴는 순간 찢긴다. */
+    haloBreakMain: (): boolean => this.six.ops.peak?.tear() ?? false,
+    haloState: () => this.six.ops.halo(),
+    /** 산악 작전의 목표를 이루고 전술 차량에 올라 달린다 */
+    mountainDrive: (): boolean => this.six.ops.peak?.drive() ?? false,
     /** 야간투시경을 쓰고 벗는다. 비우면 뒤집는다. 정전 전이면 잠겨 있어 false. */
     ctNvg: (on?: boolean): boolean => this.six.ops.ct.nvg(on),
     /** 「철우산」 자동 요격을 켜고(true) 끈다(false). 비우면 뒤집는다. */

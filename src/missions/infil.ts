@@ -111,6 +111,8 @@ export class TelFront extends MountainFront<MountainTel> {
       case 'hit':
         this.boom({ ...e.at, y: e.at.y - 1.7 }, 1.7);
         this.fires.push({ ...e.at, left: 60, big: 1.4 });
+        // 도망치는 차는 이 잔해를 비켜 간다
+        if (m.wheels) m.wheels.wreck = { x: m.at.x, z: m.at.z };
         return;
       case 'launch':
         this.boom({ ...e.at, y: e.at.y - 1.7 }, 0.7);

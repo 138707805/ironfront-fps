@@ -9,10 +9,12 @@ export interface Where {
   sub?: string;
   /** 산악 작전의 국면 */
   mountain?: string;
+  /** 고고도 강하의 국면: 기내, 자유 낙하, 찢긴 낙하산 */
+  halo?: string;
 }
 export type GuideId =
   | 'infantry' | 'boat' | 'naval' | 'aa' | 'tank' | 'airdrop' | 'aagun' | 'bomber' | 'drop' | 'ground' | 'dogfight' | 'modern' | 'antitank' | 'atkdrone'
-  | 'cqb' | 'ct' | 'trench' | 'fpv' | 'defense' | 'strike-1' | 'strike-2' | 'strike-3' | 'special-op-stealth' | 'special-op-tel' | 'mountain-drop';
+  | 'cqb' | 'ct' | 'trench' | 'fpv' | 'defense' | 'strike-1' | 'strike-2' | 'strike-3' | 'special-op-stealth' | 'special-op-tel' | 'mountain-drop' | 'halo-cabin' | 'halo-fall' | 'car-exfil';
 
 const FOOT = 'WASD 이동 · Shift 달리기 · C 숙이기 · Space 점프 · R 재장전';
 const THROW = 'G 수류탄 · 5 투척 선택';
@@ -47,6 +49,9 @@ export const GUIDES: Readonly<Record<GuideId, string>> = {
   'special-op-stealth': `${FOOT} · E 제압/설치/탑승 · ${THROW} · ${DASH}`,
   'special-op-tel': `${FOOT} · E 제압/탑승 · 우클릭 조준 · ${THROW} · ${DASH}`,
   'mountain-drop': '활공 WASD · 감속 Space · 둘러보기 마우스 · Esc 일시정지',
+  'halo-cabin': '강하 Space(초록 불) · 둘러보기 마우스 · Esc 일시정지',
+  'halo-fall': '이동 WASD · 산개 Space · 예비산개 X · 둘러보기 마우스 · Esc 일시정지',
+  'car-exfil': '조준 마우스 · 사격 좌클릭/Space · 연막 E · Esc 일시정지',
 };
 export const GUIDE_IDS = Object.keys(GUIDES) as GuideId[];
 const VIEWS: Readonly<Record<string, GuideId>> = { naval: 'naval', aa: 'aa', tank: 'tank', aagun: 'aagun', bomber: 'bomber', drop: 'drop', dogfight: 'dogfight', modern: 'modern', drone: 'atkdrone', fpv: 'fpv' };
@@ -54,10 +59,11 @@ const SKIES: Readonly<Record<string, GuideId>> = { airdrop: 'airdrop', antitank:
 const isGuide = (v: string | undefined): v is GuideId => !!v && v in GUIDES;
 
 /** 지금 자리의 안내. 장면이 넘어가는 중이라 손댈 것이 없으면 null. */
-export function guideOf({ afloat, sky, view, sub, mountain }: Where, ct = false): GuideId | null {
+export function guideOf({ afloat, sky, view, sub, mountain, halo }: Where, ct = false): GuideId | null {
   if (afloat) return 'boat';
   if (view === 'transition' || view === 'debrief' || view === 'failed' || view?.endsWith('-intro')) return null;
-  if (mountain === 'drop') return 'mountain-drop';
+  if (mountain === 'drop') return halo === 'cabin' ? 'halo-cabin' : halo && halo !== 'canopy' ? 'halo-fall' : 'mountain-drop';
+  if (mountain === 'ride') return 'car-exfil';
   if (view && view !== 'special' && VIEWS[view]) return VIEWS[view]!;
   if (sky === 'special') return isGuide(sub) ? sub : null;
   if (sky === 'cqb' && ct) return 'ct';
@@ -96,6 +102,9 @@ export const TIPS: Readonly<Partial<Record<GuideId, Tip>>> = {
   'special-op-stealth': keyed('경계가 오르면', '[C] 숙이고 기다리기', '[숙이기]'),
   'special-op-tel': same('발사대가 보이면 → 조준선에 두고 레이저'),
   'mountain-drop': keyed('땅이 가까우면', '[Space] 감속', '[감속]'),
+  'halo-cabin': keyed('초록 불이 켜지면', '[Space] 강하', '[강하]'),
+  'halo-fall': keyed('고도계 초록 띠', '[Space] 산개', '[산개]'),
+  'car-exfil': keyed('추격차가 붙으면', '[E] 연막', '[연막]'),
 };
 /** 팁이 떠 있는 시간(초)과 「본 팁」을 적어 두는 열쇠. 다른 저장과 섞이지 않는다. */
 export const TIP_SEC = 5;

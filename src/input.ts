@@ -38,6 +38,7 @@ const KEYS_OF = [
   ['t-jammer-gun', CUAS_KEYS.jammer], ['t-netgun', CUAS_KEYS.netgun], ['t-adshotgun', CUAS_KEYS.shotgun], ['t-interceptor', CUAS_KEYS.interceptor], ['t-cdef', CUAS_KEYS.cdef], ['t-fpv-drone', CUAS_KEYS.drone], ['t-fpv-detonate', CUAS_KEYS.detonate], ['t-breach', BREACH_KEY], ['t-kick', KICK_KEY],
   ['t-defense-shield', SHIELD_KEY], ['t-defense-auto', AUTO_KEY], ['t-nvg', NVG_KEY],
   ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],
+  ['t-halo-jump', 'Space'], ['t-halo-open', 'Space'], ['t-halo-reserve', 'KeyX'], ['t-car-smoke', MG_KEY],
 ] as const;
 
 export interface InputHooks {

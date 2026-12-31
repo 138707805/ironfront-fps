@@ -5,7 +5,7 @@ import type { WeaponId } from './core/weapons';
 
 type Curve = [time: number, value: number][];
 /** 끊기지 않고 이어지는 소리들. 모두 LoopBank가 만들고 없앤다. */
-type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | 'chopper' | 'fpv' | 'mine' | 'jamgun' | `props-${PropKind}`;
+type LoopName = 'raid' | 'buzz' | 'jam' | 'jet' | 'burner' | 'vulcan' | 'motor' | 'gale' | 'lamp' | 'blaze' | 'blades' | 'chopper' | 'fpv' | 'mine' | 'jamgun' | 'truck' | `props-${PropKind}`;
 /** 프로펠러가 달린 것들. 넷이 어긋나 도는 폭격기, 둘인 수송기, 하나인 전투기. */
 export type PropKind = 'bomber' | 'transport' | 'fighter';
 const PROPS: Record<PropKind, { notes: readonly number[]; beat: number; cut: number; vol: number }> = {
@@ -486,6 +486,36 @@ export class Sound {
     const at = this.ctx!.currentTime;
     b.out.gain.setTargetAtTime(0.02 + 0.07 * near, at, 0.12);
     for (const [o, k] of b.knobs) o.frequency.setTargetAtTime((150 + 170 * rev) * k, at, 0.18);
+  }
+  /** 전술 차량: 디젤 기관의 으르렁거림과 흙길을 구르는 바퀴. k 0..1은 빠르기, null이면 끈다. */
+  truck(k: number | null): void {
+    const v = this.setVoice('truck', k === null ? 0 : 0.16 + 0.16 * k, 0.12, (c, out) => {
+      const low = c.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 420;
+      low.connect(out);
+      const tones = [0.6, 0.45, 0.3].map((g) => {
+        const o = c.createOscillator();
+        o.type = 'sawtooth';
+        const a = c.createGain();
+        a.gain.value = g;
+        o.connect(a).connect(low);
+        o.start();
+        return o;
+      });
+      const road = c.createGain();
+      road.gain.value = 0;
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 620;
+      band.Q.value = 0.6;
+      this.bed(c).connect(band).connect(road).connect(out);
+      return { tones, road };
+    });
+    if (!v || k === null) return;
+    const at = this.ctx!.currentTime;
+    v.tones.forEach((o, i) => o.frequency.setTargetAtTime([41, 62.3, 83][i]! * (1 + 1.1 * k), at, 0.16));
+    v.road.gain.setTargetAtTime(0.7 * k, at, 0.15);
   }
   /** 헬기: 넓은 날이 공기를 때리는 박자와 엔진의 낮은 울림. near 0..1, 0이면 끈다. */
   chopper(near: number): void {
@@ -1056,6 +1086,15 @@ export class Sound {
     this.hiss(o, t, 0.34, 'bandpass', [[0, 1300], [0.3, 2600]], 0.5, 1.4, 0.2);
     this.hiss(o, t + 0.32, 0.3, 'lowpass', [[0, 2400], [0.28, 160]], 1.1, 0.8, 0.012);
     this.tone(o, t + 0.32, 0.26, 'sine', [[0, 105], [0.24, 38]], 1.1);
+  }
+  /** 주 낙하산이 찢긴다: 터지는 천과 끊어져 튀는 줄 */
+  tear(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.95, 0, 0.3);
+    for (let i = 0; i < 6; i++) this.hiss(o, t + i * 0.05, 0.07, 'bandpass', [[0, 1500 + i * 420], [0.06, 900]], 0.9, 1.3);
+    this.hiss(o, t + 0.3, 0.5, 'lowpass', [[0, 3000], [0.45, 260]], 0.9, 0.8, 0.01);
+    for (const [d, f] of [[0.34, 1500], [0.52, 1180], [0.8, 1720]] as const) this.tone(o, t + d, 0.16, 'triangle', [[0, f], [0.14, f * 0.3]], 0.35, 0.002);
   }
   /** 사람이 땅에 닿는 쿵 */
   thud(dist: number, pan: number): void {

@@ -7,7 +7,7 @@ import type { MissionEnd, SkyMission } from './missions/base';
 import { CtFront } from './missions/ct';
 import { DefenseFront } from './missions/defense';
 import { StealthFront, TelFront } from './missions/infil';
-import { idleMountain } from './missions/mountain';
+import { idleHalo, idleMount, idleMountain } from './missions/mountain';
 import { StrikeFront } from './missions/strike';
 import { TrenchFront } from './missions/trench';
 import { statRows, SpecialSheet } from './ui/special';
@@ -159,6 +159,12 @@ export class SpecialOps {
   }
   mountain() {
     return this.peak?.mountain() ?? idleMountain();
+  }
+  halo() {
+    return this.peak?.halo() ?? idleHalo();
+  }
+  mount() {
+    return this.peak?.mount() ?? idleMount();
   }
   /** 산악 작전을 처음부터: 카드에서도, 싸우는 중에도 */
   again(): boolean {

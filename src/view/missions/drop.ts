@@ -10,6 +10,7 @@ import { Nests } from '../nests';
 import { Chutes, chuteGeo, clothOf, Discs, dollGeo, farChuteGeo, farTransportGeo, Fleet, PROPS, specChuteGeo, specTransportGeo, Swarm, type Pose } from '../planes';
 import { LandDisc } from '../sky';
 import { beamMaterial, glow } from '../searchlights';
+import { bake } from './cabin';
 
 const BEAM = 330;
 /** 함께 뛰는 분대: 나와의 거리와 높이 차. 착지하면 둘레에 모인다. */
@@ -42,21 +43,6 @@ function cabinGeo(): THREE.BufferGeometry {
   b.b(1.12, 1.62, -0.76, 0.2, 0.46, 0.1, 0x25292b);
   return b.build();
 }
-/** 벽등 아래의 명암과 그늘을 꼭짓점 색에 곱한다 */
-function bake(g: THREE.BufferGeometry, lamps: readonly { at: Vec3; k: number }[], base: number): THREE.BufferGeometry {
-  const [p, n, c] = [g.getAttribute('position'), g.getAttribute('normal'), g.getAttribute('color')] as THREE.BufferAttribute[] as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
-  for (let i = 0; i < p.count; i++) {
-    let l = base;
-    for (const { at, k } of lamps) {
-      const [x, y, z] = [at.x - p.getX(i), at.y - p.getY(i), at.z - p.getZ(i)];
-      const d = Math.hypot(x, y, z) || 1;
-      l += (k * Math.max(0.12, (x * n.getX(i) + y * n.getY(i) + z * n.getZ(i)) / d)) / (0.5 + d * d * 0.55);
-    }
-    c.setXYZ(i, c.getX(i) * l, c.getY(i) * l, c.getZ(i) * l);
-  }
-  return g;
-}
-
 const RED = new THREE.Color(1, 0.36, 0.28);
 const GREEN = new THREE.Color(0.1, 0.62, 0.5);
 /** 신호등 알의 색. 번짐 뒤에도 빛깔이 남게 진하다. */

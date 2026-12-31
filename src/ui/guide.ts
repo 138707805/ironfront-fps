@@ -23,9 +23,9 @@ export class GuideUi {
   /** live: 손으로 움직이는 중(장면이 흐르거나 멈춘 동안이 아님) */
   update(dt: number, live: boolean, afloat: boolean): void {
     const { classList, dataset } = document.body;
-    const { sky, view, sub, mountain, ct } = dataset;
+    const { sky, view, sub, mountain, halo, ct } = dataset;
     // 멈춘 동안에도 어느 자리인지는 알아야 일시정지 창에 적는다
-    const id = guideOf({ afloat, sky, view, sub, mountain }, !!ct);
+    const id = guideOf({ afloat, sky, view, sub, mountain, halo }, !!ct);
     if (id !== this.id) {
       this.id = id;
       this.line.textContent = id ? GUIDES[id] : '';
