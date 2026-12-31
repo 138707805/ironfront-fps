@@ -41,6 +41,7 @@ import { squadOf, type OrderType } from './core/squad';
 import { recoilKick } from './core/weapons';
 import { Sound } from './audio';
 import { Input } from './input';
+import { FULL_KEY, KeyLock } from './keylock';
 import { BRIEFING, DAWN, FIELD_PLACES, PLACES, RADIO, TAGLINE, TIDE, type ActNo, type CodexTab, type Place, type RadioKind, type Stage12No } from './story';
 import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import type { CampaignTab } from './ui/campaign12';
@@ -183,6 +184,8 @@ export class Game {
   private readonly guide = new GuideUi(new TipClock(readTips(load(TIPS_KEY)), (raw) => save(TIPS_KEY, raw)));
   private readonly tip = new RotateTip(load(KEY.tip) === 'off', () => save(KEY.tip, 'off'));
   private readonly tactics: Tactics;
+  /** 전체화면과 자판 잠금 (Ctrl+W 방어) */
+  private readonly keylock = new KeyLock(load(FULL_KEY) !== 'off');
   /** 고른 부착물. Sim과 함께 보므로 바꾸면 다음 스폰부터 달린다. */
   private readonly fitting = readFitting(load(KEY.fitting));
   envId: EnvId = readEnv(load(KEY.env));
@@ -319,6 +322,8 @@ export class Game {
 
     this.input = new Input(canvas, {
       playing: () => this.phase === 'playing' && !this.panels.equipping && !this.landing.active && !this.cut,
+      fighting: () => this.phase === 'playing',
+      grab: () => void (this.phase === 'playing' && this.keylock.hold()),
       seated: () => this.manned || this.six.airdrop.mounted || this.six.ops.trench.piloting,
       zoom: () => Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((fitFov(BASE_FOV, this.camera.aspect) * Math.PI) / 360),
       pause: () => this.pause(),
@@ -522,6 +527,17 @@ export class Game {
     }));
     addEventListener('pointerdown', () => this.setAssist(this.assist));
     this.setAssist(null);
+    document.body.classList.toggle('lockable', this.keylock.supported);
+    const full = document.querySelector<HTMLElement>('.js-full')!;
+    const showFull = (): void => full.setAttribute('aria-pressed', String(this.keylock.wanted));
+    showFull();
+    full.addEventListener('click', () => {
+      this.sound.start();
+      this.sound.ui();
+      this.keylock.wanted = !this.keylock.wanted;
+      save(FULL_KEY, this.keylock.wanted ? 'on' : 'off');
+      showFull();
+    });
     on('pause-autofire', () => this.setAutoFire(!this.autoFire));
     this.setAutoFire(this.autoFire);
     // 어떤 입력이든 첫 사용자 동작에서 오디오를 깨운다
@@ -868,6 +884,7 @@ export class Game {
     if (this.sim.player.alive || this.manned) this.input.lock();
   }
   toTitle(): void {
+    void this.keylock.free();
     this.six.leave();
     this.tide.leave();
     this.landing.reset();
@@ -1062,7 +1079,7 @@ export class Game {
     r.render(this.world.scene, this.camera);
     if (this.phase === 'playing' || paused) {
       const s = this.input.state;
-      this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && s.mz > 0.3 && !s.fire && !s.ads && !this.shooting);
+      this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && (s.mz > 0.3 || !!s.dash) && !s.fire && !s.ads && !this.shooting);
       this.input.look.x = this.input.look.y = 0;
       if (!landing.active && !manned && !this.piloting && !six.ops.trench.holding) {
         r.clearDepth();

@@ -316,7 +316,8 @@ kbd {
 .toggle[aria-pressed="true"] i::after {
   translate: 18px 0;
 }
-body:not(.touch) .js-assist {
+body:not(.touch) .js-assist,
+body:is(.touch, :not(.lockable)) .js-full {
   display: none;
 }
 @keyframes rise {

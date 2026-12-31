@@ -1,3 +1,4 @@
+import { Dash } from './core/dash';
 import { clamp, wrapAngle } from './core/math';
 import { idleInput, SPAWN_IDS, type PlayerInput, type SpawnId } from './core/sim';
 import { orderOfKey, ORDERS } from './core/squad';
@@ -12,6 +13,8 @@ const MAX_PITCH = 1.5;
 export const MG_KEY = 'KeyE';
 /** 전투기 부스트 단추도 PC의 이 키로 친다 */
 export const BOOST_KEY = 'ShiftLeft';
+/** 비행 감속. Ctrl은 W와 함께 누르면 탭이 닫혀서 쓰지 않는다. */
+export const BRAKE_KEY = 'KeyC';
 
 /** 투척무기 고르기. 연막탄만 던지던 때의 이름을 그대로 쓴다. */
 export const SMOKE_KEY = 'Digit5';
@@ -39,6 +42,10 @@ const KEYS_OF = [
 
 export interface InputHooks {
   playing(): boolean;
+  /** 전투가 벌어지는 중인지. 상륙 대본과 컷신도 든다. */
+  fighting(): boolean;
+  /** 손으로 눌러 전투에 들어왔다. 전체화면과 자판 잠금을 걸 때다. */
+  grab(): void;
   /** 포나 조종석에 앉아 있는지 */
   seated(): boolean;
   /** 현재 배율 (ADS일수록 작아져 감도도 함께 줄어든다) */
@@ -80,6 +87,8 @@ export class Input {
   readonly taps = new Set<string>();
   touch = matchMedia('(pointer: coarse)').matches;
   private readonly keys = new Set<string>();
+  /** W·A·S·D 두 번 연타 */
+  private readonly dash = new Dash();
   private stick = { x: 0, y: 0 };
   private wasLocked = false;
   private lockedAt = 0;
@@ -113,6 +122,8 @@ export class Input {
     const { yaw, pitch } = this.state;
     Object.assign(this.state, idleInput(), { yaw, pitch });
     this.keys.clear();
+    this.dash.clear();
+    this.state.dash = false;
     this.taps.clear();
     for (const k of Object.keys(this.pressed) as (keyof typeof this.pressed)[]) this.pressed[k] = false;
     this.stick = { x: 0, y: 0 };
@@ -131,7 +142,8 @@ export class Input {
   }
 
   lock(): void {
-    if (this.touch || document.pointerLockElement === this.canvas) return;
+    if (this.touch) return;
+    if (document.pointerLockElement === this.canvas) return this.hooks.grab();
     // 거부돼도(보안 정책, ESC 직후 재요청 제한) 잠금 없이 계속 플레이할 수 있다
     try {
       const r = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
@@ -139,6 +151,7 @@ export class Input {
     } catch {
       /* 미지원 환경 */
     }
+    this.hooks.grab();
   }
 
   /** 방아쇠를 당기거나 던지면 투척무기 선택은 끝난다 */
@@ -156,7 +169,8 @@ export class Input {
     const s = this.state;
     s.mx = clamp(k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + this.stick.x, -1, 1);
     s.mz = clamp(k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - this.stick.y, -1, 1);
-    s.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Math.hypot(this.stick.x, this.stick.y) > 0.94;
+    s.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Math.hypot(this.stick.x, this.stick.y) > 0.94 || this.dash.on;
+    s.dash = this.dash.on;
   }
 
   private keyboard(): void {
@@ -173,12 +187,13 @@ export class Input {
       this.keys.add(e.code);
       if (!e.repeat) {
         this.taps.add(e.code);
+        this.dash.press(e.code, performance.now());
         if (e.code === 'Space') {
           s.jump = true;
           // 앉아서 쏘는 자리에서만 방아쇠를 겸한다. 서서 싸울 때는 뛰기만 한다.
           if (this.hooks.seated()) this.pressed.fire = true;
         }
-        else if (e.code === 'KeyC' || e.code === 'ControlLeft') s.slide = true;
+        else if (e.code === 'KeyC') s.slide = true;
         else if (e.code === 'KeyR') s.reload = true;
         else if (e.code === 'KeyG') this.lob();
         else if (e.code === 'KeyX') this.hooks.panel(!this.hooks.ordering());
@@ -211,6 +226,7 @@ export class Input {
     addEventListener('keyup', (e) => {
       if (e.code === 'Tab' && this.hooks.playing()) this.hooks.scoreboard(false);
       this.keys.delete(e.code);
+      this.dash.release(e.code);
       this.axes();
     });
     addEventListener('blur', () => {
@@ -219,9 +235,11 @@ export class Input {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.hooks.playing()) this.hooks.pause();
     });
-    // Ctrl(슬라이딩)+W(전진)는 브라우저가 탭 닫기로 처리하므로 그 순간에만 확인창을 띄운다
+    // 전투 중에 탭이 닫히려 하면 무엇을 눌렀든 한 번 묻는다
     addEventListener('beforeunload', (e) => {
-      if (this.hooks.playing() && this.keys.has('ControlLeft')) e.preventDefault();
+      if (!this.hooks.fighting()) return;
+      e.preventDefault();
+      e.returnValue = '';
     });
   }
 

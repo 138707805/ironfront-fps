@@ -5,7 +5,7 @@ import { DUEL, Dogfight, type Craft, type DuelEvent } from '../core/dogfight';
 import { CLEAR } from '../core/environment';
 import { angleOf, anglesTo, gap, sub } from '../core/flight';
 import { clamp, damp, dirFromAngles, lerp, mulberry32, wrapAngle } from '../core/math';
-import { BOOST_KEY } from '../input';
+import { BOOST_KEY, BRAKE_KEY } from '../input';
 import { CAMPAIGN10, type Scene } from '../story';
 import { DuelUi } from '../ui/missions';
 import { setAir } from '../view/atmosphere';
@@ -92,7 +92,7 @@ export class DuelFront extends SkyMission<DuelView> {
       if (look.x || look.y || bank) this.pilot = null;
       if (bank) state.yaw = wrapAngle(state.yaw - bank * DUEL.yawRate * 1.1 * dt);
       if (!this.pilot) g.point(state.yaw, state.pitch);
-      const lever = Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown', 'ControlLeft', 'ControlRight'));
+      const lever = Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown', BRAKE_KEY));
       g.throttle = clamp(g.throttle + (lever * dt) / LEVER, 0, 1);
     }
     look.x = look.y = 0;

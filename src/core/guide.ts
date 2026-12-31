@@ -16,34 +16,36 @@ export type GuideId =
 
 const FOOT = 'WASD 이동 · Shift 달리기 · C 숙이기 · Space 점프 · R 재장전';
 const THROW = 'G 수류탄 · 5 투척 선택';
-const DOOR = `${FOOT} · E 문/탑승 · ${THROW} · Q 문 당기기 · F 브리칭 · B 발차기`;
+/** W·A·S·D를 두 번 두드려도 달린다 (core/dash) */
+const DASH = 'WASD 두 번 질주';
+const DOOR = `${FOOT} · E 문/탑승 · ${THROW} · Q 문 당기기 · F 브리칭 · B 발차기 · ${DASH}`;
 const SIGHT = '조준 마우스 · 발사 좌클릭/Space · 쌍안경 우클릭 · Esc 일시정지';
 /** 자리마다의 한 줄. 그 자리에서 듣는 글쇠만 적는다. */
 export const GUIDES: Readonly<Record<GuideId, string>> = {
-  infantry: `${FOOT} · ${THROW} · X 분대 명령 · V 정찰 드론 · F 지원/탑승`,
+  infantry: `${FOOT} · ${THROW} · X 분대 명령 · V 정찰 드론 · F 지원/탑승 · ${DASH}`,
   boat: '둘러보기 마우스 · 숙이기 C · 펌프 Space · 건너뛰기 Enter',
   naval: '조준 마우스 · 발사 좌클릭/Space · 확대 우클릭 · Esc 일시정지',
   aa: '조준 마우스 · 연사 좌클릭/Space · Esc 일시정지',
   tank: '전진·후진 W S · 회전 A D · 주포 좌클릭/Space · 망원+기관총 우클릭 · 기관총 E · Esc 일시정지',
-  airdrop: `${FOOT} · ${THROW} · E 대공포 탑승`,
+  airdrop: `${FOOT} · ${THROW} · E 대공포 탑승 · ${DASH}`,
   aagun: '탑승 E · 발사 좌클릭/Space · 내리기 E · 조준 마우스 · Esc 일시정지',
   bomber: '조준 마우스 · 연사 좌클릭/Space · Esc 일시정지',
   drop: '강하 Space · 낙하산 WASD · 둘러보기 마우스 · Esc 일시정지',
-  ground: `${FOOT} · ${THROW} · 1~4 무기`,
-  dogfight: '기총 좌클릭/Space · 속도 W S · 선회 A D · 부스트 Shift · 감속 Ctrl · Esc 일시정지',
+  ground: `${FOOT} · ${THROW} · 1~4 무기 · ${DASH}`,
+  dogfight: '기총 좌클릭/Space · 속도 W S · 선회 A D · 부스트 Shift · 감속 C · Esc 일시정지',
   modern: '기총 Space · 미사일 E · 플레어 F · 부스트 Shift · Esc 일시정지',
-  antitank: '로켓 좌클릭 · 조준경 우클릭/V · 재장전 R · 자폭 드론 6 · 지뢰 7 · 투척 G · Shift 달리기 · C 숙이기',
+  antitank: '로켓 좌클릭 · 조준경 우클릭/V · 재장전 R · 자폭 드론 6 · 지뢰 7 · 투척 G · Shift 달리기 · WASD 두 번 질주 · C 숙이기',
   atkdrone: '조종 마우스 · 돌진 좌클릭/Space · 복귀 6 · Esc 일시정지',
   cqb: DOOR,
   ct: `${DOOR} · N 투시경`,
-  trench: '재머 J · 산탄총 4 · 넷건 3 · 공격 드론 V · 요격기 T · 방어포 K · 재장전 R · C 숙이기 · Shift 달리기',
+  trench: '재머 J · 산탄총 4 · 넷건 3 · 공격 드론 V · 요격기 T · 방어포 K · 재장전 R · C 숙이기 · Shift 달리기 · WASD 두 번 질주',
   fpv: '조종 WASD/마우스 · 기폭 Space · Esc 일시정지',
   defense: '연사 좌클릭/Space · 엄폐 E · 요격탄 Q · 철우산 R · 자동 전환 T · Esc 일시정지',
   'strike-1': SIGHT,
   'strike-2': SIGHT,
   'strike-3': SIGHT.replace('발사', '일제 발사'),
-  'special-op-stealth': `${FOOT} · E 제압/설치/탑승 · ${THROW}`,
-  'special-op-tel': `${FOOT} · E 제압/탑승 · 우클릭 조준 · ${THROW}`,
+  'special-op-stealth': `${FOOT} · E 제압/설치/탑승 · ${THROW} · ${DASH}`,
+  'special-op-tel': `${FOOT} · E 제압/탑승 · 우클릭 조준 · ${THROW} · ${DASH}`,
   'mountain-drop': '활공 WASD · 감속 Space · 둘러보기 마우스 · Esc 일시정지',
 };
 export const GUIDE_IDS = Object.keys(GUIDES) as GuideId[];

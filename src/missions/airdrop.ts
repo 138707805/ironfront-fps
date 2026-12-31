@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { extra, KNEEL } from '../beach';
 import { burstSize, contactsOf, FAR_PACE, FAR_SPECS, farBattery, FarCall, farCall, markOf, magnet, planesOf, type AaLead, type FarContact } from '../core/aafar';
-import { AA_KINDS, AA_POSTS, AA_SPECS, AaPlayer, rangeOf, type AaEvent, type AaKind, type AaNo, type AaTarget } from '../core/aaplayer';
+import { AA_KINDS, AA_POSTS, AA_SPECS, AaPlayer, mouthOfPost, rangeOf, type AaEvent, type AaKind, type AaNo, type AaTarget } from '../core/aaplayer';
 import { AIRDROP, AirdropMission, type AirdropEvent } from '../core/airdrop';
 import { GUNS, type BatteryEvent } from '../core/battery';
 import { anglesTo, gap } from '../core/flight';
@@ -44,7 +44,6 @@ export class AirdropFront extends SkyMission<AirdropView> {
   private call = new FarCall();
   /** 88mm 탄이 꼬리 연기를 남기는 박자 */
   private wakeT = 0;
-  private readonly rounds = GUNS.map(() => 0);
   /** 포좌 곁에서 탄약을 대는 병사 */
   readonly cast: readonly Figure[] = GUNS.map(({ x, z }, i) => ({ ...extra(980 + i, 'ally', { x: x + 0.3, y: 0, z: z + (i % 2 ? -1.75 : 1.75) }, KNEEL), pitch: 0.2 }));
   private windT = 0;
@@ -229,7 +228,9 @@ export class AirdropFront extends SkyMission<AirdropView> {
       case 'shot': {
         const kind = AA_KINDS[e.gun]!;
         const jolt = JOLT[kind];
-        view?.shoot(e.gun, e.barrel, muzzle);
+        view?.shoot(e.gun, e.barrel);
+        const at = mouthOfPost(e.gun, e.barrel, aa.yaw, aa.pitch);
+        muzzle.set(at.x, at.y, at.z);
         fx.muzzle(muzzle, kind === 'flak88' ? 10 : 3.4, 6);
         // 총구 앞으로 뿜는 불길. 예광탄은 화면 모듈이 탄의 실제 자리에 그린다.
         const far = Math.hypot(e.to.x - muzzle.x, e.to.y - muzzle.y, e.to.z - muzzle.z);
@@ -286,13 +287,12 @@ export class AirdropFront extends SkyMission<AirdropView> {
     const { sound, fx } = game;
     if (!view) return;
     if (e.t === 'shot') {
-      const n = this.rounds[e.gun]!++;
-      view.fired(e.gun);
-      view.muzzle(e.gun, n % 2, muzzle);
+      view.fired(e.gun, e.side);
+      muzzle.set(e.from.x, e.from.y, e.from.z);
       fx.muzzle(muzzle, 2.4, 0);
       fx.tracerLine(muzzle, e.to, GUNS[e.gun]!.tracer, 2.6);
       // 네 문이 함께 쏘아도 소리가 뭉치지 않게 두 발에 한 번만 낸다
-      if (n % 2) sound.pillbox(...game.distPan(muzzle.x, muzzle.y, muzzle.z));
+      if (e.side) sound.pillbox(...game.distPan(muzzle.x, muzzle.y, muzzle.z));
       if (e.burst) this.flak(e.to, 0.62);
       return;
     }

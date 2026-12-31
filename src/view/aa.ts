@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AA, PLANES, type AntiAir, type PlaneKind } from '../core/aa';
 import { TRACE_FAR, traceWidth } from '../core/aafar';
-import { AA_SPECS, type AaRound } from '../core/aaplayer';
+import { AA_KINDS, AA_POSTS, AA_SEAT, mouthOfPost, type AaNo, type AaRound } from '../core/aaplayer';
 import { clamp } from '../core/math';
 import { GeoBuilder } from './build';
 
@@ -227,20 +227,25 @@ export class Tracers {
     };
     [this.glow, this.core] = [make(0.5), make(1)];
   }
-  update(rounds: readonly AaRound[], eye: THREE.Vector3, from: { x: number; y: number; z: number }): void {
+  update(rounds: readonly AaRound[], eye: THREE.Vector3): void {
     let n = 0;
     for (const r of rounds) {
       if (n >= TRACES) break;
       const t = TRACE_FAR[r.kind];
-      const flown = Math.hypot(r.x - from.x, r.y - from.y, r.z - from.z);
-      if (flown < 3) continue;
-      // 탄은 눈에서 떠나지만 줄기는 총구에서 뻗어, 멀어지며 조준선으로 모인다
+      // 쏜 포의 총구에서 뻗는다. 내리거나 다른 포로 옮겨 앉아도 날던 줄기의 뿌리는 그대로다.
+      const gun = AA_KINDS.indexOf(r.kind) as AaNo;
+      const post = AA_POSTS[gun]!;
+      const flown = Math.hypot(r.x - post.x, r.y - AA_SEAT.eye, r.z - post.z);
       dir.set(r.vx, r.vy, r.vz).normalize();
-      const [bx, by] = AA_SPECS[r.kind].barrels[r.barrel]!;
-      up.set(-dir.z, 0, dir.x).normalize().multiplyScalar(bx * 1.6).setY(by - 0.8);
-      const at = (out: THREE.Vector3, d: number): THREE.Vector3 => out.set(from.x, from.y, from.z).addScaledVector(dir, d).addScaledVector(up, Math.max(0, 1 - d / 620));
+      const m = mouthOfPost(gun, r.barrel, Math.atan2(-dir.x, -dir.z), Math.asin(dir.y));
+      up.set(m.x - post.x, m.y - AA_SEAT.eye, m.z - post.z);
+      const out = up.dot(dir);
+      if (flown < out + 1) continue;
+      // 탄은 눈에서 떠나지만 줄기는 총구에서 뻗어, 멀어지며 조준선으로 모인다
+      up.addScaledVector(dir, -out);
+      const at = (v: THREE.Vector3, d: number): THREE.Vector3 => v.set(post.x, AA_SEAT.eye, post.z).addScaledVector(dir, d).addScaledVector(up, Math.max(0, 1 - (d - out) / 620));
       const far = at(pos, flown).distanceTo(eye);
-      const long = Math.min(flown - 2, t.length + far * 0.08);
+      const long = Math.min(flown - out, t.length + far * 0.08);
       quat.setFromUnitVectors(ahead, side.copy(pos).sub(at(tail, flown - long)).normalize());
       for (const [mesh, base, color] of [[this.core, t.core, t.color], [this.glow, t.glow, t.halo]] as const) {
         const w = traceWidth(base, far);

@@ -2,6 +2,7 @@ import { GUN_Y } from './battery';
 import { LINE_X } from './fieldmap';
 import { anglesTo, flyRound, gap, leadOf, type Mover, type Round } from './flight';
 import { clamp, dirFromAngles, mulberry32, type Vec3 } from './math';
+import { MOUTH, mouthOf, PIT, TUBE, type Tube } from './muzzle';
 import { rayWorld, type Solid } from './solids';
 
 /** 제5막에서 플레이어가 직접 앉는 대공포 세 문. 아군 포대(battery.ts)와는 따로 돈다. */
@@ -43,6 +44,14 @@ export const AA_POSTS: readonly { readonly x: number; readonly z: number; readon
   { x: LINE_X - 4.4, z: 4.4, exit: { x: LINE_X - 1.5, z: 4.4 } },
   { x: LINE_X - 0.6, z: 16.5, exit: { x: LINE_X - 0.6, z: 13.6 } },
 ];
+/** 플레이어 포의 총열. 총열은 축 아래에 달려 있어, 굵게 키운 만큼 들어 올린다. */
+export function tubeOfPost(gun: AaNo, barrel: number): Tube {
+  const [w, l] = TUBE[gun]!;
+  const [x, y] = AA_SPECS[AA_KINDS[gun]!].barrels[barrel]!;
+  return { x, y: y - MOUTH.y * (w - PIT.scale), w, l };
+}
+/** 플레이어 포의 총구 */
+export const mouthOfPost = (gun: AaNo, barrel: number, yaw: number, pitch: number): Vec3 => mouthOf(AA_POSTS[gun]!, yaw, pitch, tubeOfPost(gun, barrel));
 export const AA_SEAT = {
   /** 이 안에 서면 탈 수 있다 */
   reach: 4.2,

@@ -111,6 +111,8 @@ export interface PlayerInput {
   yaw: number;
   pitch: number;
   sprint: boolean;
+  /** W·A·S·D 두 번 연타로 달리는 중. 옆과 뒤로도 달린다. */
+  dash?: boolean;
   fire: boolean;
   ads: boolean;
   /** 아래는 한 번만 소비되는 펄스 */
@@ -670,7 +672,7 @@ export class Sim {
     const g = p.loadout;
     if (g.update(dt) === 'reloaded') this.events.push({ t: 'reloaded' });
 
-    const sprint = i.sprint && i.mz > 0.3 && !i.fire && !i.ads;
+    const sprint = i.sprint && (i.mz > 0.3 || (!!i.dash && Math.hypot(i.mx, i.mz) > 0.3)) && !i.fire && !i.ads;
     const cos = Math.cos(i.yaw);
     const sin = Math.sin(i.yaw);
     let mx = i.mx;
