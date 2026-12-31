@@ -8756,7 +8756,7 @@ body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
     top: calc(262px + var(--st));
   }
   body[data-mountain][data-sky] #special-hud .msg {
-    top: calc(304px + var(--st));
+    top: calc(298px + var(--st));
   }
 }
 @media (max-height: 480px) {
@@ -9768,7 +9768,7 @@ body:has(#mount-offzone:not([hidden])) #timing-tip {
     height: 100px;
   }
   #mount-offzone {
-    top: calc(244px + var(--st));
+    top: calc(238px + var(--st));
   }
 }
 @media (max-height: 480px) {
@@ -10660,4 +10660,50 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
 }
 .ops.naval .stages {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+
+/* 제6막 세로 화면: 편대 사수 줄이 늘어난 칸 아래로 권유와 알림이 한 줄씩 내려선다 */
+@media (max-width: 760px) and (min-height: 481px) {
+  [data-view="bomber"] #rotate-tip {
+    top: calc(104px + var(--st));
+  }
+  [data-view="bomber"]:has(#hud) #banner {
+    top: calc(212px + var(--st));
+  }
+}
+/* 제6막 가로 화면: 과열 막대와 알림 사이를 띄운다 */
+@media (max-height: 480px) {
+  body.touch[data-view="bomber"] #banner {
+    bottom: calc(56px + var(--sb));
+  }
+}
+/* 제7막: 안내나 착지 결과가 떠 있는 동안 알림은 그 아래에 선다 */
+@media (min-width: 761px) and (min-height: 481px) {
+  [data-view="drop"]:has(#drop-hud .msg.show) #banner {
+    top: calc(178px + var(--st));
+  }
+}
+@media (max-height: 480px) {
+  body.touch:has(#drop-hud .result.show):has(#hud) #banner {
+    top: calc(124px + var(--st));
+  }
+  /* 안내 글이 떠 있는 동안에는 낙하점의 거리표를 접는다. 괄호는 남는다. */
+  #drop-hud:has(.hint:not(:empty)) #drop-mark b {
+    visibility: hidden;
+  }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  /* 처치 기록 석 줄과 알림 사이 */
+  body:not([data-view]) #drop-hud .result {
+    top: calc(270px + var(--st));
+  }
+}
+/* 상륙 직후 세로 화면: 엄폐 안내가 떠 있는 동안 처치 기록은 한 줄만 둔다 */
+@media (max-width: 760px) and (min-height: 481px) {
+  #landing-cover {
+    top: calc(262px + var(--st));
+  }
+  body:has(#landing-cover:not([hidden])) #killfeed li:nth-child(n + 2) {
+    display: none;
+  }
 }

@@ -262,3 +262,13 @@ describe('놓친 탄두', () => {
     expect(g.intercept()).toBe(false);
   });
 });
+
+describe('README', () => {
+  const readme = read('README.md');
+  const part = readme.slice(readme.indexOf('## v0.19.0에서 바뀐 것'));
+  it('이번 판의 절이 지난 판 뒤에 붙는다', () => expect(readme.indexOf('## v0.19.0에서 바뀐 것')).toBeGreaterThan(readme.indexOf('## v0.18.0에서 바뀐 것')));
+  it('적어 둔 훅과 이름표가 실제로 있다', () => {
+    for (const [, name] of part.matchAll(/`(naval[A-Z]\w+|halo[A-Z]\w+|landing[A-Z]\w+|mountainDrive|bomberGunners|atkDroneShot|atkGuard)\(/g)) expect(src_game_ts, name).toMatch(new RegExp(`\\n    ${name}: \\(`));
+    for (const id of ['naval-op-1', 'navalop-hud', 'naval-countdown', 'halo-altimeter', 'landing-hull', 'way-chip']) expect(part).toContain(id);
+  });
+});
