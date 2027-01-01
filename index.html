@@ -797,6 +797,7 @@
           <div id="mp-setup" class="mp-setup" data-testid="mp-setup" hidden>
             <div role="group" aria-labelledby="mp-map-title"><h3 id="mp-map-title">맵 <small id="mp-map-note" data-testid="mp-map-note"></small></h3><div class="mp-picks"><button id="mp-map-yard" class="btn mp-pick" data-testid="mp-map-yard" type="button" aria-pressed="false"><b>참호 마당</b><small>48×48m · 저녁 · 보행로와 옆 참호</small></button><button id="mp-map-cross" class="btn mp-pick" data-testid="mp-map-cross" type="button" aria-pressed="false"><b>콘크리트 교차로</b><small>44×44m · 맑은 낮 · 2층 골조와 발코니</small></button></div></div>
             <div role="group" aria-labelledby="mp-op-title"><h3 id="mp-op-title">전술 모드 <small id="mp-op-note" data-testid="mp-op-note"></small></h3><div class="mp-picks ops"><button id="mp-op-beach" class="btn mp-pick" data-testid="mp-op-beach" type="button" aria-pressed="false"><b>상륙저지</b><small>64×64m · 새벽 해안 · 거점 사수</small></button><button id="mp-op-air" class="btn mp-pick" data-testid="mp-op-air" type="button" aria-pressed="false"><b>공수방어</b><small>68×68m · 고지 시가지 · 낙하 분대</small></button><button id="mp-op-at" class="btn mp-pick" data-testid="mp-op-at" type="button" aria-pressed="false"><b>탱크저지</b><small>72×72m · 돌파로 · 전차와 로켓</small></button></div></div>
+            <div role="group" aria-labelledby="mp-coop-title"><h3 id="mp-coop-title">협동 캠페인 <small id="mp-coop-note" data-testid="mp-coop-note"></small></h3><div class="mp-picks ops"><button id="mp-coop-coast" class="btn mp-pick" data-testid="mp-coop-coast" type="button" aria-pressed="false"><b>해안 상륙 돌파</b><small>56×56m · 새벽 해안 · 상륙과 증원 격퇴</small></button><button id="mp-coop-town" class="btn mp-pick" data-testid="mp-coop-town" type="button" aria-pressed="false"><b>도심 거점 탈환</b><small>60×60m · 흐린 낮 도심 · 광장까지 거점 둘</small></button><button id="mp-coop-armor" class="btn mp-pick" data-testid="mp-coop-armor" type="button" aria-pressed="false"><b>적 기갑 최종 방어선</b><small>64×64m · 황혼 기갑 방어선 · 지휘 전차 격파</small></button></div></div>
             <div role="group" aria-labelledby="mp-gun-title"><h3 id="mp-gun-title">무기</h3><div class="mp-picks guns"><button id="mp-gun-rifle" class="btn mp-pick" data-testid="mp-gun-rifle" type="button" aria-pressed="false"><b>돌격소총</b><small>균형 연사 · 중거리</small></button><button id="mp-gun-smg" class="btn mp-pick" data-testid="mp-gun-smg" type="button" aria-pressed="false"><b>기관단총</b><small>빠른 연사 · 근접</small></button><button id="mp-gun-shotgun" class="btn mp-pick" data-testid="mp-gun-shotgun" type="button" aria-pressed="false"><b>산탄총</b><small>아홉 알 · 코앞에서 폭발력</small></button><button id="mp-gun-dmr" class="btn mp-pick" data-testid="mp-gun-dmr" type="button" aria-pressed="false"><b>정밀소총</b><small>단발 고피해 · 2.6배 스코프</small></button><button id="mp-gun-pistol" class="btn mp-pick" data-testid="mp-gun-pistol" type="button" aria-pressed="false"><b>권총</b><small>가벼운 걸음 · 빠른 전환</small></button></div></div>
           </div>
           <p id="mp-hint" data-testid="mp-hint"></p>
@@ -832,6 +833,7 @@
         <button id="mp-order-assault" class="mp-act" data-testid="mp-order-assault" type="button" aria-label="돌격" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 9-14 9v-6l5-3-5-3Z"/></svg><span>돌격</span></button>
         <button id="mp-order-hold" class="mp-act" data-testid="mp-order-hold" type="button" aria-label="방어" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.500 8.500-8 11-4.500-2.500-8-6-8-11V5Z"/></svg><span>방어</span></button>
         <button id="mp-order-follow" class="mp-act" data-testid="mp-order-follow" type="button" aria-label="집결" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM10.500 2h3v3H16l-4 3.500L8 5h2.500ZM10.500 22v-3H8l4-3.500 4 3.500h-2.500v3ZM2 10.500h3V8l3.500 4L5 16v-2.500H2ZM22 10.500h-3V8l-3.500 4 3.500 4v-2.500h3Z"/></svg><span>집결</span></button>
+        <button id="mp-revive" class="mp-act" data-testid="mp-revive" type="button" aria-label="부활" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z"/></svg><span>부활</span></button>
       </div>
       <div id="mp-hud" data-testid="mp-hud">
         <div class="part mp-top"><b id="mp-team" data-testid="mp-team"></b><strong id="mp-score" data-testid="mp-score"></strong><span id="mp-timer" data-testid="mp-timer"></span></div>
@@ -850,12 +852,15 @@
         <p id="mp-squad" class="part" data-testid="mp-squad"></p>
         <div id="mp-tank-hud" class="part" data-testid="mp-tank-hud" hidden><b id="mp-tank-text"></b><em id="mp-tank-act"></em><i><u id="mp-tank-hp"></u></i><i><u id="mp-tank-gun"></u></i><span id="mp-tank-note"></span></div>
         <p id="mp-key-war" class="part" data-testid="mp-key-war">1 돌격 · 2 방어 · 3 집결 · E 전차 탑승·하차 · V 로켓 · Q·휠 무기 · 전차에서는 W·S 전진·후진, A·D 선회, 좌클릭 주포</p>
+        <div id="mp-coop" class="part" data-testid="mp-coop"><b id="mp-coop-text"></b><i><u id="mp-coop-bar"></u></i><span id="mp-coop-left"></span></div>
+        <p id="mp-down-ally" class="part" data-testid="mp-down-ally" role="status" hidden></p>
+        <p id="mp-key-coop" class="part" data-testid="mp-key-coop">E 부활·전차 탑승 · V 로켓 · Q·휠 무기 · 전차에서는 W·S 전진·후진, A·D 선회, 좌클릭 주포 · 쓰러지면 15초 안에 동료가 살려 줍니다</p>
       </div>
     </dialog>
 
     <dialog id="mp-pause" class="sheet mp-small" data-testid="mp-pause" role="dialog" aria-modal="true" aria-labelledby="mp-pause-title">
       <header><div><p class="kicker">다른 사람의 시간은 멈추지 않습니다</p><h2 id="mp-pause-title">일시정지</h2></div></header>
-      <div class="pages" tabindex="-1"><p class="mp-help desk">WASD 이동 · 마우스 시점 · 좌클릭 발사 · Esc 일시정지 · M 음소거</p><p class="mp-help hand">왼쪽 스틱 이동 · 오른쪽 화면 끌기 시점 · 발사 단추</p><p class="mp-help desk">우클릭 누르고 조준 · Space 점프 · C 앉기 · Shift 질주 · R 재장전 · G 수류탄 · 1~5 무기</p><p class="mp-help hand">조준은 누르고 있는 동안 · 점프 · 앉기 · 질주 · 재장전 · 수류탄 · 무기 단추</p><p class="mp-help desk">전술 모드: 1 돌격 · 2 방어 · 3 집결 · E 전차 탑승과 하차 · V 로켓 · Q나 휠로 무기 바꾸기</p><p class="mp-help hand">전술 모드: 돌격 · 방어 · 집결 단추로 분대 지휘 · 전차 곁에서 탑승 · 로켓 단추</p></div>
+      <div class="pages" tabindex="-1"><p class="mp-help desk">WASD 이동 · 마우스 시점 · 좌클릭 발사 · Esc 일시정지 · M 음소거</p><p class="mp-help hand">왼쪽 스틱 이동 · 오른쪽 화면 끌기 시점 · 발사 단추</p><p class="mp-help desk">우클릭 누르고 조준 · Space 점프 · C 앉기 · Shift 질주 · R 재장전 · G 수류탄 · 1~5 무기</p><p class="mp-help hand">조준은 누르고 있는 동안 · 점프 · 앉기 · 질주 · 재장전 · 수류탄 · 무기 단추</p><p class="mp-help desk">전술 모드: 1 돌격 · 2 방어 · 3 집결 · E 전차 탑승과 하차 · V 로켓 · Q나 휠로 무기 바꾸기</p><p class="mp-help hand">전술 모드: 돌격 · 방어 · 집결 단추로 분대 지휘 · 전차 곁에서 탑승 · 로켓 단추</p><p class="mp-help desk">협동 캠페인: 쓰러진 동료 곁에서 E 부활 · E 전차 탑승과 하차 · V 로켓 · 1~5와 Q로 무기 바꾸기</p><p class="mp-help hand">협동 캠페인: 쓰러진 동료 곁에서 부활 단추 · 전차 곁에서 탑승 · 로켓 단추</p></div>
       <footer>
         <button id="mp-pause-quit" class="btn" data-testid="mp-pause-quit" type="button">나가기</button>
         <button id="mp-resume" class="btn main" data-testid="mp-resume" type="button" autofocus>계속</button>
@@ -864,10 +869,11 @@
 
     <dialog id="mp-result" class="sheet mp-small" data-testid="mp-result" role="dialog" aria-modal="true" aria-labelledby="mp-result-title">
       <header><div><p id="mp-result-map" class="kicker">참호 마당 · 판 끝</p><h2 id="mp-result-title" data-testid="mp-result-title"></h2></div></header>
-      <div class="pages" tabindex="-1"><p id="mp-result-score" data-testid="mp-result-score"></p><ol id="mp-result-list" data-testid="mp-result-list"></ol></div>
+      <div class="pages" tabindex="-1"><p id="mp-result-score" data-testid="mp-result-score"></p><ul id="mp-result-stats" data-testid="mp-result-stats" hidden></ul><ol id="mp-result-list" data-testid="mp-result-list"></ol></div>
       <footer>
         <button id="mp-result-quit" class="btn" data-testid="mp-result-quit" type="button">나가기</button>
         <button id="mp-again" class="btn main" data-testid="mp-again" type="button">다시 하기</button>
+        <button id="mp-next" class="btn" data-testid="mp-next" type="button" hidden>다음 작전</button>
       </footer>
     </dialog>
     <noscript>이 게임은 자바스크립트와 WebGL이 필요합니다.</noscript>

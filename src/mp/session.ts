@@ -1,5 +1,6 @@
 import type { Sound } from '../audio';
 import { MpClient, type Conn } from './client';
+import { COOP_NAMES, isCoop, STAGES, type CoopId } from './coop';
 import { MpGame } from './game';
 import { isGun, type GunId } from './loadout';
 import { MpLobby, NOTICE } from './lobby';
@@ -51,6 +52,7 @@ export class MpSession {
       map: (id) => void this.setMap(id),
       gear: (id) => void this.gear(id),
       op: (id) => void client.op(id),
+      coop: (id) => void client.coop(id),
       closed: () => this.close(),
     });
     document.getElementById('mp-open')!.addEventListener('click', () => {
@@ -110,7 +112,7 @@ export class MpSession {
   setMap(id: MapId): boolean {
     if (!isMap(id)) return false;
     this.map = id;
-    // 맵을 고르면 전술 모드는 풀린다. 고르던 맵 그대로여도 모드만은 풀어야 한다.
+    // 맵을 고르면 전술 모드와 협동 작전은 풀린다. 협동 작전은 map 소식 하나로 서버가 끈다. 고르던 맵 그대로여도 모드만은 풀어야 한다.
     if (this.client.room?.op && this.client.op('none') && this.client.room.map === id) return true;
     return this.client.map(id);
   }
@@ -192,6 +194,18 @@ export class MpSession {
       nearTank: game.front?.nearTank ?? null,
       rockets: game.front?.rockets ?? 0,
       bots: game.front?.bots ?? { ally: 0, foe: 0 },
+      /** 협동 작전: 고른 작전과 지금 단계(1부터), 단계가 찬 정도, 살려 낸 횟수 */
+      coop: room?.coop ?? null,
+      coopName: room?.coop ? COOP_NAMES[room.coop] : null,
+      stage: room?.coop && client.goal ? (client.goal.stage ?? 0) + 1 : null,
+      stageName: (room?.coop && client.goal?.name) || null,
+      stageCount: room?.coop ? STAGES : null,
+      progress: room?.coop && client.goal ? (client.goal.prog ?? 0) : null,
+      revives: client.goal?.revives ?? 0,
+      /** 쓰러진 나와 가장 가까운 쓰러진 동료의 남은 시간(초). 끝난 작전의 요약. */
+      down: room?.coop && room.phase === 'playing' && client.me?.alive === false ? { left: client.graceOf(client.me) } : null,
+      allyDown: game.ally,
+      coopStats: client.report,
     };
   }
 
@@ -245,5 +259,18 @@ export class MpSession {
     /** 내가 탄 전차 */
     tank: () => this.debug.tanks().find((t) => t.alive && t.rider !== null && t.rider === this.client.you?.id) ?? null,
     bots: () => this.client.bots.map(({ buf: _, pitch: _p, c: _c, a: _a, ...b }) => b),
+    /** 아래는 협동 캠페인의 것이다. 방장이 로비에서 작전을 고른다. */
+    coop: (id: CoopId | 'none'): boolean => (id === 'none' || isCoop(id)) && hostOf(this.client.players) === this.client.me && this.client.coop(id),
+    /** 곁에 쓰러진 동료를 살린다. 그 사람의 id나 null. */
+    revive: (): string | null => this.game.revive(),
+    /** 결과 창에서 다음 작전으로 */
+    next: (): boolean => !!this.client.room?.coop && this.client.room.phase === 'ended' && this.client.next(),
+    /** 지금까지의 작전. 협동 방이 아니면 null. */
+    coopStats: () => {
+      const [s, sum] = [this.state(), this.client.tally];
+      if (!s?.coop || !sum) return null;
+      const { stage, stageName, progress, down, allyDown } = s;
+      return { stage, stageName, progress, down, allyDown, ...sum, names: s.players.map((p) => p.name) };
+    },
   };
 }

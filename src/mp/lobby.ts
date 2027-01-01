@@ -1,4 +1,5 @@
 import type { MpClient, Reason } from './client';
+import { COOP_IDS, type CoopId } from './coop';
 import { GUN_IDS, type GunId } from './loadout';
 import { MAP_IDS, type MapId } from './maps2';
 import { OP_IDS, type OpId } from './ops';
@@ -30,6 +31,7 @@ export interface LobbyHooks {
   map(id: MapId): void;
   gear(id: GunId): void;
   op(id: OpId): void;
+  coop(id: CoopId): void;
   /** 로비가 닫혔다. 방에 있었으면 나간다. */
   closed(): void;
 }
@@ -56,6 +58,7 @@ export class MpLobby {
     for (const id of MAP_IDS) on(`mp-map-${id}`, () => hooks.map(id));
     for (const id of GUN_IDS) on(`mp-gun-${id}`, () => hooks.gear(id));
     for (const id of OP_IDS) on(`mp-op-${id}`, () => hooks.op(id));
+    for (const id of COOP_IDS) on(`mp-coop-${id}`, () => hooks.coop(id));
     for (const id of ['mp-leave', 'mp-close']) on(id, () => this.dialog.close());
     this.code.addEventListener('input', () => (this.code.value = normalizeCode(this.code.value)));
     $('mp-join-form').addEventListener('submit', (e) => {
@@ -121,6 +124,8 @@ export class MpLobby {
     const room = client.room!;
     $('mp-code').textContent = room.code;
     $('mp-link').textContent = shareLink(room.code, location);
+    // 협동 작전에서는 네 자리가 모두 한편이다
+    $('mp-room').dataset.coop = room.coop ?? '';
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const el = $(`mp-player-${slot}`);
       const p = players.find((q) => q.slot === slot);
@@ -133,7 +138,7 @@ export class MpLobby {
       name!.textContent = p ? `${p.name}${mine ? ' (나)' : ''}` : '빈자리';
       state!.textContent = p ? link : '';
       ping!.textContent = p?.connected && p.pingMs ? `${p.pingMs}ms` : '';
-      el.setAttribute('aria-label', p ? `${TEAM_NAMES[p.team]} ${p.name}` : `${TEAM_NAMES[slot % 2 ? 1 : 0]} 빈자리`);
+      el.setAttribute('aria-label', p ? `${TEAM_NAMES[p.team]} ${p.name}` : `${TEAM_NAMES[slot % 2 && !room.coop ? 1 : 0]} 빈자리`);
     }
     const ready = players.filter((p) => p.connected).length >= 2;
     const counting = room.phase === 'lobby' && client.countdown > 0;
@@ -153,8 +158,10 @@ export class MpLobby {
       b.setAttribute('aria-pressed', String(on));
       b.disabled = !me || host !== me || counting || room!.phase !== 'lobby' || conn !== 'connected';
     };
-    for (const id of MAP_IDS) pick(`mp-map-${id}`, !room!.op && room!.map === id);
+    for (const id of MAP_IDS) pick(`mp-map-${id}`, !room!.op && !room!.coop && room!.map === id);
     for (const id of OP_IDS) pick(`mp-op-${id}`, room!.op === id);
+    for (const id of COOP_IDS) pick(`mp-coop-${id}`, room!.coop === id);
+    $('mp-coop-note').textContent = !host ? '' : host === me ? '내가 방장입니다. 고르면 2~4명이 같은 편으로 작전을 합니다' : `방장 ${host.name}님이 협동 작전을 고릅니다`;
     $('mp-op-note').textContent = !host ? '' : host === me ? '내가 방장입니다. 고르면 전차와 AI 분대가 함께 싸웁니다' : `방장 ${host.name}님이 전술 모드를 고릅니다`;
     $('mp-map-note').textContent = !host ? '' : host === me ? '내가 방장입니다. 맵을 고를 수 있습니다' : `방장 ${host.name}님이 맵을 고릅니다`;
     for (const id of GUN_IDS) $(`mp-gun-${id}`).setAttribute('aria-pressed', String(me?.w === id));

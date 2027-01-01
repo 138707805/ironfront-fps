@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CLEAR, ENVIRONMENTS, SEA_DAWN, type Environment } from '../../core/environment';
 import { mulberry32, wrapAngle, type Vec3 } from '../../core/math';
 import { topAt } from '../../core/solids';
-import { OPS, type OpId, type WarPiece, type WarShape } from '../../mp/ops';
+import { OPS, type Op, type OpId, type WarPiece, type WarShape, type Zone } from '../../mp/ops';
 import { TANK } from '../../mp/tank';
 import type { SeenTank } from '../../mp/warplay';
 import { addSurface, GeoBuilder } from '../build';
@@ -12,22 +12,29 @@ import { hullGeo, trackGeo, trackMaterial, turretGeo, type Paint } from '../tank
 import { canvasTexture } from '../textures';
 import { TEAM_HEX, type Stage } from './stage';
 
-/* 전술 모드의 그림: 전장 셋과 전차, 낙하산, 거점. 전술 모드 방에서만 만든다. */
+/* 전술 모드의 그림: 전장 셋과 전차, 낙하산, 거점. 전술 모드 방에서만 만들고, 협동 작전의 전장(coopstage.ts)도 이 솜씨로 짓는다. */
 const [CEMENT, CEMENT2, DARK, IRON, RUST, SAND, GRASS, GRASS2, EARTH, EARTH2, STEEL] = [0xa39f94, 0x827f76, 0x14161a, 0x2f3339, 0x6b4733, 0xb39a6c, 0x6a7443, 0x59633a, 0x71593f, 0x5b4733, 0x5c6a72];
 /** 경계 담이 낮은 하늘을 가리지 않게 해를 조금 올린다 */
-const LIGHT: Record<OpId, Environment> = {
+export const LIGHT: Record<OpId, Environment> = {
   beach: { ...SEA_DAWN, label: '새벽 해안', sunY: 0.5, fog: 0.0024, lowFog: 0.0008, sky: { ...SEA_DAWN.sky, power: 2.2 }, ambient: { ...SEA_DAWN.ambient, power: 0.75 } },
   air: { ...CLEAR, label: '고지 시가지', sunY: 0.95, fog: 0.0018, lowFog: 0, ambient: { ...CLEAR.ambient, power: 0.7 } },
   at: { ...ENVIRONMENTS.overcast, label: '돌파로', rain: 0, fog: 0.0042, lowFog: 0.001 },
 };
+/** 전장을 짓는 데 쓰는 만큼의 임무 표 */
+export type Scape = Pick<Op, 'field' | 'tanks' | 'drops' | 'zone' | 'exit' | 'attack' | 'shore'> & {
+  /** 풀밭인지 흙인지 */
+  grass: boolean;
+  /** 해안에 얹힌 상륙정의 가운데 */
+  boats: readonly { x: number; z: number }[];
+};
+const scapeOf = (id: OpId): Scape => ({ ...OPS[id], grass: id === 'air', boats: id === 'beach' ? [-10, 10].map((z) => ({ x: 27, z })) : [] });
 type Ctx = CanvasRenderingContext2D;
-/** 전장 바닥. 캔버스의 오른쪽이 +x, 아래쪽이 +z다. */
-const floorOf = (id: OpId) => (): THREE.CanvasTexture => {
-  const op = OPS[id];
+/** 전장 바닥을 칠하는 붓. 캔버스의 오른쪽이 +x, 아래쪽이 +z다. */
+export function brushes(half: number, seed: number) {
   const size = 1024;
-  const k = size / (op.field.half * 2);
-  const at = (v: number): number => (v + op.field.half) * k;
-  const rng = mulberry32(0x77 + id.length);
+  const k = size / (half * 2);
+  const at = (v: number): number => (v + half) * k;
+  const rng = mulberry32(seed);
   const stain = (c: Ctx, n: number, colors: readonly string[], big: number, alpha: number): void => {
     for (let i = 0; i < n; i++) {
       c.fillStyle = `rgba(${colors[Math.floor(rng() * colors.length)]},${alpha * (0.4 + rng())})`;
@@ -47,6 +54,11 @@ const floorOf = (id: OpId) => (): THREE.CanvasTexture => {
       c.stroke();
     }
   };
+  return { size, k, at, stain, road };
+}
+const floorOf = (id: OpId) => (): THREE.CanvasTexture => {
+  const op = OPS[id];
+  const { size, k, at, stain, road } = brushes(op.field.half, 0x77 + id.length);
   return canvasTexture(size, size, (c) => {
     c.fillStyle = { beach: '#b59b70', air: '#717a4c', at: '#6e5b45' }[id];
     c.fillRect(0, 0, size, size);
@@ -78,10 +90,9 @@ const floorOf = (id: OpId) => (): THREE.CanvasTexture => {
 };
 const OLD: readonly WarShape[] = ['edge', 'trench', 'bags', 'crate', 'wall', 'pillar', 'slab', 'block', 'barrier', 'deck', 'post', 'ramp', 'stair'];
 /** 마당을 짓던 솜씨로 지을 수 있는 것만 넘긴다. 나머지는 warGeo가 짓는다. */
-export const warStageOf = (id: OpId): Stage => {
-  const { half, solids, spawns } = OPS[id].field;
-  return { half, light: LIGHT[id], paved: false, solids: solids.filter((s) => OLD.includes(s.prop)) as unknown as Stage['solids'], spawns, floor: floorOf(id), ...(OPS[id].shore !== undefined && { open: true as const }) };
-};
+export const stageWith = ({ field: { half, solids, spawns }, shore }: Pick<Op, 'field' | 'shore'>, light: Environment, floor: Stage['floor']): Stage =>
+  ({ half, light, paved: false, solids: solids.filter((s) => OLD.includes(s.prop)) as unknown as Stage['solids'], spawns, floor, ...(shore !== undefined && { open: true as const }) });
+export const warStageOf = (id: OpId): Stage => stageWith(OPS[id], LIGHT[id], floorOf(id));
 
 /** 한쪽이 바닥까지 기운 덩이 */
 function wedge(s: WarPiece, w: number, h: number, d: number): THREE.BufferGeometry {
@@ -93,11 +104,11 @@ function wedge(s: WarPiece, w: number, h: number, d: number): THREE.BufferGeomet
 }
 const m4 = new THREE.Matrix4();
 /** 둔덕·토치카·방파제·장애물·철조망·잔해·상륙정. 지오메트리 하나로 합친다. */
-function warGeo(id: OpId): THREE.BufferGeometry {
+function warGeo({ field, grass, boats, attack }: Scape): THREE.BufferGeometry {
   const rng = mulberry32(0x26a);
   const b = new GeoBuilder(true);
-  const [soil, soil2] = id === 'air' ? [GRASS, GRASS2] : [EARTH, EARTH2];
-  for (const s of OPS[id].field.solids as readonly WarPiece[]) {
+  const [soil, soil2] = grass ? [GRASS, GRASS2] : [EARTH, EARTH2];
+  for (const s of field.solids as readonly WarPiece[]) {
     const [w, h, d] = [s.x1 - s.x0, s.y1 - s.y0, s.z1 - s.z0];
     const [x, y, z] = [(s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2];
     const along = w > d;
@@ -140,12 +151,12 @@ function warGeo(id: OpId): THREE.BufferGeometry {
         b.b(x, h * 0.36, z, w * 0.86, h * 0.7, d * 0.86, CEMENT2, 0, 0.1).b(x, s.y1 - 0.14, z, w * 0.5, 0.2, 0.05, RUST, 0.4, 0.6, 0.3);
         break;
       case 'boat':
-        b.b(x, y, z, w, h, d, STEEL).b(x, s.y1, z, w + 0.08, 0.1, d + 0.08, IRON).b(x, 0.5, z, w + 0.05, 0.22, d + 0.05, TEAM_HEX[1]);
+        b.b(x, y, z, w, h, d, STEEL).b(x, s.y1, z, w + 0.08, 0.1, d + 0.08, IRON).b(x, 0.5, z, w + 0.05, 0.22, d + 0.05, TEAM_HEX[attack]);
         break;
     }
   }
   // 상륙정의 바닥과 내려간 앞문
-  if (id === 'beach') for (const z of [-10, 10]) b.b(27, 0.24, z, 7, 0.06, 2.9, STEEL).b(22.5, 0.16, z, 2.1, 0.08, 2.9, IRON, 0, 0, 0.1);
+  for (const { x, z } of boats) b.b(x, 0.24, z, 7, 0.06, 2.9, STEEL).b(x - 4.5, 0.16, z, 2.1, 0.08, 2.9, IRON, 0, 0, 0.1);
   return b.build();
 }
 /** 얕은 데서 깊어지는 바다. 물결은 법선을 흔들어 햇빛이 반짝이게 한다. */
@@ -200,17 +211,18 @@ export class WarStage {
   private readonly tracks: THREE.InstancedMesh;
   private readonly rolls: THREE.InstancedBufferAttribute;
   private readonly canopies: THREE.InstancedMesh;
+  private readonly ring: THREE.Mesh;
   private readonly fill: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   /** 전차마다 궤도가 구른 거리와 지난 자리 */
   private readonly went = new Map<string, { roll: [number, number]; x: number; z: number; yaw: number }>();
 
-  constructor(id: OpId, mobile: boolean, private readonly time: { value: number }) {
-    const op = OPS[id];
+  constructor(what: OpId | Scape, mobile: boolean, private readonly time: { value: number }) {
+    const op = typeof what === 'string' ? scapeOf(what) : what;
     const { group } = this;
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const rough = new THREE.MeshLambertMaterial({ vertexColors: true });
     addSurface(rough, false, !mobile);
-    const fixed = new THREE.Mesh(warGeo(id), rough);
+    const fixed = new THREE.Mesh(warGeo(op), rough);
     fixed.castShadow = fixed.receiveShadow = true;
     group.add(fixed);
     if (op.shore !== undefined) group.add(sea(op.shore, time));
@@ -235,11 +247,18 @@ export class WarStage {
       return m;
     };
     const { zone, exit } = op;
-    flat(new THREE.RingGeometry(zone.r - 0.28, zone.r, 56), 0xffe2a0, 0.85, zone, 0.05);
+    this.ring = flat(new THREE.RingGeometry(zone.r - 0.28, zone.r, 56), 0xffe2a0, 0.85, zone, 0.05);
     this.fill = flat(new THREE.CircleGeometry(zone.r - 0.3, 48), TEAM_HEX[op.attack], 0.34, zone, 0.04);
     if (exit) for (const r of [exit.r, exit.r * 0.62]) flat(new THREE.RingGeometry(r - 0.24, r, 40), TEAM_HEX[op.attack], 0.8, exit, 0.06);
   }
 
+  /** 거점 표시를 옮긴다. null이면 감춘다. y는 땅의 높이다. */
+  mark(zone: Zone | null, y = 0): void {
+    this.ring.visible = this.fill.visible = !!zone;
+    if (!zone) return;
+    this.ring.position.set(zone.x, y + 0.05, zone.z);
+    this.fill.position.set(zone.x, y + 0.04, zone.z);
+  }
   /** chutes: 낙하산에 매달린 병사의 발. hold: 거점 점유 0..100. */
   update(dt: number, tanks: readonly SeenTank[], chutes: readonly Vec3[], hold: number, fx: Fx): void {
     const seen: [number, number] = [0, 0];

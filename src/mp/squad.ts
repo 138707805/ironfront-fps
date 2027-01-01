@@ -1,7 +1,7 @@
 import { clamp, yawTo, type Rng, type Vec3 } from '../core/math';
 import { groundUnder, PHYS } from '../core/physics';
 import { blocked, topAt } from '../core/solids';
-import { ATTACK, OPS, type Op, type OpId } from './ops';
+import { ATTACK, OPS, type Field, type Op, type OpId } from './ops';
 import type { TeamNo } from './protocol';
 
 /** 전술 모드의 AI 병사. 서버만 움직이고, 화면은 받은 자리를 그린다. */
@@ -69,11 +69,12 @@ const UP = 0.8;
 /** 목표마다 길을 기억해 두는 수. 넘치면 비우고 다시 셈한다. */
 const WAYS = 96;
 /** 전장은 바뀌지 않으므로 방이 아니라 모듈에 둔다. 셈한 값이라 지워져도 같은 답이 나온다. */
-const navs: Partial<Record<OpId, Nav>> = {};
-export function navOf(id: OpId): Nav {
-  const had = navs[id];
+const navs = new WeakMap<Field, Nav>();
+export const navOf = (id: OpId): Nav => navFor(OPS[id].field);
+export function navFor(field: Field): Nav {
+  const had = navs.get(field);
   if (had) return had;
-  const { half, solids } = OPS[id].field;
+  const { half, solids } = field;
   const n = half * 2;
   const floor = new Float32Array(n * n);
   // 아래 것부터 쌓는다. 몸이 들어가지 않는 틈은 벽이다.
@@ -85,7 +86,9 @@ export function navOf(id: OpId): Nav {
       else if (s.y0 < floor[i]! + BOT.height + 0.1) floor[i] = WALL;
     }
   }
-  return (navs[id] = { n, half, floor, ways: new Map() });
+  const nav: Nav = { n, half, floor, ways: new Map() };
+  navs.set(field, nav);
+  return nav;
 }
 export const cellOf = ({ n, half }: Nav, x: number, z: number): number => clamp(Math.floor(z + half), 0, n - 1) * n + clamp(Math.floor(x + half), 0, n - 1);
 const midOf = ({ n, half }: Nav, i: number): { x: number; z: number } => ({ x: (i % n) - half + 0.5, z: Math.floor(i / n) - half + 0.5 });
@@ -152,17 +155,22 @@ export function botSpawn(id: OpId, team: TeamNo, i: number): { x: number; z: num
 }
 export function makeBots(id: OpId, now: number, rng: Rng): Bot[] {
   return ([0, 1] as const).flatMap((team) => Array.from({ length: BOT.count }, (_, i): Bot => {
-    const b: Bot = { id: `b${team}-${i + 1}`, team, x: 0, y: 0, z: 0, yaw: 0, hp: BOT.hp, alive: true, downAt: 0, fireAt: 0, wp: 0, state: 'go', target: null, to: 0 };
+    const b = makeBot(team, i + 1);
     return raise(id, b, now, rng), b;
   }));
 }
+export const makeBot = (team: TeamNo, no: number): Bot => ({ id: `b${team}-${no}`, team, x: 0, y: 0, z: 0, yaw: 0, hp: BOT.hp, alive: true, downAt: 0, fireAt: 0, wp: 0, state: 'go', target: null, to: 0 });
 /** 새로 나온다. 낙하 분대는 하늘에서 내려온다. */
 export function raise(id: OpId, b: Bot, now: number, rng: Rng): void {
   const op = OPS[id];
   const i = +b.id.slice(3) - 1;
   const jump = op.drops && b.team === op.attack ? op.drops[i % op.drops.length] : undefined;
-  const at = jump ?? botSpawn(id, b.team, i);
-  Object.assign(b, { x: at.x, z: at.z, y: jump ? BOT.dropY : floorUnder(op, at.x, at.z, 0), yaw: b.team ? Math.PI / 2 : -Math.PI / 2, hp: BOT.hp, alive: true, downAt: 0, fireAt: now + 800 + rng() * 800, wp: 0, state: jump ? 'drop' : 'go', target: null, to: cellOf(navOf(id), at.x, at.z) });
+  plant(op, b, jump ?? botSpawn(id, b.team, i), now, rng);
+  if (jump) Object.assign(b, { y: BOT.dropY, state: 'drop' });
+}
+/** 그 자리에 새 병사로 세운다 */
+export function plant(op: Op, b: Bot, at: { x: number; z: number }, now: number, rng: Rng): void {
+  Object.assign(b, { x: at.x, z: at.z, y: floorUnder(op, at.x, at.z, 0), yaw: b.team ? Math.PI / 2 : -Math.PI / 2, hp: BOT.hp, alive: true, downAt: 0, fireAt: now + 800 + rng() * 800, wp: 0, state: 'go', target: null, to: cellOf(navFor(op.field), at.x, at.z) });
 }
 const floorUnder = (op: Op, x: number, z: number, y: number): number => groundUnder(x, z, y + UP, op.field.solids);
 export const chestOf = (p: { x: number; y?: number; z: number; c?: boolean }): Vec3 => ({ x: p.x, y: (p.y ?? 0) + (p.c ? PHYS.crouchHeight : PHYS.height) * 0.7, z: p.z });
@@ -175,9 +183,10 @@ export interface Lead {
   yaw: number;
 }
 /** 이 병사가 명령대로 가야 할 자리. escort: 돌격할 때 곁을 지킬 전차. */
-export function aimSpot(id: OpId, b: Bot, order: Order, lead: Lead | null, escort: { x: number; z: number } | null = null): { x: number; z: number } {
-  const op = OPS[id];
-  const nav = navOf(id);
+export const aimSpot = (id: OpId, b: Bot, order: Order, lead: Lead | null, escort: { x: number; z: number } | null = null): { x: number; z: number } => aimIn(OPS[id], b, order, lead, escort);
+/** 아래의 …In은 표에 없는 임무(협동 작전의 단계)도 받는다 */
+export function aimIn(op: Op, b: Bot, order: Order, lead: Lead | null, escort: { x: number; z: number } | null = null): { x: number; z: number } {
+  const nav = navFor(op.field);
   const i = +b.id.slice(3) - 1;
   const home = postOf(op, b.team);
   if (order === 'follow' && lead) {
@@ -217,8 +226,8 @@ export interface Mark {
  * 쏠 상대를 고른다. 돌격은 나에게, 방어는 지키는 자리에, 집결은 명령자에게 가장 가까운 적이다.
  * 벽에 가린 적은 세 명까지만 살펴보고 넘긴다. shortcut: 넷째로 가까운 적은 보이더라도 놓친다, 병사가 몰려 멍하니 선다는 말이 나오면 늘린다.
  */
-export function pickMark(id: OpId, b: Bot, order: Order, lead: Lead | null, marks: readonly Mark[], hidden: (a: Vec3, c: Vec3) => boolean): Mark | null {
-  const op = OPS[id];
+export const pickMark = (id: OpId, b: Bot, order: Order, lead: Lead | null, marks: readonly Mark[], hidden: (a: Vec3, c: Vec3) => boolean): Mark | null => pickIn(OPS[id], b, order, lead, marks, hidden);
+export function pickIn(op: Op, b: Bot, order: Order, lead: Lead | null, marks: readonly Mark[], hidden: (a: Vec3, c: Vec3) => boolean): Mark | null {
   const from = order === 'assault' ? b : order === 'follow' && lead ? lead : postOf(op, b.team);
   const eye = gunEye(b);
   const near = marks.filter((m) => m.team !== b.team && Math.hypot(m.x - b.x, m.y - b.y, m.z - b.z) <= BOT.sight).sort((p, q) => Math.hypot(p.x - from.x, p.z - from.z) - Math.hypot(q.x - from.x, q.z - from.z));
@@ -232,25 +241,27 @@ export function descend(id: OpId, b: Bot, dt: number): void {
   if (b.y <= land) b.state = 'go';
 }
 /** 가던 길로 dt초 걷는다. 다 왔으면 false. */
-export function march(id: OpId, b: Bot, dt: number, pace = 1): boolean {
-  const nav = navOf(id);
+export const march = (id: OpId, b: Bot, dt: number, pace = 1): boolean => marchIn(OPS[id], b, dt, pace);
+export function marchIn(op: Op, b: Bot, dt: number, pace = 1): boolean {
+  const nav = navFor(op.field);
   const way = wayTo(nav, b.to);
   let left = BOT.speed * pace * dt;
   for (let hop = 0; left > 1e-4 && hop < 3; hop++) {
     const here = cellOf(nav, b.x, b.z);
-    const at = midOf(nav, here === b.to ? here : way[here] === FAR ? standAt(nav, OPS[id], b.x, b.z) : nextCell(nav, way, here));
+    const at = midOf(nav, here === b.to ? here : way[here] === FAR ? standAt(nav, op, b.x, b.z) : nextCell(nav, way, here));
     const d = Math.hypot(at.x - b.x, at.z - b.z);
     if (d < 0.05) return here !== b.to;
     const k = Math.min(1, left / d);
     b.yaw = yawTo(at.x - b.x, at.z - b.z);
-    step(id, b, b.x + (at.x - b.x) * k, b.z + (at.z - b.z) * k);
+    step(op, b, b.x + (at.x - b.x) * k, b.z + (at.z - b.z) * k);
     left -= d * k;
   }
   return true;
 }
 /** 가던 길이 inside인 곳을 지나 빠져나오는 자리. 그런 곳을 지나지 않거나 그 안에서 끝나면 null. */
-export function beyond(id: OpId, b: Bot, inside: (p: { x: number; z: number }) => boolean): { x: number; z: number } | null {
-  const nav = navOf(id);
+export const beyond = (id: OpId, b: Bot, inside: (p: { x: number; z: number }) => boolean): { x: number; z: number } | null => beyondIn(OPS[id], b, inside);
+export function beyondIn(op: Op, b: Bot, inside: (p: { x: number; z: number }) => boolean): { x: number; z: number } | null {
+  const nav = navFor(op.field);
   const way = wayTo(nav, b.to);
   let was = false;
   for (let i = cellOf(nav, b.x, b.z), hop = 0; hop < 14; hop++) {
@@ -264,10 +275,11 @@ export function beyond(id: OpId, b: Bot, inside: (p: { x: number; z: number }) =
   }
   return null;
 }
-const step = (id: OpId, b: Bot, x: number, z: number): void => void Object.assign(b, { x, z, y: floorUnder(OPS[id], x, z, b.y) });
+const step = (op: Op, b: Bot, x: number, z: number): void => void Object.assign(b, { x, z, y: floorUnder(op, x, z, b.y) });
 /** 밀려난 자리로 옮긴다. 걸을 수 없는 칸이면 버틴다. */
-export function nudge(id: OpId, b: Bot, x: number, z: number): void {
-  const nav = navOf(id);
+export const nudge = (id: OpId, b: Bot, x: number, z: number): void => nudgeIn(OPS[id], b, x, z);
+export function nudgeIn(op: Op, b: Bot, x: number, z: number): void {
+  const nav = navFor(op.field);
   const [i, j] = [cellOf(nav, b.x, b.z), cellOf(nav, x, z)];
-  if (Math.max(Math.abs(x), Math.abs(z)) < nav.half - 0.5 && (i === j ? nav.floor[j]! < WALL : climbs(nav, i, j))) step(id, b, x, z);
+  if (Math.max(Math.abs(x), Math.abs(z)) < nav.half - 0.5 && (i === j ? nav.floor[j]! < WALL : climbs(nav, i, j))) step(op, b, x, z);
 }

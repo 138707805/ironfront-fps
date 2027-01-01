@@ -7,6 +7,8 @@ import type { Solids } from '../core/solids';
 import { drag, tap } from '../ui/tap';
 import { ArenaView, type Seen } from '../view/mp/arena';
 import type { MpClient, MpPlayer, MpTank } from './client';
+import { COOPS } from './coop';
+import { CoopPlay, type AllyDown } from './coopplay';
 import type { Pose } from './interp';
 import { gunOfKey, GUNS, leftOf, magOf, nextGun, pull, toss, type GunId } from './loadout';
 import type { MapDef } from './maps2';
@@ -81,6 +83,8 @@ export class MpGame {
   private ears: AbortController | null = null;
   /** 전술 모드의 손과 표시. 그 밖의 방에서는 null이라 아무 일도 하지 않는다. */
   private war: WarPlay | null = null;
+  /** 협동 작전의 부활과 표시. war와 함께 있다. */
+  private coop: CoopPlay | null = null;
   /** 남마다의 걸음과 쓰러진 정도 */
   private readonly gait = new Map<string, { x: number; z: number; step: number; fall: number }>();
 
@@ -95,6 +99,10 @@ export class MpGame {
     on('mp-pause-quit', () => this.exit());
     on('mp-again', () => {
       client.again();
+      this.exit();
+    });
+    on('mp-next', () => {
+      client.next();
       this.exit();
     });
     on('mp-result-quit', leave);
@@ -138,13 +146,16 @@ export class MpGame {
     const { me, room } = this.client;
     if (this.open || !me) return;
     this.dialog.dataset.map = room?.map ?? '';
-    this.dialog.dataset.op = room?.op ?? '';
-    this.war = room?.op ? new WarPlay(this.client, this.sound) : null;
+    // 협동 작전도 전차와 로켓을 쓴다. 표시의 자리는 전술 모드의 규칙을 함께 따른다.
+    this.dialog.dataset.op = room?.op ?? (room?.coop ? 'coop' : '');
+    this.dialog.dataset.coop = room?.coop ?? '';
+    this.war = room?.op || room?.coop ? new WarPlay(this.client, this.sound) : null;
+    this.coop = room?.coop ? new CoopPlay(this.client) : null;
     this.dialog.setAttribute('aria-label', `${this.map?.name ?? '참호 마당'} 전투`);
     this.dialog.showModal();
     this.guard();
     try {
-      this.view = new ArenaView($<HTMLCanvasElement>('mp-view'), me.team, this.mobile, room?.map, room?.op);
+      this.view = new ArenaView($<HTMLCanvasElement>('mp-view'), me.team, this.mobile, room?.map, room?.op, room?.coop);
     } catch (e) {
       // 그림을 그릴 수 없는 기기다. 방에는 남는다.
       console.warn(e);
@@ -199,9 +210,14 @@ export class MpGame {
     this.placed = this.client.room?.roundEnd ?? 0;
     this.brow = 1.62;
     this.aiming = this.sprint = false;
-    [this.yaw, this.pitch, this.fall] = [this.team ? Math.PI / 2 : -Math.PI / 2, 0, 0];
+    [this.yaw, this.pitch, this.fall] = [this.facing, 0, 0];
   }
 
+  /** 시작 자리에서 보는 쪽 */
+  private get facing(): number {
+    const { room } = this.client;
+    return room?.coop ? COOPS[room.coop].yaw : this.team ? Math.PI / 2 : -Math.PI / 2;
+  }
   private refill({ mags, left, nades }: AmmoInfo): void {
     Object.assign(this.soldier.kit, { mags, left, nades });
     this.stock = null;
@@ -248,6 +264,10 @@ export class MpGame {
   board(): string | null {
     return this.live && this.war ? this.war.board(this.body) : null;
   }
+  /** 협동 작전: 곁에 쓰러진 동료를 살린다. 그 사람의 id나 null. */
+  revive(): string | null {
+    return this.onFoot && this.coop ? this.coop.revive(this.body) : null;
+  }
   order(o: Order): boolean {
     return this.client.room?.phase === 'playing' && !!this.war?.command(o);
   }
@@ -257,12 +277,12 @@ export class MpGame {
   cannon(): boolean {
     return this.live && !!this.war?.cannon(this.soldier.aim(this.yaw, this.pitch));
   }
-  /** 전술 모드의 글쇠. 1~3은 무기가 아니라 분대 명령이다. */
+  /** 전술 모드의 글쇠. 1~3은 무기가 아니라 분대 명령이다. 협동 작전에는 명령이 없고, E는 부활이 먼저다. */
   private warKey(code: string): boolean {
     const n = /^Digit([1-5])$/.exec(code)?.[1];
-    if (n) {
+    if (n && !this.coop) {
       if (ORDERS[+n - 1]) this.order(ORDERS[+n - 1]!);
-    } else if (code === 'KeyE') this.board();
+    } else if (code === 'KeyE') this.revive() ?? this.board();
     else if (code === 'KeyV') this.rocket();
     else if (code === 'KeyQ') this.equip(nextGun(this.gun));
     else return false;
@@ -392,6 +412,7 @@ export class MpGame {
     tap($('mp-swap'), () => this.equip(nextGun(this.gun)));
     tap($('mp-tank'), () => this.board());
     tap($('mp-rocket'), () => this.rocket());
+    tap($('mp-revive'), () => this.revive());
     for (const o of ORDERS) tap($(`mp-order-${o}`), () => this.order(o));
   }
 
@@ -431,7 +452,12 @@ export class MpGame {
       this.brow += ((ride ? TANK.hatch : s.eyeY - body.y) - this.brow) * damp(16, dt);
       const { kit, gun } = s;
       if (this.war) this.view.war(dt, this.war.tanks(), client.goal?.hold ?? 0);
-      this.view.draw(dt, {
+      if (this.coop) this.view.coop(client.goal?.stage ?? 0, client.players.filter((p) => p !== client.me && client.graceOf(p) > 0).map((p) => client.pose(p)));
+      const guide = this.coop?.guide;
+      const see = guide && client.pose(guide);
+      // 탈락하면 살아 있는 동료의 눈으로 본다
+      if (see) this.view.draw(dt, { x: see.x, y: see.y ?? 0, z: see.z, yaw: see.yaw, pitch: see.pitch, fall: 0, pace: 0, eyeY: (see.y ?? 0) + tall(see.c ?? 0) - 0.18, seat: true }, this.others(dt).filter((p) => p.id !== guide.id), this.team);
+      else this.view.draw(dt, {
         x: body.x, y: body.y, z: body.z, yaw, pitch, fall: this.fall, pace, eyeY: body.y + this.brow, ...(ride && { seat: true }),
         grip: { id: kit.w, ads: s.ads, zoom: lerp(1, gun.zoom, s.ads), reload: s.reloading(t), swap: clamp((kit.readyAt - t) / (gun.swap * 1000), 0, 1), speed: s.speed, sprint: runs(s), grounded: body.grounded, look: { x: wrapAngle(this.yaw - this.seen.yaw), y: this.pitch - this.seen.pitch } },
       }, this.others(dt), this.team);
@@ -737,6 +763,19 @@ export class MpGame {
         return true;
       case 'tankrespawn':
         return true;
+      case 'revived':
+        if (m.id === mine) {
+          // 총과 탄약, 보던 쪽은 그대로 두고 서버가 세운 자리에서 일어난다
+          const { solids } = war.op.field;
+          this.soldier.body = makeBody(m.x, groundUnder(m.x, m.z, this.body.y + PHYS.step, solids), m.z);
+        }
+        sound.order();
+        return true;
+      case 'coopstage':
+        put(this.kitHud.streak, `${m.stage + 1}단계 · ${m.name}`);
+        this.bannerAt = performance.now();
+        sound.order();
+        return true;
       default:
         return false;
     }
@@ -772,6 +811,7 @@ export class MpGame {
     this.run = 0;
     if (this.pauseBox.open) this.pauseBox.close();
     if (document.pointerLockElement) document.exitPointerLock();
+    for (const [id, on] of [['mp-result-stats', !!this.coop], ['mp-next', !!this.coop], ['mp-result-score', !this.coop]] as const) $(id).hidden = !on;
     put($('mp-result-map'), `${this.war ? `${this.war.op.name} · ` : ''}${this.map?.name ?? '참호 마당'} · 판 끝`);
     const { room, players } = this.client;
     put($('mp-result-title'), resultText(winner));
@@ -782,6 +822,7 @@ export class MpGame {
       li.append(Object.assign(document.createElement('b'), { textContent: p.name, className: `t${p.team}` }), Object.assign(document.createElement('span'), { textContent: `${p.kills}킬 · ${p.deaths}다운` }));
       return li;
     }));
+    this.coop?.report(winner === this.team);
     if (winner === this.team) this.sound.win();
     else this.sound.lose();
     this.resultBox.showModal();
@@ -804,9 +845,10 @@ export class MpGame {
     hud.team.className = `t${me.team}`;
     hud.wait.hidden = conn !== 'reconnecting';
     hud.down.hidden = me.alive || room.phase !== 'playing' || conn !== 'connected';
-    if (!hud.down.hidden) put(hud.down.lastElementChild as HTMLElement, `${Math.max(1, Math.ceil((RULES.respawnMs - performance.now() + this.downAt) / 1000))}초 뒤 부활`);
+    if (!hud.down.hidden) put(hud.down.lastElementChild as HTMLElement, this.coop?.plea ?? `${Math.max(1, Math.ceil((RULES.respawnMs - performance.now() + this.downAt) / 1000))}초 뒤 부활`);
     if (this.map) this.paint3(me.alive);
     this.war?.paint(this.body, me.alive, this.yaw);
+    this.coop?.paint(this.body, me.alive);
   }
   private paint3(alive: boolean): void {
     const { soldier: s, kitHud: hud, view } = this;
@@ -873,6 +915,10 @@ export class MpGame {
     if (!war || !this.view) return null;
     const near = war.ride ? null : war.near(this.body);
     return { order: war.order, tank: war.ride?.id ?? null, nearTank: near?.id ?? null, rockets: war.rockets, bots: war.count };
+  }
+  /** 협동 작전에서 가장 가까운 쓰러진 동료. 전투 화면이 닫혔거나 없으면 null. */
+  get ally(): AllyDown | null {
+    return (this.view && this.coop?.fallen(this.body)) || null;
   }
   lookAt(yaw: number, pitch = 0): void {
     [this.yaw, this.pitch] = [wrapAngle(yaw), clamp(pitch, -MAX_PITCH, MAX_PITCH)];
