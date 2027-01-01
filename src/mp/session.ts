@@ -4,8 +4,10 @@ import { MpGame } from './game';
 import { isGun, type GunId } from './loadout';
 import { MpLobby, NOTICE } from './lobby';
 import { isMap, MAPS, type MapId } from './maps2';
+import { isOp, OPS, OP_NAMES, type OpId } from './ops';
 import { linkCode, normalizeCode } from './protocol';
 import { cleanNick, CODE_LEN, hostOf } from './roomcore';
+import { ORDERS, type Order } from './squad';
 
 export interface MpHost {
   sound: Sound;
@@ -48,6 +50,7 @@ export class MpSession {
       },
       map: (id) => void this.setMap(id),
       gear: (id) => void this.gear(id),
+      op: (id) => void client.op(id),
       closed: () => this.close(),
     });
     document.getElementById('mp-open')!.addEventListener('click', () => {
@@ -107,6 +110,8 @@ export class MpSession {
   setMap(id: MapId): boolean {
     if (!isMap(id)) return false;
     this.map = id;
+    // 맵을 고르면 전술 모드는 풀린다. 고르던 맵 그대로여도 모드만은 풀어야 한다.
+    if (this.client.room?.op && this.client.op('none') && this.client.room.map === id) return true;
     return this.client.map(id);
   }
   gear(id: GunId): boolean {
@@ -177,6 +182,16 @@ export class MpSession {
       motion: game.kit?.motion ?? null,
       /** 쓰러지지 않고 이어 온 처치 수 */
       streak: game.kills,
+      /** 전술 모드: 고른 모드와 이름, 우리 편의 목표. 맵 방이면 null. */
+      op: room?.op ?? null,
+      opName: room?.op ? OP_NAMES[room.op] : null,
+      goal: room?.op && you ? OPS[room.op].goal[+(you.team === OPS[room.op].attack)]! : null,
+      /** 지금 명령, 탄 전차와 탈 수 있는 전차의 id, 남은 로켓, 살아 있는 AI의 수 */
+      order: game.front?.order ?? null,
+      tank: game.front?.tank ?? null,
+      nearTank: game.front?.nearTank ?? null,
+      rockets: game.front?.rockets ?? 0,
+      bots: game.front?.bots ?? { ally: 0, foe: 0 },
     };
   }
 
@@ -217,5 +232,18 @@ export class MpSession {
     aimAt: (id: string, head = false): boolean => this.game.aimAt(id, head),
     /** 날아가는 수류탄 */
     nades: () => this.game.lobs,
+    /** 아래는 전술 모드의 것이다. 방장이 로비에서 모드를 고른다. */
+    op: (id: OpId | 'none'): boolean => (id === 'none' || isOp(id)) && this.client.op(id),
+    order: (name: Order): boolean => ORDERS.includes(name) && this.game.order(name),
+    /** 가까운 우리 전차에 타거나 내린다. 그 전차의 id나 null. */
+    board: (): string | null => this.game.board(),
+    /** 스틱을 민 것처럼 몬다. f는 앞뒤, t는 오른쪽 선회. */
+    drive: (f: number, t = 0): void => this.game.push(t, f),
+    cannon: (): boolean => this.game.cannon(),
+    rocket: (): boolean => this.game.rocket(),
+    tanks: () => this.client.tanks.map(({ buf: _, pitch: tur, ...t }) => ({ ...t, tur })),
+    /** 내가 탄 전차 */
+    tank: () => this.debug.tanks().find((t) => t.alive && t.rider !== null && t.rider === this.client.you?.id) ?? null,
+    bots: () => this.client.bots.map(({ buf: _, pitch: _p, c: _c, a: _a, ...b }) => b),
   };
 }

@@ -158,8 +158,8 @@ describe('소리와 성능의 약속', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면은 0.25.0이고 꾸러미는 그대로다', () => {
-    expect(APP_VERSION).toBe('0.25.0');
+  it('화면은 0.26.0이고 꾸러미는 그대로다', () => {
+    expect(APP_VERSION).toBe('0.26.0');
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
     expect([pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.16.0', ['three']]);
   });

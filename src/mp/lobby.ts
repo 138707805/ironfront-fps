@@ -1,6 +1,7 @@
 import type { MpClient, Reason } from './client';
 import { GUN_IDS, type GunId } from './loadout';
 import { MAP_IDS, type MapId } from './maps2';
+import { OP_IDS, type OpId } from './ops';
 import { normalizeCode, shareLink, TEAM_NAMES } from './protocol';
 import { defaultNick, hostOf, MAX_PLAYERS } from './roomcore';
 
@@ -28,6 +29,7 @@ export interface LobbyHooks {
   /** 방장이 맵을, 누구든 제 총을 고른다 */
   map(id: MapId): void;
   gear(id: GunId): void;
+  op(id: OpId): void;
   /** 로비가 닫혔다. 방에 있었으면 나간다. */
   closed(): void;
 }
@@ -53,6 +55,7 @@ export class MpLobby {
     on('mp-start', () => hooks.go());
     for (const id of MAP_IDS) on(`mp-map-${id}`, () => hooks.map(id));
     for (const id of GUN_IDS) on(`mp-gun-${id}`, () => hooks.gear(id));
+    for (const id of OP_IDS) on(`mp-op-${id}`, () => hooks.op(id));
     for (const id of ['mp-leave', 'mp-close']) on(id, () => this.dialog.close());
     this.code.addEventListener('input', () => (this.code.value = normalizeCode(this.code.value)));
     $('mp-join-form').addEventListener('submit', (e) => {
@@ -145,11 +148,14 @@ export class MpLobby {
     const { players, me, room, conn } = this.client;
     $('mp-setup').hidden = !room!.map;
     const host = hostOf(players);
-    for (const id of MAP_IDS) {
-      const b = $<HTMLButtonElement>(`mp-map-${id}`);
-      b.setAttribute('aria-pressed', String(room!.map === id));
+    const pick = (id: string, on: boolean): void => {
+      const b = $<HTMLButtonElement>(id);
+      b.setAttribute('aria-pressed', String(on));
       b.disabled = !me || host !== me || counting || room!.phase !== 'lobby' || conn !== 'connected';
-    }
+    };
+    for (const id of MAP_IDS) pick(`mp-map-${id}`, !room!.op && room!.map === id);
+    for (const id of OP_IDS) pick(`mp-op-${id}`, room!.op === id);
+    $('mp-op-note').textContent = !host ? '' : host === me ? '내가 방장입니다. 고르면 전차와 AI 분대가 함께 싸웁니다' : `방장 ${host.name}님이 전술 모드를 고릅니다`;
     $('mp-map-note').textContent = !host ? '' : host === me ? '내가 방장입니다. 맵을 고를 수 있습니다' : `방장 ${host.name}님이 맵을 고릅니다`;
     for (const id of GUN_IDS) $(`mp-gun-${id}`).setAttribute('aria-pressed', String(me?.w === id));
   }

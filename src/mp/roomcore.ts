@@ -1,11 +1,15 @@
 import { blastAt, predictBlast } from '../core/explosion';
 import { clamp, wrapAngle, type Rng } from '../core/math';
 import { groundUnder, PHYS } from '../core/physics';
-import { fullKit, GUN_IDS, GUNS, isGun, NADE, NADE_BLAST, pull, startReload, swapTo, toss, tossOf, type Cause, type Kit } from './loadout';
-import { isMap, MAPS, type MapId } from './maps2';
+import { fullKit, GUN_IDS, GUNS, isGun, NADE, NADE_BLAST, pull, startReload, swapTo, toss, tossOf, type Kit } from './loadout';
+import { isMap, type MapId } from './maps2';
 import { eyeAt, tall, type Tally } from './motion';
 import type { Aim, AmmoInfo, ClientMsg, ErrorCode, MoreRow, Phase, PlayerInfo, RoomInfo, ServerMsg, SnapRow, TeamNo } from './protocol';
+import { isOp, type OpId, type WarCause } from './ops';
 import { checkAim, checkMove, freshTrack, REF, remember, strikeDamage, type Track } from './referee';
+import { isBot, isOrder, type Bot, type Order } from './squad';
+import type { Tank } from './tank';
+import { board, command, covered, fieldOf, fireCannon, fireRocket, holdOut, nadeBurst, rearm, resetWar, setOp, steer, strikeBot, warSnap, warTick } from './war';
 
 /**
  * 방 하나의 규칙. 소켓도 저장소도 모르고 시각과 난수를 밖에서 받는다.
@@ -57,6 +61,10 @@ export interface Player extends PlayerInfo {
   /** 맵을 고른 방에만 있다. 탄약과 이동 기록이라 남에게 보이지 않는다. */
   kit?: Kit;
   track?: Track;
+  /** 전술 모드에만 있다: 남은 로켓, 다음 로켓을 쏠 수 있는 때, 탄 전차 */
+  rockets?: number;
+  rocketAt?: number;
+  tank?: string;
 }
 /** 날아가는 수류탄. 자리는 미리 셈해 둔 터질 곳이다. */
 export interface Lob {
@@ -86,6 +94,20 @@ export interface Room {
   map?: MapId;
   nades?: Lob[];
   nadeNo?: number;
+  /** 방장이 고른 전술 모드. 아래 칸은 모두 이것이 있을 때만 있다. */
+  op?: OpId;
+  tanks?: Tank[];
+  bots?: Bot[];
+  /** 팀마다의 명령과, 그것을 내린 사람 */
+  orders?: [Order, Order];
+  leads?: [string | null, string | null];
+  /** 난수의 씨앗, 지나온 틱과 그 시각 */
+  seed?: number;
+  ticks?: number;
+  tickAt?: number;
+  /** 거점에 쌓인 점유(초)와 남은 낙하 병력 */
+  hold?: number;
+  troops?: number;
 }
 /** 소켓 하나. id는 join이 끝나야 생기고, win·n은 이번 1초에 받은 수다. */
 export interface Session {
@@ -99,7 +121,7 @@ export interface Out {
   msg?: ServerMsg;
   close?: { code: number; reason: string };
 }
-const all = (msg: ServerMsg): Out => ({ to: 'all', msg });
+export const all = (msg: ServerMsg): Out => ({ to: 'all', msg });
 const fail = (code: ErrorCode): Out => ({ to: 'me', msg: { t: 'error', code } });
 
 /* ---------- 코드와 이름 ---------- */
@@ -180,6 +202,19 @@ export function validateMsg(raw: string): ClientMsg | null {
       const a = aim(m);
       return a && { t: 'throw', ...a };
     }
+    case 'op':
+      return m.op === 'none' || isOp(m.op) ? { t: 'op', op: m.op } : null;
+    case 'order':
+      return isOrder(m.order) ? { t: 'order', order: m.order } : null;
+    case 'board':
+      return m.tank === null || (typeof m.tank === 'string' && /^t\d$/.test(m.tank)) ? { t: 'board', tank: m.tank } : null;
+    case 'drive':
+      return num(m.f) && num(m.r) ? { t: 'drive', f: clamp(m.f, -1, 1), r: clamp(m.r, -1, 1) } : null;
+    case 'cannon':
+    case 'rocket': {
+      const a = aim(m);
+      return a && { t: m.t, ...a };
+    }
     default:
       return null;
   }
@@ -199,12 +234,12 @@ export const makeSession = (id: string | null = null): Session => ({ id, win: 0,
 export const findPlayer = (room: Room, id: string | null): Player | undefined => room.players.find((p) => p.id === id);
 export const connectedCount = (room: Room): number => room.players.filter((p) => p.connected).length;
 /** 열쇠를 뺀, 모두에게 보여도 되는 것 */
-export const publicPlayer = ({ token: _t, lastSeen: _l, downAt: _d, hitAt: _h, shotAt: _s, kit: _k, track: _r, ...p }: Player): PlayerInfo => p;
+export const publicPlayer = ({ token: _t, lastSeen: _l, downAt: _d, hitAt: _h, shotAt: _s, kit: _k, track: _r, rockets: _n, rocketAt: _a, tank: _v, ...p }: Player): PlayerInfo => p;
 /** 맵을 고르는 사람: 붙어 있는 사람 가운데 가장 먼저 온 사람 */
 export const hostOf = <T extends { connected: boolean }>(players: readonly T[]): T | undefined => players.find((p) => p.connected);
 export const roomInfo = (r: Room, now: number): RoomInfo => ({
   code: r.code, mode: r.mode, max: MAX_PLAYERS, phase: r.phase, scores: [...r.scores], target: r.target, roundSec: r.roundSec,
-  countdown: r.startAt ? Math.max(0, r.startAt - now) / 1000 : 0, roundEnd: r.roundEnd, ts: now, ...(r.map && { map: r.map }),
+  countdown: r.startAt ? Math.max(0, r.startAt - now) / 1000 : 0, roundEnd: r.roundEnd, ts: now, ...(r.map && { map: r.map }), ...(r.op && { op: r.op }),
 });
 /** 사람이 적은 팀. 같으면 0번이다. */
 export function pickTeam(room: Room): TeamNo {
@@ -217,12 +252,13 @@ const freeSlot = (room: Room, team: TeamNo): number => [team, team + 2].find((s)
 export const spawnOf = (p: Pick<Player, 'team' | 'slot'>): { x: number; z: number } => SPAWNS[p.team][p.slot >> 1]!;
 /** 팀 스폰에서 마당 한가운데를 보고 선다. 맵을 고른 방이면 탄약도 새로 채운다. */
 function stand(room: Room, p: Player, now: number): void {
-  const spot = room.map ? MAPS[room.map].spawns[p.team][p.slot >> 1]! : spawnOf(p);
+  const spot = room.map ? fieldOf(room).spawns[p.team][p.slot >> 1]! : spawnOf(p);
   Object.assign(p, spot, { yaw: p.team ? Math.PI / 2 : -Math.PI / 2, pitch: 0, hp: RULES.hp, alive: true });
   if (!room.map) return;
   p.w ??= 'rifle';
   Object.assign(p, { y: 0, c: false, a: false, s: false, kit: fullKit(p.w), track: freshTrack(now) });
   remember(p.track!, { x: p.x, y: 0, z: p.z }, PHYS.height, now);
+  if (room.op) rearm(p);
 }
 
 /** 빈자리에 앉힌다. 끊겨서 비워 둔 자리도 찬 자리다. 가득 찼으면 null. */
@@ -271,8 +307,8 @@ export function sweep(room: Room, now: number): Out[] {
 
 /* ---------- 판 ---------- */
 const phaseMsg = (room: Room, now: number): Out => {
-  const { phase, scores, countdown, roundEnd, ts, map } = roomInfo(room, now);
-  return all({ t: 'phase', phase, scores, countdown, roundEnd, ts, ...(map && { map }) });
+  const { phase, scores, countdown, roundEnd, ts, map, op } = roomInfo(room, now);
+  return all({ t: 'phase', phase, scores, countdown, roundEnd, ts, ...(map && { map }), ...(op && { op }) });
 };
 /** 둘이 남지 않으면 세던 것을 멈춘다 */
 function abortCount(room: Room, now: number): Out[] {
@@ -298,6 +334,7 @@ const wipeScores = (room: Room, now: number): void => {
     p.kills = p.deaths = p.score = 0;
     stand(room, p, now);
   }
+  if (room.op) resetWar(room, now);
 };
 const respawnMsg = (p: Player): Out => all({ t: 'respawn', id: p.id, x: p.x, z: p.z });
 export function startRound(room: Room, now: number): Out[] {
@@ -329,7 +366,7 @@ export function applyHit(room: Room, from: string, to: string, dmg: number, now:
   return wound(room, a, b, dmg, now);
 }
 /** 살아 있는 상대의 체력을 깎고, 쓰러졌으면 점수를 센다. how: 무엇으로 어디를 맞혔는지. */
-function wound(room: Room, a: Player, b: Player, dmg: number, now: number, how: { w?: Cause; hs?: true } = {}): Out[] {
+export function wound(room: Room, a: Pick<Player, 'id' | 'team' | 'kills' | 'score'>, b: Player, dmg: number, now: number, how: { w?: WarCause; hs?: true } = {}): Out[] {
   b.hp = Math.max(0, b.hp - dmg);
   const out = [all({ t: 'hit', by: a.id, to: b.id, dmg, hp: b.hp, ...how })];
   if (b.hp > 0) return out;
@@ -340,13 +377,14 @@ function wound(room: Room, a: Player, b: Player, dmg: number, now: number, how: 
   a.score++;
   room.scores[a.team]++;
   out.push(all({ t: 'down', id: b.id, by: a.id, ...how }));
-  return room.scores[a.team] >= room.target ? [...out, ...endRound(room)] : out;
+  // 전술 모드의 판은 처치 수가 아니라 목표가 끝낸다
+  return !room.op && room.scores[a.team] >= room.target ? [...out, ...endRound(room)] : out;
 }
 
 /* ---------- 맵을 고른 방 ---------- */
 /** 옮겨 간 자리를 심판에게 묻고 받아들인다. 안 되면 마지막으로 믿은 자리의 발밑에 세운다. */
-function moveTo(room: Room, p: Player, to: { x: number; z: number; y?: number; c?: boolean }, now: number): Out[] {
-  const map = MAPS[room.map!];
+export function moveTo(room: Room, p: Player, to: { x: number; z: number; y?: number; c?: boolean }, now: number): Out[] {
+  const map = fieldOf(room);
   const track = p.track!;
   const at = { x: clamp(to.x, -map.half, map.half), y: clamp(to.y ?? 0, 0, map.top + REF.jump), z: clamp(to.z, -map.half, map.half) };
   if (checkMove(map, track, { x: p.x, y: p.y!, z: p.z }, at, now)) {
@@ -374,8 +412,9 @@ function strike(room: Room, p: Player, m: Extract<ClientMsg, { t: 'strike' }>, n
   for (const [id, head, body] of m.hits) {
     const b = findPlayer(room, id);
     pellets -= head + body;
-    if (room.phase !== 'playing' || pellets < 0 || head + body < 1 || !b?.alive || b.team === p.team) continue;
-    const dist = checkAim(MAPS[room.map!], eye, { x: m.dx, y: m.dy, z: m.dz }, g, b.track!.trail, now);
+    if (room.op && isBot(id) && pellets >= 0 && head + body > 0) out.push(...strikeBot(room, p, id, { x: m.dx, y: m.dy, z: m.dz }, eye, g, head, body, now));
+    if (room.phase !== 'playing' || pellets < 0 || head + body < 1 || !b?.alive || b.team === p.team || (room.op && covered(room, eye, b))) continue;
+    const dist = checkAim(fieldOf(room), eye, { x: m.dx, y: m.dy, z: m.dz }, g, b.track!.trail, now);
     if (dist !== null) out.push(...wound(room, p, b, strikeDamage(g, dist, head, body), now, { w: kit.w, ...(head > 0 && { hs: true as const }) }));
   }
   return out;
@@ -385,7 +424,7 @@ function lob(room: Room, p: Player, m: Extract<ClientMsg, { t: 'throw' }>, now: 
   if (off.length || !toss(p.kit!, now, REF.slackMs)) return off;
   const g = { ...tossOf(eyeAt({ x: p.x, y: p.y!, z: p.z, height: tall(p.c!) }), { x: m.dx, y: m.dy, z: m.dz }), fuse: NADE.fuse };
   const id = (room.nadeNo = (room.nadeNo ?? 0) + 1);
-  (room.nades ??= []).push({ id, by: p.id, at: now + NADE.fuse * 1000, ...predictBlast(g, MAPS[room.map!].solids) });
+  (room.nades ??= []).push({ id, by: p.id, at: now + NADE.fuse * 1000, ...predictBlast(g, fieldOf(room).solids) });
   return [all({ t: 'nade', id, by: p.id, ...g })];
 }
 /** 때가 된 수류탄을 터뜨린다. 던진 사람과 그 편은 다치지 않는다. */
@@ -395,9 +434,10 @@ function blasts(room: Room, now: number): Out[] {
   return due.flatMap((n) => {
     const a = findPlayer(room, n.by);
     const out = [all({ t: 'boom', id: n.id, x: cm(n.x), y: cm(n.y), z: cm(n.z) })];
+    if (room.op) return [...out, ...nadeBurst(room, a, n, NADE_BLAST, now)];
     for (const b of room.players) {
       if (room.phase !== 'playing' || !a || !b.alive || b.team === a.team) continue;
-      const dmg = Math.min(RULES.hp, Math.round(blastAt(n, { x: b.x, y: b.y!, z: b.z, height: tall(b.c!) }, MAPS[room.map!].solids, NADE_BLAST)));
+      const dmg = Math.min(RULES.hp, Math.round(blastAt(n, { x: b.x, y: b.y!, z: b.z, height: tall(b.c!) }, fieldOf(room).solids, NADE_BLAST)));
       if (dmg > 0) out.push(...wound(room, a, b, dmg, now, { w: 'nade' }));
     }
     return out;
@@ -408,20 +448,22 @@ export function tickRound(room: Room, now: number): Out[] {
   const out = sweep(room, now);
   if (room.startAt && now >= room.startAt) out.push(...startRound(room, now));
   if (room.phase === 'playing') out.push(...blasts(room, now));
+  if (room.op && room.phase === 'playing') out.push(...warTick(room, now));
   if (room.phase !== 'playing') return out;
-  if (now >= room.roundEnd) return [...out, ...endRound(room)];
+  if (now >= room.roundEnd) return [...out, ...(room.op ? holdOut(room) : endRound(room))];
   return [...out, ...room.players.filter((p) => p.connected).flatMap((p) => respawn(room, p.id, now))];
 }
 /** 100ms 시계가 돌아야 하는 때 */
 export const isLive = (room: Room): boolean => room.phase === 'playing' || room.startAt > 0;
 
-const cm = (v: number): number => Math.round(v * 100) / 100;
-const mrad = (v: number): number => Math.round(v * 1000) / 1000;
+export const cm = (v: number): number => Math.round(v * 100) / 100;
+export const mrad = (v: number): number => Math.round(v * 1000) / 1000;
 /** 10Hz 스냅샷 */
 export function buildSnap(room: Room, now: number): Extract<ServerMsg, { t: 'snap' }> {
   return {
     t: 'snap', seq: ++room.seq, ts: now, players: room.players.map((p): SnapRow => [p.id, cm(p.x), cm(p.z), mrad(p.yaw), mrad(p.pitch), p.hp, p.alive ? 1 : 0, p.kills]),
     ...(room.map && { more: room.players.map((p): MoreRow => [cm(p.y!), +p.c! + 2 * +p.a! + 4 * +p.s!, GUN_IDS.indexOf(p.w!)]) }),
+    ...(room.op && warSnap(room)),
   };
 }
 
@@ -451,6 +493,10 @@ export function applyMessage(room: Room, who: Session, now: number, msg: ClientM
   switch (msg.t) {
     case 'state':
       // 쓰러졌거나 판이 아니면 서버가 정한 자리에 있는다
+      if (live && p.tank) {
+        Object.assign(p, { yaw: wrapAngle(msg.yaw), pitch: clamp(msg.pitch, -1.5, 1.5) });
+        return [];
+      }
       if (live && room.map) {
         Object.assign(p, { yaw: wrapAngle(msg.yaw), pitch: clamp(msg.pitch, -1.5, 1.5), a: !!msg.a, s: !!msg.s });
         return moveTo(room, p, msg, now);
@@ -492,12 +538,27 @@ export function applyMessage(room: Room, who: Session, now: number, msg: ClientM
       // 판이 도는 동안에는 스냅샷이 알린다
       return room.phase === 'playing' ? [] : [all({ t: 'joined', player: publicPlayer(p) })];
     case 'strike':
-      return live && p.kit ? strike(room, p, msg, now) : [];
+      return live && p.kit && !p.tank ? strike(room, p, msg, now) : [];
     case 'reload':
       if (live && p.kit) startReload(p.kit, now);
       return [];
     case 'throw':
-      return live && p.kit ? lob(room, p, msg, now) : [];
+      return live && p.kit && !p.tank ? lob(room, p, msg, now) : [];
+    case 'op':
+      if (room.phase !== 'lobby' || room.startAt || hostOf(room.players) !== p || (room.op ?? 'none') === msg.op) return [];
+      setOp(room, msg.op === 'none' ? null : msg.op, now);
+      if (room.map) for (const q of room.players) stand(room, q, now);
+      return [phaseMsg(room, now)];
+    case 'order':
+      return room.op ? command(room, p, msg.order) : [];
+    case 'board':
+      return live && room.op ? board(room, p, msg.tank, now) : [];
+    case 'drive':
+      return live && room.op ? steer(room, p, msg, now) : [];
+    case 'cannon':
+      return live && room.op ? fireCannon(room, p, msg, now) : [];
+    case 'rocket':
+      return live && room.op ? fireRocket(room, p, msg, now) : [];
     case 'leave':
       removePlayer(room, p.id);
       who.id = null;

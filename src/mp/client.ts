@@ -3,8 +3,10 @@ import { push, sample, type Frame, type Pose } from './interp';
 import { GUN_IDS, type GunId } from './loadout';
 import type { MapId } from './maps2';
 import type { Tally } from './motion';
-import { decode, encode, isRoomInfo, type Aim, type ClientMsg, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMsg, type TeamNo } from './protocol';
+import { OPS, type OpId } from './ops';
+import { decode, encode, isRoomInfo, type Aim, type ClientMsg, type ErrorCode, type GoalInfo, type PlayerInfo, type RoomInfo, type ServerMsg, type TeamNo } from './protocol';
 import { CLOSE, isValidCode, RULES } from './roomcore';
+import type { Order } from './squad';
 
 /** idle: 방 밖, lost: 되돌아가기를 포기함, closed: 서버나 내가 끝냄 */
 export type Conn = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'lost' | 'closed';
@@ -64,6 +66,24 @@ export interface MpPlayer extends PlayerInfo {
   /** 보간용으로 쌓아 둔 스냅샷 */
   buf: Frame[];
 }
+/** 전술 모드의 AI 병사와 전차. 자리는 사람과 같은 솜씨로 보간한다. 전차의 pitch에는 포탑의 각을 담는다. */
+export interface MpBot extends Pose {
+  id: string;
+  team: TeamNo;
+  hp: number;
+  /** 0 쓰러짐, 1 살아 있음, 2 낙하산 */
+  state: 0 | 1 | 2;
+  buf: Frame[];
+}
+export interface MpTank extends Pose {
+  id: string;
+  team: TeamNo;
+  hp: number;
+  alive: boolean;
+  /** 탄 사람의 id */
+  rider: string | null;
+  buf: Frame[];
+}
 export interface MpHooks {
   /** 연결 상태나 방의 모습이 바뀌었다 */
   change?(): void;
@@ -82,6 +102,10 @@ export class MpClient {
   room: RoomInfo | null = null;
   players: MpPlayer[] = [];
   winner: TeamNo | null = null;
+  /** 아래 셋은 전술 모드에서만 찬다 */
+  bots: MpBot[] = [];
+  tanks: MpTank[] = [];
+  goal: (GoalInfo & { ids: string[] }) | null = null;
   pingMs = 0;
   seq = 0;
   private sock: Sock | null = null;
@@ -145,7 +169,7 @@ export class MpClient {
   }
   private begin(name: string): number {
     this.hangUp();
-    Object.assign(this, { conn: 'connecting', reason: null, code: '', name, you: null, room: null, players: [], winner: null, pingMs: 0, seq: 0, token: null, tries: 0, startAt: 0 });
+    Object.assign(this, { conn: 'connecting', reason: null, code: '', name, you: null, room: null, players: [], winner: null, pingMs: 0, seq: 0, token: null, tries: 0, startAt: 0, bots: [], tanks: [], goal: null });
     this.downAt = null;
     const turn = ++this.turn;
     this.hooks.change?.();
@@ -248,7 +272,7 @@ export class MpClient {
     if (this.conn === 'idle') return;
     this.send({ t: 'leave' });
     this.turn++;
-    Object.assign(this, { code: '', you: null, room: null, players: [], startAt: 0 });
+    Object.assign(this, { code: '', you: null, room: null, players: [], startAt: 0, bots: [], tanks: [], goal: null });
     this.end('idle', null);
   }
 
@@ -298,6 +322,25 @@ export class MpClient {
   toss(aim: Aim): boolean {
     return this.conn === 'connected' && this.send({ t: 'throw', ...aim });
   }
+  /** 아래는 전술 모드의 것이다 */
+  op(op: OpId | 'none'): boolean {
+    return this.conn === 'connected' && this.send({ t: 'op', op });
+  }
+  order(order: Order): boolean {
+    return this.conn === 'connected' && this.send({ t: 'order', order });
+  }
+  board(tank: string | null): boolean {
+    return this.conn === 'connected' && this.send({ t: 'board', tank });
+  }
+  drive(f: number, r: number): boolean {
+    return this.conn === 'connected' && this.send({ t: 'drive', f, r });
+  }
+  cannon(aim: Aim): boolean {
+    return this.conn === 'connected' && this.send({ t: 'cannon', ...aim });
+  }
+  rocket(aim: Aim): boolean {
+    return this.conn === 'connected' && this.send({ t: 'rocket', ...aim });
+  }
   private ping = (): void => {
     this.misses = this.heard ? 0 : this.misses + 1;
     if (this.misses >= MISS_MAX) {
@@ -315,7 +358,7 @@ export class MpClient {
 
   /* ---------- 받기 ---------- */
   /** 남의 지금 자세. 보간할 것이 없으면 마지막으로 안 자리다. */
-  pose(p: MpPlayer): Pose {
+  pose(p: Pick<MpPlayer, 'buf' | 'x' | 'z' | 'yaw' | 'pitch' | 'y'> & { c?: boolean | number; a?: boolean | number }): Pose {
     return sample(p.buf, this.env.now()) ?? { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, ...(p.y !== undefined && { y: p.y, c: +!!p.c, a: +!!p.a }) };
   }
   private receive(m: ServerMsg): void {
@@ -361,6 +404,7 @@ export class MpClient {
           Object.assign(p, { x, z, yaw, pitch, hp, kills, alive: alive === 1 }, y !== undefined && { y, c: !!(flags & 1), a: !!(flags & 2), s: !!(flags & 4), w: GUN_IDS[gun] });
           push(p.buf, { seq: m.seq, at: this.env.now(), x, z, yaw, pitch, ...(y !== undefined && { y, c: flags & 1, a: (flags >> 1) & 1 }) });
         });
+        if (m.obj) this.war(m, m.obj);
         break;
       case 'hit': {
         const p = who(m.to);
@@ -386,7 +430,10 @@ export class MpClient {
       case 'phase':
         // 맵이 정해지면 서버는 고르지 않은 사람에게 돌격소총을 쥐여 준다
         if (m.map) for (const p of this.players) p.w ??= 'rifle';
-        this.setRoom({ ...room!, phase: m.phase, scores: m.scores, countdown: m.countdown, roundEnd: m.roundEnd, ts: m.ts, ...(m.map && { map: m.map }) });
+        // 모드는 풀릴 수도 있어 늘 소식대로 맞춘다
+        if (room!.op) delete room!.op;
+        this.setRoom({ ...room!, phase: m.phase, scores: m.scores, countdown: m.countdown, roundEnd: m.roundEnd, ts: m.ts, ...(m.map && { map: m.map }), ...(m.op && { op: m.op }) });
+        if (m.phase !== 'playing') [this.bots, this.tanks, this.goal] = [[], [], null];
         // 새 판이거나 다시 로비다
         if (m.scores[0] + m.scores[1] === 0) for (const p of players) Object.assign(p, { kills: 0, deaths: 0, score: 0, hp: RULES.hp, alive: true });
         break;
@@ -407,6 +454,25 @@ export class MpClient {
     }
     this.hooks.event?.(m);
     if (changed) this.hooks.change?.();
+  }
+  /** 전술 모드의 스냅샷. 다시 나온 것은 쓰러진 자리에서 미끄러져 오지 않는다. */
+  private war({ seq, players, bots = [], tanks = [] }: Extract<ServerMsg, { t: 'snap' }>, obj: GoalInfo): void {
+    const at = this.env.now();
+    const ids = players.map(([id]) => id);
+    this.bots = bots.map(([id, x, z, yaw, hp, state, y]) => {
+      const was = this.bots.find((b) => b.id === id);
+      const buf = was && (was.state || !state) ? was.buf : [];
+      push(buf, { seq, at, x, z, yaw, pitch: 0, y, c: 0, a: 0 });
+      return { id, team: +id[1]! as TeamNo, x, y, z, yaw, pitch: 0, c: 0, a: 0, hp, state, buf };
+    });
+    this.tanks = tanks.map(([id, x, z, yaw, tur, hp, alive, rider]) => {
+      const was = this.tanks.find((t) => t.id === id);
+      const buf = was && (was.alive || !alive) ? was.buf : [];
+      push(buf, { seq, at, x, z, yaw, pitch: tur });
+      return { id, team: OPS[this.room!.op!].tanks[+id.slice(1)]!.team, x, z, yaw, pitch: tur, hp, alive: alive === 1, rider: ids[rider] ?? null, buf };
+    });
+    this.goal = { ...obj, ids };
+    this.room!.scores = [...obj.sc];
   }
   private setRoom(room: RoomInfo): void {
     const now = this.env.now();

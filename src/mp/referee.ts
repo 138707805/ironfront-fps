@@ -1,9 +1,11 @@
 import { clamp, lerp, type Vec3 } from '../core/math';
 import { groundUnder, PHYS } from '../core/physics';
-import { blocked } from '../core/solids';
+import { blocked, type Solid } from '../core/solids';
 import { damageAt } from '../core/weapons';
 import { MAX_PACE, type Gun } from './loadout';
-import { buried, type MapDef } from './maps2';
+import { buried } from './maps2';
+/** 심판은 전장의 입체만 본다 */
+type Ground = { solids: readonly Solid[] };
 
 /**
  * 서버의 심판: 옮겨 간 자리와 맞혔다는 말을 믿을 수 있는지 본다.
@@ -44,7 +46,7 @@ export interface Track {
 export const freshTrack = (now: number): Track => ({ at: now, budget: REACH * REF.saveSec, base: 0, airAt: 0, trail: [] });
 
 /** from에서 to로 옮겨 갈 수 있는지. 되면 기록을 고치고 true. */
-export function checkMove(map: MapDef, k: Track, from: Vec3, to: Vec3, now: number): boolean {
+export function checkMove(map: Ground, k: Track, from: Vec3, to: Vec3, now: number): boolean {
   k.budget = Math.min(REACH * REF.saveSec, k.budget + (Math.max(0, now - k.at) / 1000) * REACH);
   k.at = now;
   const far = Math.hypot(to.x - from.x, to.z - from.z);
@@ -71,7 +73,7 @@ export function remember(k: Track, p: Vec3, height: number, now: number): void {
  * eye에서 d쪽으로 쏘아 상대가 요즈음 있던 자리를 맞힐 수 있는지. 되면 거리, 아니면 null.
  * 머리나 몸 가운데 가운데 하나만 보여도 된다. shortcut: 머리와 몸은 쏜 쪽의 말을 믿는다, 순위전을 만들면 서버가 광선을 다시 쏜다.
  */
-export function checkAim(map: MapDef, eye: Vec3, d: Vec3, g: Gun, trail: readonly Past[], now: number): number | null {
+export function checkAim(map: Ground, eye: Vec3, d: Vec3, g: Gun, trail: readonly Past[], now: number): number | null {
   let best: number | null = null;
   trail.forEach(([at, x, y, z, h], i) => {
     if (now - at > REF.backMs && i < trail.length - 1) return;

@@ -3,17 +3,23 @@ import { stepGrenade, type Grenade } from '../core/explosion';
 import { bearing, KillStreak, streakLabel, WIN_STREAK } from '../core/feedback';
 import { clamp, damp, lerp, mulberry32, wrapAngle, yawTo, type Vec3 } from '../core/math';
 import { groundUnder, makeBody, PHYS, type Body } from '../core/physics';
+import type { Solids } from '../core/solids';
 import { drag, tap } from '../ui/tap';
 import { ArenaView, type Seen } from '../view/mp/arena';
-import type { MpClient, MpPlayer } from './client';
+import type { MpClient, MpPlayer, MpTank } from './client';
 import type { Pose } from './interp';
-import { CAUSE_NAME, gunOfKey, GUNS, leftOf, magOf, nextGun, pull, toss, type Cause, type GunId } from './loadout';
-import { MAPS, type MapDef } from './maps2';
+import { gunOfKey, GUNS, leftOf, magOf, nextGun, pull, toss, type GunId } from './loadout';
+import type { MapDef } from './maps2';
 import { aimOf, castShot, clock, eyeOf, GUN, makeLocal, resultText, scoreText, walk, type Shot } from './match';
 import { eyeAt, tall, volley, type Body3 } from './motion';
+import { causeName, type WarCause } from './ops';
 import { TEAM_NAMES, type AmmoInfo, type ServerMsg, type TeamNo } from './protocol';
-import { HALF, RULES } from './roomcore';
+import { HALF, MAX_PLAYERS, RULES } from './roomcore';
 import { runs, Soldier } from './soldier';
+import { isBot, ORDERS, type Order } from './squad';
+import { TANK } from './tank';
+import { fieldOf } from './war';
+import { WarPlay, type Named } from './warplay';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const MOUSE_SENS = 0.0021;
@@ -24,6 +30,8 @@ const FEED_MS = 5000;
 const BANNER_MS = 1500;
 /** 땅에 닿기 직전에 누른 점프도 받아 준다(ms) */
 const HOP_MS = 140;
+/** 쏜 사람이 아니라 터진 쪽을 가리키는 것 */
+const BLASTS: readonly WarCause[] = ['nade', 'cannon', 'rocket'];
 const CONN = { idle: '끊김', connecting: '연결 중', connected: '연결됨', reconnecting: '재접속 중', lost: '끊김', closed: '끊김' } as const;
 const put = (el: HTMLElement, text: string): void => {
   if (el.textContent !== text) el.textContent = text;
@@ -32,6 +40,8 @@ const put = (el: HTMLElement, text: string): void => {
 interface Flying extends Grenade {
   id: number;
 }
+/** 맵이든 전술 모드의 전장이든, 화면이 쓰는 만큼 */
+type Ground = Pick<MapDef, 'name' | 'half'> & { solids: Solids };
 /** 한 판의 화면과 조작. 맵을 고른 방은 soldier가 움직이고, 옛 서버의 방은 match의 평지 규칙으로 논다. 체력과 점수는 서버가 정한다. */
 export class MpGame {
   readonly dialog = $<HTMLDialogElement>('mp-game');
@@ -69,6 +79,8 @@ export class MpGame {
   private raf = 0;
   /** 화면이 열려 있는 동안만 듣는 것들을 한꺼번에 뗀다 */
   private ears: AbortController | null = null;
+  /** 전술 모드의 손과 표시. 그 밖의 방에서는 null이라 아무 일도 하지 않는다. */
+  private war: WarPlay | null = null;
   /** 남마다의 걸음과 쓰러진 정도 */
   private readonly gait = new Map<string, { x: number; z: number; step: number; fall: number }>();
 
@@ -94,9 +106,9 @@ export class MpGame {
   }
 
   /** 방장이 고른 맵. 옛 서버의 방이면 null. */
-  private get map(): MapDef | null {
-    const id = this.client.room?.map;
-    return id ? MAPS[id] : null;
+  private get map(): Ground | null {
+    const { room } = this.client;
+    return room?.map ? fieldOf(room) : null;
   }
   private get body(): Body {
     return this.map ? this.soldier.body : this.local;
@@ -117,16 +129,22 @@ export class MpGame {
   private get live(): boolean {
     return !!this.view && this.client.room?.phase === 'playing' && !!this.client.me?.alive;
   }
+  /** 두 발로 서 있다. 전차 안에서는 총도 수류탄도 쓰지 못한다. */
+  private get onFoot(): boolean {
+    return this.live && !this.war?.ride;
+  }
 
   enter(): void {
     const { me, room } = this.client;
     if (this.open || !me) return;
     this.dialog.dataset.map = room?.map ?? '';
+    this.dialog.dataset.op = room?.op ?? '';
+    this.war = room?.op ? new WarPlay(this.client, this.sound) : null;
     this.dialog.setAttribute('aria-label', `${this.map?.name ?? '참호 마당'} 전투`);
     this.dialog.showModal();
     this.guard();
     try {
-      this.view = new ArenaView($<HTMLCanvasElement>('mp-view'), me.team, this.mobile, room?.map);
+      this.view = new ArenaView($<HTMLCanvasElement>('mp-view'), me.team, this.mobile, room?.map, room?.op);
     } catch (e) {
       // 그림을 그릴 수 없는 기기다. 방에는 남는다.
       console.warn(e);
@@ -161,6 +179,7 @@ export class MpGame {
     this.ears = null;
     this.view.dispose();
     this.view = null;
+    this.war?.quiet();
     this.release();
     this.sound.hush(true);
     if (document.pointerLockElement === this.dialog) document.exitPointerLock();
@@ -175,6 +194,7 @@ export class MpGame {
   private stand(p: { x: number; z: number; y?: number }): void {
     this.local = makeLocal(p.x, p.z);
     this.soldier.stand(p);
+    this.war?.fresh();
     this.stock = null;
     this.placed = this.client.room?.roundEnd ?? 0;
     this.brow = 1.62;
@@ -189,7 +209,7 @@ export class MpGame {
   /** 총을 고른다. 싸우는 중이면 바꿔 들고, 아니면 다음에 그 총으로 선다. */
   equip(w: GunId): boolean {
     const { soldier } = this;
-    if (w === this.gun) return false;
+    if (w === this.gun || this.war?.ride) return false;
     if (this.live) {
       soldier.swap(w, performance.now());
       this.sound.swap();
@@ -198,12 +218,12 @@ export class MpGame {
     return true;
   }
   reload(): boolean {
-    if (!this.live || !this.map || !this.soldier.reload(performance.now())) return false;
+    if (!this.onFoot || !this.map || !this.soldier.reload(performance.now())) return false;
     this.sound.reload(this.soldier.gun.id, this.soldier.gun.reload);
     return this.client.reload();
   }
   toss(): boolean {
-    if (!this.live || !this.map || !toss(this.soldier.kit, performance.now())) return false;
+    if (!this.onFoot || !this.map || !toss(this.soldier.kit, performance.now())) return false;
     this.sound.throwIt();
     this.view!.threw();
     // 수류탄은 서버가 모두에게 띄운다
@@ -213,7 +233,7 @@ export class MpGame {
     this.hopAt = performance.now();
   }
   crouch(on = !this.soldier.crouch): void {
-    if (this.live) this.soldier.crouch = on;
+    if (this.onFoot) this.soldier.crouch = on;
   }
   aimDown(on: boolean): void {
     this.aiming = on;
@@ -221,6 +241,32 @@ export class MpGame {
   dash(on = !this.sprint): void {
     this.sprint = on;
     $('mp-sprint').setAttribute('aria-pressed', String(on));
+  }
+
+  /* ---------- 전술 모드의 손 ---------- */
+  /** 곁의 우리 전차에 타거나, 탄 전차에서 내린다. 그 전차의 id나 null. */
+  board(): string | null {
+    return this.live && this.war ? this.war.board(this.body) : null;
+  }
+  order(o: Order): boolean {
+    return this.client.room?.phase === 'playing' && !!this.war?.command(o);
+  }
+  rocket(): boolean {
+    return this.live && !!this.war?.rocket(this.soldier.aim(this.yaw, this.pitch));
+  }
+  cannon(): boolean {
+    return this.live && !!this.war?.cannon(this.soldier.aim(this.yaw, this.pitch));
+  }
+  /** 전술 모드의 글쇠. 1~3은 무기가 아니라 분대 명령이다. */
+  private warKey(code: string): boolean {
+    const n = /^Digit([1-5])$/.exec(code)?.[1];
+    if (n) {
+      if (ORDERS[+n - 1]) this.order(ORDERS[+n - 1]!);
+    } else if (code === 'KeyE') this.board();
+    else if (code === 'KeyV') this.rocket();
+    else if (code === 'KeyQ') this.equip(nextGun(this.gun));
+    else return false;
+    return true;
   }
 
   /* ---------- 조작 ---------- */
@@ -277,6 +323,13 @@ export class MpGame {
       else if (!e.button) this.firing = false;
     });
     on('contextmenu', (e) => e.preventDefault());
+    // 한 번 굴린 것이 여러 소식으로 온다
+    let rolledAt = 0;
+    on('wheel', () => {
+      if (!this.war || touch() || this.paused || this.resultBox.open || performance.now() - rolledAt < 180) return;
+      rolledAt = performance.now();
+      this.equip(nextGun(this.gun));
+    });
     on('mousemove', (e) => {
       // 잠금 직후와 커서 재배치로 튀는 값은 손의 움직임이 아니다
       if (touch() || performance.now() - lockedAt < 120 || Math.hypot(e.movementX, e.movementY) > 400) return;
@@ -291,6 +344,7 @@ export class MpGame {
     }, { signal: this.ears.signal });
   }
   private key(code: string): void {
+    if (this.war && this.warKey(code)) return;
     const w = gunOfKey(code);
     if (w) this.equip(w);
     else if (code === 'KeyR') this.reload();
@@ -336,6 +390,9 @@ export class MpGame {
     tap($('mp-reload'), () => this.reload());
     tap($('mp-nade'), () => this.toss());
     tap($('mp-swap'), () => this.equip(nextGun(this.gun)));
+    tap($('mp-tank'), () => this.board());
+    tap($('mp-rocket'), () => this.rocket());
+    for (const o of ORDERS) tap($(`mp-order-${o}`), () => this.order(o));
   }
 
   /* ---------- 한 프레임 ---------- */
@@ -346,11 +403,13 @@ export class MpGame {
     if (dt <= 0 || !this.view) return;
     const { client, body, map } = this;
     let pace = 0;
-    if (this.live) {
-      const k = (...codes: string[]): number => (codes.some((c) => this.keys.has(c)) ? 1 : 0);
+    const ride = this.live ? (this.war?.ride ?? null) : null;
+    if (ride) this.crew(ride, dt);
+    else this.war?.quiet();
+    if (this.live && !ride) {
       const [x, z] = [body.x, body.z];
-      const go = { mx: k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + this.stick.x, mz: k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown') - this.stick.y, yaw: this.yaw };
-      if (map) this.act(go, k('ShiftLeft', 'ShiftRight') > 0, map, dt, t);
+      const go = { ...this.lean(), yaw: this.yaw };
+      if (map) this.act(go, this.held('ShiftLeft', 'ShiftRight') > 0, map, dt, t);
       else walk(body, go, dt);
       const gone = Math.hypot(body.x - x, body.z - z);
       pace = Math.min(1, gone / dt / 5.5);
@@ -369,10 +428,11 @@ export class MpGame {
       this.roll(dt, map);
       const { soldier: s } = this;
       const { yaw, pitch } = { yaw: this.yaw + s.kick.yaw, pitch: Math.min(MAX_PITCH, this.pitch + s.kick.pitch) };
-      this.brow += (s.eyeY - body.y - this.brow) * damp(16, dt);
+      this.brow += ((ride ? TANK.hatch : s.eyeY - body.y) - this.brow) * damp(16, dt);
       const { kit, gun } = s;
+      if (this.war) this.view.war(dt, this.war.tanks(), client.goal?.hold ?? 0);
       this.view.draw(dt, {
-        x: body.x, y: body.y, z: body.z, yaw, pitch, fall: this.fall, pace, eyeY: body.y + this.brow,
+        x: body.x, y: body.y, z: body.z, yaw, pitch, fall: this.fall, pace, eyeY: body.y + this.brow, ...(ride && { seat: true }),
         grip: { id: kit.w, ads: s.ads, zoom: lerp(1, gun.zoom, s.ads), reload: s.reloading(t), swap: clamp((kit.readyAt - t) / (gun.swap * 1000), 0, 1), speed: s.speed, sprint: runs(s), grounded: body.grounded, look: { x: wrapAngle(this.yaw - this.seen.yaw), y: this.pitch - this.seen.pitch } },
       }, this.others(dt), this.team);
       this.seen = { yaw: this.yaw, pitch: this.pitch };
@@ -380,10 +440,26 @@ export class MpGame {
     this.paint();
   };
   private seen = { yaw: 0, pitch: 0 };
+  private held(...codes: string[]): number {
+    return codes.some((c) => this.keys.has(c)) ? 1 : 0;
+  }
+  /** 글쇠와 스틱이 미는 쪽: 오른쪽과 앞 */
+  private lean(): { mx: number; mz: number } {
+    return { mx: this.held('KeyD', 'ArrowRight') - this.held('KeyA', 'ArrowLeft') + this.stick.x, mz: this.held('KeyW', 'ArrowUp') - this.held('KeyS', 'ArrowDown') - this.stick.y };
+  }
+  /** 전차를 모는 한 프레임. 발사 단추는 주포다. */
+  private crew(t: MpTank, dt: number): void {
+    const { soldier: s } = this;
+    s.ads = 0;
+    s.crouch = false;
+    this.war!.crew(t, s.body, this.lean(), { yaw: this.yaw, pitch: this.pitch }, dt);
+    if (this.firing) this.cannon();
+  }
   /** 맵을 고른 방의 한 걸음: 뛰고 앉고 겨누고 쏜다 */
-  private act(go: { mx: number; mz: number; yaw: number }, shift: boolean, map: MapDef, dt: number, t: number): void {
+  private act(go: { mx: number; mz: number; yaw: number }, shift: boolean, map: Ground, dt: number, t: number): void {
     const { soldier: s, sound } = this;
     const m = s.step({ ...go, fire: this.firing, ads: this.aiming, sprint: shift || this.sprint, jump: t - this.hopAt < HOP_MS }, dt, t, map.solids);
+    this.war?.push(s.body);
     if (m.jumped) {
       this.hopAt = -Infinity;
       sound.jump();
@@ -395,36 +471,42 @@ export class MpGame {
     if (r === 'dry') sound.dry();
   }
   /** 탄창에서 이미 나간 한 발을 쏜다 */
-  private burst(map: MapDef): string | null {
-    const { soldier: s, sound } = this;
+  private burst(map: Ground): string | null {
+    const { soldier: s, sound, war } = this;
     const { gun } = s;
-    const { aim, shots, hits, up } = s.fire(this.yaw, this.pitch, this.bodies((p) => p.team === this.team), map.solids);
-    this.view!.fire(shots, gun, s.body);
+    const eye = eyeAt(s.body);
+    const { aim, shots, hits, up } = s.fire(this.yaw, this.pitch, this.bodies((p) => p.team === this.team).filter((b) => !war?.screened(eye, b)), map.solids);
+    this.view!.fire(war ? war.clip(eye, shots) : shots, gun, s.body);
     sound.gun(gun.id);
     sound.casing(gun.id);
-    this.client.strike(aim, hits);
+    // 서버는 한 발에 상대 셋까지만 받는다
+    this.client.strike(aim, hits.slice(0, MAX_PLAYERS - 1));
     this.lookAt(this.yaw + up.yaw, this.pitch + up.pitch);
     return hits[0]?.[0] ?? null;
   }
   /** 날아가는 수류탄을 서버와 같은 박자로 굴린다 */
-  private roll(dt: number, map: MapDef): void {
+  private roll(dt: number, map: Ground): void {
     this.due = Math.min(0.2, this.due + dt);
     for (; this.due >= 1 / 60; this.due -= 1 / 60) for (const g of this.flying) if (g.fuse > 0 && stepGrenade(g, 1 / 60, map.solids)) this.sound.bounce();
     this.view!.nades(this.flying, dt);
   }
   private due = 0;
   private others(dt: number): Seen[] {
-    return this.client.players.filter((p) => p.id !== this.client.you?.id).map((p) => {
+    const people = this.client.players.filter((p) => p.id !== this.client.you?.id).map((p): Seen => {
       const pose = this.client.pose(p);
+      // 전차에 탄 사람은 해치 위로 몸을 내민다
+      const seat = !!this.war?.rides(p);
+      if (seat) Object.assign(pose, { y: (pose.y ?? 0) + 1.25, c: 0 });
       let g = this.gait.get(p.id);
       if (!g) this.gait.set(p.id, (g = { x: pose.x, z: pose.z, step: 0, fall: p.alive ? 0 : 1 }));
       const gone = Math.hypot(pose.x - g.x, pose.z - g.z);
       // 스폰으로 옮겨 간 것은 걸음이 아니다
-      g.step = gone > 0.004 && gone < 1 ? g.step + gone * 2.4 : 0;
+      g.step = gone > 0.004 && gone < 1 && !seat ? g.step + gone * 2.4 : 0;
       g.fall += ((p.alive ? 0 : 1) - g.fall) * damp(p.alive ? 30 : 8, dt);
       [g.x, g.z] = [pose.x, pose.z];
-      return { ...pose, id: p.id, name: p.name, team: p.team, alive: p.alive, stride: g.step, fall: g.fall, ...(p.w && { gun: p.w, run: !!p.s }) };
+      return { ...pose, id: p.id, name: p.name, team: p.team, alive: p.alive, stride: g.step, fall: g.fall, ...(p.w && !seat && { gun: p.w, run: !!p.s }) };
     });
+    return this.war ? [...people, ...this.war.squad(dt)] : people;
   }
   /** 살아 있는 상대. 화면에 그려진 자리에서 맞는다. */
   private marks(skip: (p: MpPlayer) => boolean): { id: string; x: number; z: number }[] {
@@ -434,16 +516,18 @@ export class MpGame {
     });
   }
   /** 맵을 고른 방의 과녁: 높이와 앉은 키까지 본다 */
-  private bodies(skip: (p: MpPlayer) => boolean): Body3[] {
-    return this.client.players.filter((p) => p.alive && !skip(p)).map((p) => {
+  private bodies(skip: (p: { id: string; team: TeamNo }) => boolean): Body3[] {
+    const people = this.client.players.filter((p) => p.alive && !skip(p) && !this.war?.rides(p)).map((p): Body3 => {
       if (p.id === this.client.you?.id) return { ...this.body, id: p.id };
       const { x, y = 0, z, c = 0 } = this.client.pose(p);
       return { id: p.id, x, y, z, height: tall(c) };
     });
+    return this.war ? [...people, ...this.war.bodies(skip)] : people;
   }
   /** 한 발 쏜다. 맞힌 사람의 id나 null을 돌려준다. */
   shoot(): string | null {
     if (!this.live) return null;
+    if (this.war?.ride) return this.cannon(), null;
     if (this.map) return pull(this.soldier.kit, performance.now()) === 'fire' ? this.burst(this.map) : null;
     this.shotAt = performance.now();
     const d = aimOf({ x: 0, z: 0, yaw: this.yaw, pitch: this.pitch });
@@ -468,7 +552,7 @@ export class MpGame {
     if (m.t === 'welcome') [this.stock, this.placed] = [m.ammo ?? null, m.room.phase === 'playing' ? this.placed : 0];
     if (m.t === 'respawn' && !this.view && m.id === this.client.you?.id) return this.stand(m);
     if (!this.view) return;
-    if (this.map && this.event3(m, this.map)) return;
+    if ((this.war && this.event4(m, this.war)) || (this.map && this.event3(m, this.map))) return;
     const { client, sound, view } = this;
     const who = (id: string): MpPlayer | undefined => client.players.find((p) => p.id === id);
     const mine = client.you?.id;
@@ -485,13 +569,13 @@ export class MpGame {
       case 'hit': {
         if (m.to !== mine) return;
         const from = who(m.by);
-        const pose = from && client.pose(from);
+        const pose = from ? client.pose(from) : this.war?.named(m.by)?.at;
         sound.hurt(m.hp < RULES.hp / 2);
         this.hud.hurt.style.setProperty('--from', `${pose ? bearing(this.yaw, pose.x - this.body.x, pose.z - this.body.z) : 0}deg`);
         return this.flash(this.hud.hurt);
       }
       case 'down': {
-        const [p, by] = [who(m.id), who(m.by)];
+        const [p, by] = [who(m.id), who(m.by) ?? this.war?.named(m.by)];
         if (p && by) this.feed(by, p, m.w, m.hs);
         if (m.by === mine) sound.kill(!!m.hs);
         if (m.id !== mine) return p && view.down(p.x, p.z, p.y);
@@ -511,22 +595,20 @@ export class MpGame {
     }
   }
   /** 맵을 고른 방에서만 다르게 다루는 일. 다 했으면 true. */
-  private event3(m: ServerMsg, map: MapDef): boolean {
+  private event3(m: ServerMsg, map: Ground): boolean {
     const { client, sound, soldier } = this;
     const view = this.view!;
     const mine = client.you?.id;
-    const far = (p: Vec3): [dist: number, pan: number] => {
-      const [dx, dz] = [p.x - this.body.x, p.z - this.body.z];
-      return [Math.max(2, Math.hypot(dx, dz)), Math.sin((bearing(this.yaw, dx, dz) * Math.PI) / 180) * 0.8];
-    };
+    const far = (p: Vec3): [dist: number, pan: number] => this.far(p);
     switch (m.t) {
       case 'shot': {
-        const p = client.players.find((q) => q.id === m.id);
+        const p = client.players.find((q) => q.id === m.id) ?? client.bots.find((q) => q.id === m.id);
         if (!p) return true;
         const { x, y = 0, z, c = 0 } = client.pose(p);
         const g = GUNS[m.w ?? 'rifle'];
         const [from, d] = [eyeAt({ x, y, z, height: tall(c) }), { x: m.dx, y: m.dy, z: m.dz }];
-        view.volley3(from, d, volley(from, d, g, g.spreadAds, this.dice, this.bodies((q) => q.team === p.team), map.solids).shots, p.team);
+        const { shots } = volley(from, d, g, g.spreadAds, this.dice, this.bodies((q) => q.team === p.team), map.solids);
+        view.volley3(from, d, this.war ? this.war.clip(from, shots) : shots, p.team);
         sound.gun(g.id, ...far(from));
         return true;
       }
@@ -537,7 +619,7 @@ export class MpGame {
           this.flash(this.hud.hit);
         }
         // 수류탄은 던진 사람이 아니라 터진 쪽을 가리킨다
-        if (m.to !== mine || m.w !== 'nade' || !this.boomAt) return false;
+        if (m.to !== mine || !m.w || !BLASTS.includes(m.w) || !this.boomAt) return false;
         sound.hurt(m.hp < RULES.hp / 2);
         this.hud.hurt.style.setProperty('--from', `${bearing(this.yaw, this.boomAt.x - this.body.x, this.boomAt.z - this.body.z)}deg`);
         this.flash(this.hud.hurt);
@@ -572,6 +654,93 @@ export class MpGame {
         return false;
     }
   }
+  /** 내게서 그곳까지의 거리와 좌우 */
+  private far(p: { x: number; z: number }): [dist: number, pan: number] {
+    const [dx, dz] = [p.x - this.body.x, p.z - this.body.z];
+    return [Math.max(2, Math.hypot(dx, dz)), Math.sin((bearing(this.yaw, dx, dz) * Math.PI) / 180) * 0.8];
+  }
+  /** 포탄이나 로켓이 막 떨어졌다. 뒤따르는 폭발은 수류탄보다 크다. */
+  private heavy = false;
+  /** 전술 모드에서만 오는 일. 다 했으면 true. */
+  private event4(m: ServerMsg, war: WarPlay): boolean {
+    const { client, sound } = this;
+    const view = this.view!;
+    const mine = client.you?.id;
+    const who = (id: string): Named | null => client.players.find((p) => p.id === id) ?? war.named(id);
+    /** 내가 맞혔다 */
+    const mark = (): void => {
+      sound.hit(false);
+      this.hud.hit.dataset.kind = 'body';
+      this.flash(this.hud.hit);
+    };
+    const felled = (from: string, id: string, w?: WarCause, hs?: true): void => {
+      const [by, to] = [who(from), who(id)];
+      // 병사끼리의 일까지 적으면 알림이 넘친다
+      if (by && to && !isBot(from)) this.feed(by, to, w, hs);
+      if (from !== mine) return;
+      sound.kill(!!hs);
+      this.flash(this.kitHud.kill);
+      this.streak();
+    };
+    switch (m.t) {
+      case 'shell': {
+        war.fired(m.tank);
+        const t = war.named(m.tank);
+        this.heavy = true;
+        if (!t) return true;
+        sound.cannon(...(m.tank === war.ride?.id ? ([0, 0] as const) : this.far(t.at)));
+        view.shell(t.at, t.at.pitch, m, m.tank === war.ride?.id);
+        return true;
+      }
+      case 'rocket': {
+        const p = client.players.find((q) => q.id === m.by);
+        this.heavy = true;
+        if (!p) return true;
+        const from = m.by === mine ? eyeAt(this.body) : { ...client.pose(p), y: (client.pose(p).y ?? 0) + 1.5 };
+        sound.cannon(...this.far(from));
+        view.rocket(from, m);
+        return true;
+      }
+      case 'boom': {
+        const big = this.heavy;
+        this.heavy = false;
+        if (!big) return false;
+        this.boomAt = m;
+        view.blast(m, m.y - groundUnder(m.x, m.z, m.y, war.op.field.solids) < 0.5);
+        sound.explosion(...this.far(m), true);
+        return true;
+      }
+      case 'tankhit':
+        if (m.by === mine) mark();
+        if (m.tank !== war.ride?.id) return true;
+        sound.hurt(m.hp < TANK.hp / 2);
+        this.hud.hurt.style.setProperty('--from', `${this.boomAt ? bearing(this.yaw, this.boomAt.x - this.body.x, this.boomAt.z - this.body.z) : 0}deg`);
+        this.flash(this.hud.hurt);
+        return true;
+      case 'tankdown': {
+        felled(m.by, m.tank);
+        const t = war.named(m.tank);
+        if (!t) return true;
+        const y = war.floor(t.at);
+        view.blast({ x: t.at.x, y: y + 0.6, z: t.at.z }, false);
+        sound.explosion(...this.far(t.at), true);
+        return true;
+      }
+      case 'botdown': {
+        const b = war.named(m.id);
+        if (b) view.down(b.at.x, b.at.z, b.at.y);
+        felled(m.by, m.id, m.w, m.hs);
+        return true;
+      }
+      case 'order':
+        if (m.team === this.team) sound.order();
+        return true;
+      case 'tankrespawn':
+        return true;
+      default:
+        return false;
+    }
+  }
   private readonly dice = mulberry32(0x51f);
   /** 이어진 처치를 알린다: 4초 안에 이은 것, 또는 쓰러지지 않고 이은 것 */
   private streak(): void {
@@ -590,10 +759,10 @@ export class MpGame {
     if (back) this.sound.radio();
     else this.sound.signalLost();
   }
-  private feed(by: MpPlayer, p: MpPlayer, w?: Cause, hs?: true): void {
+  private feed(by: Named, p: Named, w?: WarCause, hs?: true): void {
     const li = document.createElement('li');
-    const name = (q: MpPlayer): HTMLElement => Object.assign(document.createElement('b'), { textContent: q.name, className: `t${q.team}` });
-    li.append(name(by), w ? Object.assign(document.createElement('span'), { textContent: `${CAUSE_NAME(w)}${hs ? ' · 헤드샷' : ''} ▸`, className: hs ? 'hs' : '' }) : ' ▸ ', name(p));
+    const name = (q: Named): HTMLElement => Object.assign(document.createElement('b'), { textContent: q.name, className: `t${q.team}` });
+    li.append(name(by), w ? Object.assign(document.createElement('span'), { textContent: `${causeName(w)}${hs ? ' · 헤드샷' : ''} ▸`, className: hs ? 'hs' : '' }) : ' ▸ ', name(p));
     this.hud.feed.append(li);
     while (this.hud.feed.children.length > 4) this.hud.feed.firstElementChild!.remove();
     setTimeout(() => li.remove(), FEED_MS);
@@ -603,7 +772,7 @@ export class MpGame {
     this.run = 0;
     if (this.pauseBox.open) this.pauseBox.close();
     if (document.pointerLockElement) document.exitPointerLock();
-    put($('mp-result-map'), `${this.map?.name ?? '참호 마당'} · 판 끝`);
+    put($('mp-result-map'), `${this.war ? `${this.war.op.name} · ` : ''}${this.map?.name ?? '참호 마당'} · 판 끝`);
     const { room, players } = this.client;
     put($('mp-result-title'), resultText(winner));
     this.resultBox.dataset.win = winner === null ? 'draw' : String(winner === this.team);
@@ -637,6 +806,7 @@ export class MpGame {
     hud.down.hidden = me.alive || room.phase !== 'playing' || conn !== 'connected';
     if (!hud.down.hidden) put(hud.down.lastElementChild as HTMLElement, `${Math.max(1, Math.ceil((RULES.respawnMs - performance.now() + this.downAt) / 1000))}초 뒤 부활`);
     if (this.map) this.paint3(me.alive);
+    this.war?.paint(this.body, me.alive, this.yaw);
   }
   private paint3(alive: boolean): void {
     const { soldier: s, kitHud: hud, view } = this;
@@ -696,6 +866,13 @@ export class MpGame {
   }
   get kills(): number {
     return this.run;
+  }
+  /** 전술 모드의 요약. 전투 화면이 닫혔거나 그 밖의 방이면 null. */
+  get front() {
+    const { war } = this;
+    if (!war || !this.view) return null;
+    const near = war.ride ? null : war.near(this.body);
+    return { order: war.order, tank: war.ride?.id ?? null, nearTank: near?.id ?? null, rockets: war.rockets, bots: war.count };
   }
   lookAt(yaw: number, pitch = 0): void {
     [this.yaw, this.pitch] = [wrapAngle(yaw), clamp(pitch, -MAX_PITCH, MAX_PITCH)];

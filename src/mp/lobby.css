@@ -1120,3 +1120,295 @@ body:not(.touch) .mp-help.hand {
     font-size: 17px;
   }
 }
+
+/* ---------- 전술 모드 ---------- */
+.mp-picks.ops {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#mp-game[data-op=""] :is(#mp-op, #mp-tank-hud, #mp-order, #mp-squad, #mp-key-war, #mp-tank, #mp-rocket, #mp-order-assault, #mp-order-hold, #mp-order-follow),
+#mp-game:not([data-op=""]) #mp-key-more,
+#mp-game[data-ride="true"] :is(#mp-ammo, #mp-ads, #mp-jump, #mp-crouch, #mp-sprint, #mp-reload, #mp-nade, #mp-swap, #mp-rocket) {
+  display: none;
+}
+#mp-op {
+  top: calc(74px + var(--st));
+  left: 50%;
+  width: min(330px, calc(100vw - 24px));
+  padding: 4px 14px 6px;
+  text-align: center;
+  background: var(--panel);
+  clip-path: var(--cut);
+  transform: translateX(-50%);
+}
+#mp-op b {
+  display: block;
+  font-size: 15px;
+  line-height: 1.4;
+}
+#mp-op span {
+  font: 600 13px/1.4 var(--num);
+}
+:is(#mp-op, #mp-tank-hud) i {
+  display: block;
+  height: 5px;
+  margin-block: 3px;
+  background: rgba(246, 236, 216, 0.2);
+}
+:is(#mp-op, #mp-tank-hud) u {
+  display: block;
+  height: 100%;
+  background: #ff6a4f;
+  transform-origin: 0 50%;
+}
+#mp-op[data-side="attack"] u {
+  background: #5cc0ff;
+}
+:is(#mp-order, #mp-squad) {
+  left: calc(20px + var(--sl));
+  padding: 3px 12px;
+  font: 600 13px/1.4 var(--num);
+  white-space: nowrap;
+  background: var(--panel);
+}
+#mp-order {
+  top: calc(64px + var(--st));
+  color: var(--amber);
+}
+#mp-squad {
+  top: calc(92px + var(--st));
+}
+#mp-tank-hud {
+  left: 50%;
+  bottom: calc(64px + var(--sb));
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  gap: 2px 16px;
+  width: 260px;
+  padding: 6px 14px 8px;
+  font-size: 14px;
+  background: var(--panel);
+  clip-path: var(--cut);
+  transform: translateX(-50%);
+}
+#mp-tank-hud[hidden],
+#mp-tank[hidden] {
+  display: none;
+}
+#mp-tank-hud i,
+#mp-tank-note {
+  grid-column: 1 / -1;
+}
+#mp-tank-hud #mp-tank-hp {
+  background: #7fd08a;
+}
+#mp-tank-hud #mp-tank-gun {
+  background: var(--amber);
+}
+#mp-tank-act {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--amber);
+}
+#mp-key-war {
+  left: 50%;
+  bottom: 23px;
+  padding: 2px 16px;
+  font: 600 13px/1.4 var(--num);
+  white-space: nowrap;
+  background: var(--panel);
+  transform: translateX(-50%);
+}
+.touch #mp-key-war {
+  display: none;
+}
+@media (max-width: 1180px) {
+  #mp-key-war {
+    display: none;
+  }
+}
+#mp-rocket-count {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  min-width: 20px;
+  padding: 3px 5px;
+  font-style: normal;
+  color: var(--ink);
+  border-radius: 10px;
+  background: var(--amber);
+}
+#mp-rocket {
+  right: calc(20px + var(--sr));
+  bottom: calc(328px + var(--sb));
+}
+#mp-tank {
+  left: calc(80px + var(--sl));
+  bottom: calc(198px + var(--sb));
+}
+#mp-order-assault {
+  left: calc(18px + var(--sl));
+  bottom: calc(264px + var(--sb));
+}
+#mp-order-hold {
+  left: calc(78px + var(--sl));
+  bottom: calc(264px + var(--sb));
+}
+#mp-order-follow {
+  left: calc(138px + var(--sl));
+  bottom: calc(264px + var(--sb));
+}
+/* 터치: 체력과 탄약의 오른쪽에 목표와 분대를 세우고, 킬 알림은 그 아래로 내린다 */
+.touch #mp-op {
+  left: calc(136px + var(--sl));
+  width: min(330px, calc(100vw - 148px - var(--sl) - var(--sr)));
+  padding: 3px 8px 4px;
+  transform: none;
+}
+.touch #mp-op b {
+  font-size: 13px;
+}
+.touch #mp-op span {
+  font-size: 12px;
+}
+.touch :is(#mp-order, #mp-squad) {
+  left: calc(136px + var(--sl));
+  max-width: calc(100vw - 148px - var(--sl) - var(--sr));
+  padding: 2px 8px;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.touch #mp-order {
+  top: calc(134px + var(--st));
+}
+.touch #mp-squad {
+  top: calc(157px + var(--st));
+}
+.touch #mp-game:not([data-op=""]) #mp-killfeed {
+  top: calc(182px + var(--st));
+}
+.touch #mp-tank-hud {
+  right: calc(20px + var(--sr));
+  bottom: calc(184px + var(--sb));
+  left: auto;
+  width: 150px;
+  padding: 4px 10px 6px;
+  font-size: 12px;
+  transform: none;
+}
+/* 전차 곁에서는 탑승 단추가 나타나니, 체력 칸은 탔을 때만 */
+.touch #mp-tank-act,
+.touch #mp-game:not([data-ride="true"]) #mp-tank-hud,
+.touch #mp-game:not([data-op=""]) #mp-killfeed li:nth-last-child(n + 3) {
+  display: none;
+}
+@media (max-height: 480px) {
+  .touch #mp-op {
+    top: calc(70px + var(--st));
+    left: 50%;
+    width: min(300px, calc(100vw - 340px));
+    padding: 1px 8px 2px;
+    transform: translateX(-50%);
+  }
+  .touch #mp-op i {
+    margin-block: 1px;
+  }
+  .touch #mp-op b,
+  .touch #mp-op span {
+    font-size: 12px;
+    line-height: 15px;
+  }
+  .touch :is(#mp-order, #mp-squad) {
+    left: calc(94px + var(--sl));
+    max-width: calc(50vw - 190px - var(--sl));
+  }
+  .touch #mp-order {
+    top: calc(10px + var(--st));
+  }
+  .touch #mp-squad {
+    top: calc(33px + var(--st));
+  }
+  .touch #mp-game:not([data-op=""]) #mp-killfeed {
+    top: calc(66px + var(--st));
+  }
+  .touch #mp-game:not([data-op=""]) #mp-streak {
+    top: calc(118px + var(--st));
+  }
+  .touch #mp-tank-hud {
+    right: calc(134px + var(--sr));
+    bottom: calc(34px + var(--sb));
+  }
+  #mp-order-assault {
+    left: calc(222px + var(--sl));
+    bottom: calc(28px + var(--sb));
+  }
+  #mp-order-hold {
+    left: calc(160px + var(--sl));
+    bottom: calc(90px + var(--sb));
+  }
+  #mp-order-follow {
+    left: calc(222px + var(--sl));
+    bottom: calc(90px + var(--sb));
+  }
+  #mp-rocket {
+    right: calc(164px + var(--sr));
+    bottom: calc(164px + var(--sb));
+  }
+  #mp-tank {
+    left: auto;
+    right: calc(226px + var(--sr));
+    bottom: calc(156px + var(--sb));
+  }
+}
+@media (max-height: 340px) {
+  #mp-rocket {
+    right: auto;
+    left: calc(160px + var(--sl));
+    bottom: calc(146px + var(--sb));
+  }
+  #mp-tank {
+    right: auto;
+    left: calc(222px + var(--sl));
+    bottom: calc(146px + var(--sb));
+  }
+}
+@media (max-width: 350px) {
+  #mp-order-assault {
+    bottom: calc(256px + var(--sb));
+  }
+  #mp-order-hold {
+    left: calc(80px + var(--sl));
+    bottom: calc(256px + var(--sb));
+  }
+  #mp-order-follow {
+    left: calc(80px + var(--sl));
+    bottom: calc(313px + var(--sb));
+  }
+  #mp-rocket {
+    right: auto;
+    left: calc(18px + var(--sl));
+    bottom: calc(313px + var(--sb));
+  }
+  .touch #mp-order {
+    display: none;
+  }
+  .touch #mp-game:not([data-op=""]) #mp-ammo {
+    top: calc(134px + var(--st));
+  }
+  .touch #mp-squad {
+    top: calc(134px + var(--st));
+  }
+  .touch #mp-game:not([data-op=""]) #mp-killfeed {
+    top: calc(160px + var(--st));
+  }
+  .touch #mp-game:not([data-op=""]) #mp-killfeed li:not(:last-child) {
+    display: none;
+  }
+}
+/* 아주 작은 화면에는 연속 처치를 적을 빈자리가 없다. 소리는 그대로 난다. */
+@media (max-width: 350px), (max-height: 340px) {
+  .touch #mp-game:not([data-op=""]) #mp-streak {
+    display: none;
+  }
+}
