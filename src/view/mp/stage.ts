@@ -17,6 +17,10 @@ export interface Stage {
   paved: boolean;
   solids: readonly (Block | Piece)[];
   spawns: readonly (readonly Spot[])[];
+  /** 바닥 그림. 없으면 아스팔트나 흙바닥이다. */
+  floor?: () => THREE.CanvasTexture;
+  /** 오른쪽이 트여 있어 담에 걸 것도 그 너머로 보일 것도 없다 */
+  open?: true;
 }
 /** 해가 조금 높은 저녁. 낮은 담벼락 안이라 그림자가 마당을 다 덮지 않게 한다. */
 const DUSK: Environment = { ...EVENING, label: '참호 마당', sunY: 0.62, fog: 0.0022, lowFog: 0.001, ambient: { ...EVENING.ambient, power: 0.8 }, sky: { ...EVENING.sky, top: 0xb9c6f4, power: 2.2 }, sun: { color: 0xffcf9c, power: 3.7 } };
@@ -33,7 +37,7 @@ const dummy = new THREE.Object3D();
 const DIR = { 'x+': [1, 0], 'x-': [-1, 0], 'z+': [0, 1], 'z-': [0, -1] } as const;
 
 /** 움직이지 않는 것 전부: 담, 벽, 단, 발판, 깃발. 지오메트리 하나로 합친다. */
-function yardGeo({ half, paved, solids, spawns }: Stage): THREE.BufferGeometry {
+function yardGeo({ half, paved, solids, spawns, open }: Stage): THREE.BufferGeometry {
   const rng = mulberry32(0x3a7);
   const b = new GeoBuilder(true);
   const [main, trim] = paved ? [CEMENT, CEMENT2] : [STONE, STONE2];
@@ -120,7 +124,7 @@ function yardGeo({ half, paved, solids, spawns }: Stage): THREE.BufferGeometry {
   // 진영마다 담에 건 깃발과 바닥의 발판. 어느 쪽이 우리 자리인지 한눈에 보인다.
   for (const t of [0, 1] as const) {
     const side = t ? 1 : -1;
-    for (const z of [-6, 0, 6]) b.b(side * (half - 0.05), 1.95, z, 0.05, 1.5, 1, TEAM_HEX[t]).b(side * (half - 0.09), 1.95, z, 0.05, 0.22, 1, 0xf2ead8);
+    if (!t || !open) for (const z of [-6, 0, 6]) b.b(side * (half - 0.05), 1.95, z, 0.05, 1.5, 1, TEAM_HEX[t]).b(side * (half - 0.09), 1.95, z, 0.05, 0.22, 1, 0xf2ead8);
     for (const p of spawns[t]!) for (let i = -3; i <= 3; i++) b.b(p.x + i * 0.32, 0.03, p.z, 0.26, 0.05, 1.7, i % 2 ? PLANK : PLANK2, 0, rng() * 0.06 - 0.03);
   }
   for (let i = 0; i < half * 1.45; i++) {
@@ -130,6 +134,7 @@ function yardGeo({ half, paved, solids, spawns }: Stage): THREE.BufferGeometry {
   // 담 너머로 보이는 것: 흙 마당에는 무너진 굴뚝과 망루, 교차로에는 짓다 만 건물
   const far = half / 18;
   for (const [x, z, h] of [[-26, -30, 11], [31, -24, 8], [24, 33, 12], [-34, 22, 9]] as const) {
+    if (open && x > 0) continue;
     const [X, Z] = [x * far, z * far];
     if (!paved) b.b(X, h / 2, Z, 2.4, h, 2.4, STONE2).b(X + 0.4, h + 0.5, Z, 1.3, 1.4, 2.2, STONE).b(X + 3.4, h * 0.3, Z + 1, 5.2, h * 0.6, 4, STONE2);
     else for (let y = 0; y < h * 1.7; y += 3.4) {
@@ -224,7 +229,7 @@ const asphalt = (): THREE.CanvasTexture => canvasTexture(1024, 1024, (c) => {
 export function buildStage(st: Stage, mobile: boolean): THREE.Mesh[] {
   const wood = new THREE.MeshLambertMaterial({ vertexColors: true });
   addSurface(wood, false, !mobile);
-  const floor = new THREE.MeshStandardMaterial({ map: st.paved ? asphalt() : mud(), roughness: 0.95 });
+  const floor = new THREE.MeshStandardMaterial({ map: (st.floor ?? (st.paved ? asphalt : mud))(), roughness: 0.95 });
   addSurface(floor, true, !mobile);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(st.half * 2 + 2, st.half * 2 + 2).rotateX(-Math.PI / 2), floor);
   const yard = new THREE.Mesh(yardGeo(st), wood);

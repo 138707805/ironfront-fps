@@ -3,9 +3,12 @@ import { fitFov, type Vec3 } from '../../core/math';
 import type { Pose } from '../../mp/interp';
 import type { Gun, GunId } from '../../mp/loadout';
 import type { MapId } from '../../mp/maps2';
+import type { OpId } from '../../mp/ops';
 import { EYE, type Shot } from '../../mp/match';
 import { zoomFov } from '../../mp/motion';
 import type { TeamNo } from '../../mp/protocol';
+import { BOT } from '../../mp/squad';
+import type { SeenTank } from '../../mp/warplay';
 import { makeSky, setAir, SUN } from '../atmosphere';
 import { GeoBuilder } from '../build';
 import { Figures, type Garb } from '../figures';
@@ -13,6 +16,7 @@ import { Fx } from '../fx';
 import { canvasTexture } from '../textures';
 import { HandsView, SideArms, type Grip } from './guns';
 import { buildStage, stageOf } from './stage';
+import { WarStage, warStageOf } from './warstage';
 
 const FOV = 74;
 /** 멀리서도 편을 가를 수 있게 팔띠뿐 아니라 옷과 철모까지 다르게 입힌다 */
@@ -38,6 +42,8 @@ export interface Seen extends Pose {
   /** 맵을 고른 방에서 든 총과, 질주하는지 */
   gun?: GunId;
   run?: boolean;
+  /** 낙하산에 매달려 내려온다 */
+  chute?: true;
 }
 /** 내 눈. 맵을 고른 방이면 눈높이와 든 총까지 온다. */
 export interface Eye extends Pose {
@@ -45,6 +51,8 @@ export interface Eye extends Pose {
   pace: number;
   eyeY?: number;
   grip?: Grip & { zoom: number };
+  /** 전차에 앉아 있어 손과 총이 보이지 않는다 */
+  seat?: true;
 }
 /** 화면에 들고 있는 소총. 벽에 붙어도 파묻히지 않게 깊이를 앞쪽으로 눌러 그린다. */
 function gunMesh(team: TeamNo): THREE.Mesh {
@@ -94,12 +102,15 @@ export class ArenaView {
   private readonly hands: HandsView | null = null;
   private readonly arms: SideArms | null = null;
   private readonly lobbed = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.09, 1), new THREE.MeshLambertMaterial({ color: 0x4d5a3a, emissive: 0x3a2410 }), NADES);
+  /** 전술 모드의 전장과 전차 */
+  private readonly field: WarStage | null = null;
+  private chutes: readonly Vec3[] = [];
   private readonly time = { value: 0 };
   private kick = 0;
   private sway = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement, team: TeamNo, private readonly mobile: boolean, map: MapId | null = null) {
-    const stage = stageOf(map);
+  constructor(private readonly canvas: HTMLCanvasElement, team: TeamNo, private readonly mobile: boolean, map: MapId | null = null, op: OpId | null = null) {
+    const stage = op ? warStageOf(op) : stageOf(map);
     const { light } = stage;
     const span = stage.half * 1.5;
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
@@ -111,7 +122,8 @@ export class ArenaView {
     setAir(light);
 
     const { scene } = this;
-    this.teams = [new Figures(2, GARBS[0], 0x1a1c20, !!map), new Figures(2, GARBS[1], 0x1a1c20, !!map)];
+    const men = op ? 2 + BOT.count : 2;
+    this.teams = [new Figures(men, GARBS[0], 0x1a1c20, !!map), new Figures(men, GARBS[1], 0x1a1c20, !!map)];
     scene.fog = new THREE.Fog(0xffffff);
     scene.add(makeSky(this.time), this.fx.group, ...this.teams.map((t) => t.group));
     const sun = new THREE.DirectionalLight(light.sun.color, light.sun.power);
@@ -131,10 +143,11 @@ export class ArenaView {
     this.lobbed.frustumCulled = false;
     if (map) {
       this.hands = new HandsView();
-      this.arms = new SideArms(4);
+      this.arms = new SideArms(men * 2);
       scene.add(this.arms.group);
       this.camera.add(this.hands.root);
     } else this.camera.add((this.gun = gunMesh(team)));
+    if (op) scene.add((this.field = new WarStage(op, mobile, this.time)).group);
     this.camera.rotation.order = 'YXZ';
     scene.add(this.camera);
   }
@@ -189,6 +202,29 @@ export class ArenaView {
   boom({ x, y, z }: Vec3, onGround: boolean): void {
     this.fx.explosion(x, y, z, onGround, false, 0.8);
   }
+  /** 전술 모드의 한 프레임: 전차와 낙하산과 거점 */
+  war(dt: number, tanks: readonly SeenTank[], hold: number): void {
+    this.field!.update(dt, tanks, this.chutes, hold, this.fx);
+  }
+  /** 주포 한 발: 포구의 불길과 연기, 떨어진 곳까지의 궤적. 내가 탄 전차면 시점도 들썩인다. */
+  shell(at: Pose, tur: number, hit: Vec3, mine: boolean): void {
+    if (mine) this.kick = 3;
+    const p = WarStage.mouth(at, tur, muzzle);
+    this.fx.muzzle(p, 2.2, 40, 0.09);
+    this.fx.tracerLine(p, hit, 0xffc070, 3);
+    for (let i = 0; i < 9; i++) this.fx.emit({ x: p.x, y: p.y, z: p.z, vx: -Math.sin(tur) * (2 + i), vy: 0.5, vz: -Math.cos(tur) * (2 + i), life: 0.7 + i * 0.1, size: 0.5, grow: 1.6, color: 0xcfc6b8, alpha: 0.45, drag: 2.6 });
+  }
+  /** 로켓: 지나간 길에 연기가 남는다 */
+  rocket(from: Vec3, to: Vec3): void {
+    const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
+    const n = Math.min(26, Math.ceil(Math.hypot(dx, dy, dz) / 1.5));
+    this.fx.tracerLine(muzzle.set(from.x, from.y - 0.15, from.z), to, 0xffb060, 2.4);
+    for (let i = 1; i <= n; i++) this.fx.emit({ x: from.x + (dx * i) / n, y: from.y - 0.15 + (dy * i) / n, z: from.z + (dz * i) / n, vy: 0.3, life: 0.8 + i * 0.02, size: 0.28, grow: 1.5, color: 0xe6e0d4, alpha: 0.42, drag: 2 });
+  }
+  /** 포탄과 로켓과 전차가 터진다 */
+  blast({ x, y, z }: Vec3, onGround: boolean): void {
+    this.fx.explosion(x, y, z, onGround, true, 1);
+  }
   /** 남이 쏜 한 발 */
   volley(from: Vec3, d: Vec3, s: Shot, team: TeamNo): void {
     const p = muzzle.set(from.x + d.x * 0.9 - d.z * 0.12, from.y - 0.22 + d.y * 0.9, from.z + d.z * 0.9 + d.x * 0.12);
@@ -234,8 +270,9 @@ export class ArenaView {
     if (hands && grip) {
       this.zoom(grip.zoom);
       hands.update(grip, dt, camera.fov, camera.aspect);
-      hands.root.visible &&= eye.fall < 0.2;
+      hands.root.visible &&= eye.fall < 0.2 && !eye.seat;
     }
+    if (this.field) this.chutes = others.filter((p) => p.chute).map(({ x, y = 0, z }) => ({ x, y, z }));
     camera.updateMatrixWorld(true);
 
     for (const t of teams) t.begin();
@@ -245,7 +282,7 @@ export class ArenaView {
       const c = p.c ?? 0;
       const held = teams[p.team].put({ x: p.x, y: (p.y ?? 0) - c * 0.39, z: p.z, yaw: p.yaw, aim: p.run ? -0.75 : p.pitch - (p.gun ? 0.16 * (1 - (p.a ?? 0)) : 0), stride: p.stride, fall: p.fall, sit: c });
       if (held && p.gun) arms?.put(p.gun, held);
-      this.tag(p, p.team !== mine);
+      if (p.name) this.tag(p, p.team !== mine);
     }
     for (const t of teams) t.end();
     arms?.end();

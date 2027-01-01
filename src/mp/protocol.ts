@@ -1,7 +1,9 @@
-import type { Cause, GunId } from './loadout';
+import type { GunId } from './loadout';
 import type { MapId } from './maps2';
 import type { Tally } from './motion';
+import type { OpId, WarCause } from './ops';
 import { CODE_ALPHABET, CODE_LEN, isValidCode, type MODE } from './roomcore';
+import type { Order } from './squad';
 
 /** 0번 팀은 왼쪽, 1번 팀은 오른쪽 진영이다 */
 export type TeamNo = 0 | 1;
@@ -49,11 +51,30 @@ export interface RoomInfo {
   ts: number;
   /** 방장이 고른 맵. 없으면 옛 규칙의 36×36m 마당이다. */
   map?: MapId;
+  /** 방장이 고른 전술 모드. 있으면 맵 대신 그 모드의 전장에서 싸운다. */
+  op?: OpId;
 }
 /** [id, x, z, yaw, pitch, hp, alive, kills] */
 export type SnapRow = [id: string, x: number, z: number, yaw: number, pitch: number, hp: number, alive: 0 | 1, kills: number];
 /** 스냅샷의 players와 같은 차례로 붙는 줄. flags: 1 앉음, 2 조준, 4 질주. gun: GUN_IDS의 번호. */
 export type MoreRow = [y: number, flags: number, gun: number];
+/** 아래 셋은 전술 모드 방의 스냅샷에만 붙는다. state: 0 쓰러짐, 1 살아 있음, 2 낙하산 */
+export type BotRow = [id: string, x: number, z: number, yaw: number, hp: number, state: 0 | 1 | 2, y: number];
+/** rider: players에서 탄 사람의 차례. 비었으면 -1. */
+export type TankRow = [id: string, x: number, z: number, yaw: number, tur: number, hp: number, alive: 0 | 1, rider: number];
+export interface GoalInfo {
+  /** 지금 점수. 병사끼리 올린 점수는 따로 알리지 않는다. */
+  sc: [number, number];
+  /** 거점이 넘어간 정도 0..100 */
+  hold: number;
+  /** 팀마다의 명령(ORDERS의 차례)과 내린 사람(players의 차례, 없으면 -1) */
+  orders: [number, number];
+  by: [number, number];
+  /** players와 같은 차례의 남은 로켓 */
+  rk: number[];
+  /** 공수방어: 쓰러뜨려야 할 낙하 병력 */
+  troops?: number;
+}
 /** 쏘거나 던진 순간의 발 자리와 겨눈 쪽 */
 export interface Aim {
   x: number;
@@ -90,19 +111,28 @@ export type ClientMsg =
   /** 방아쇠 한 번과 그때 박힌 알. 피해는 서버가 든 총으로 셈한다. */
   | ({ t: 'strike'; hits: Tally[] } & Aim)
   | { t: 'reload' }
-  | ({ t: 'throw' } & Aim);
+  | ({ t: 'throw' } & Aim)
+  /** 아래는 전술 모드의 것이다. 방장이 로비에서 모드를 고르고, none이면 맵 방으로 돌아간다. */
+  | { t: 'op'; op: OpId | 'none' }
+  | { t: 'order'; order: Order }
+  /** 가까운 우리 전차에 탄다. null이면 내린다. */
+  | { t: 'board'; tank: string | null }
+  /** 운전대: 앞뒤와 오른쪽 선회, -1..1 */
+  | { t: 'drive'; f: number; r: number }
+  | ({ t: 'cannon' } & Aim)
+  | ({ t: 'rocket' } & Aim);
 export type ServerMsg =
   | { t: 'welcome'; you: { id: string; token: string; name: string; team: TeamNo; slot: number }; room: RoomInfo; players: PlayerInfo[]; seq: number; ammo?: AmmoInfo }
-  | { t: 'snap'; seq: number; ts: number; players: SnapRow[]; more?: MoreRow[] }
+  | { t: 'snap'; seq: number; ts: number; players: SnapRow[]; more?: MoreRow[]; bots?: BotRow[]; tanks?: TankRow[]; obj?: GoalInfo }
   /** 새로 온 사람이거나, 이미 있던 사람의 연결·팀이 바뀐 것이다 */
   | { t: 'joined'; player: PlayerInfo }
   | { t: 'left'; id: string }
   | { t: 'shot'; id: string; dx: number; dy: number; dz: number; w?: GunId }
   /** w: 무엇으로, hs: 머리 */
-  | { t: 'hit'; by: string; to: string; dmg: number; hp: number; w?: Cause; hs?: true }
-  | { t: 'down'; id: string; by: string; w?: Cause; hs?: true }
+  | { t: 'hit'; by: string; to: string; dmg: number; hp: number; w?: WarCause; hs?: true }
+  | { t: 'down'; id: string; by: string; w?: WarCause; hs?: true }
   | { t: 'respawn'; id: string; x: number; z: number }
-  | ({ t: 'phase' } & Pick<RoomInfo, 'phase' | 'scores' | 'countdown' | 'roundEnd' | 'ts' | 'map'>)
+  | ({ t: 'phase' } & Pick<RoomInfo, 'phase' | 'scores' | 'countdown' | 'roundEnd' | 'ts' | 'map' | 'op'>)
   | { t: 'end'; scores: [number, number]; winner: TeamNo | null }
   | { t: 'pong'; c: number; pings: [id: string, ms: number][] }
   | { t: 'error'; code: ErrorCode }
@@ -112,7 +142,15 @@ export type ServerMsg =
   | ({ t: 'ammo' } & AmmoInfo)
   /** 던진 수류탄. 받은 쪽이 같은 식으로 굴린다. fuse는 초. */
   | { t: 'nade'; id: number; by: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; fuse: number }
-  | { t: 'boom'; id: number; x: number; y: number; z: number };
+  | { t: 'boom'; id: number; x: number; y: number; z: number }
+  /** 아래는 전술 모드 방에만 온다. shell·rocket: 쏜 전차나 사람과 떨어진 곳. 터지는 것은 boom이 알린다. */
+  | { t: 'shell'; tank: string; x: number; y: number; z: number }
+  | { t: 'rocket'; by: string; x: number; y: number; z: number }
+  | { t: 'tankhit'; tank: string; dmg: number; hp: number; by: string }
+  | { t: 'tankdown'; tank: string; by: string }
+  | { t: 'tankrespawn'; tank: string; x: number; z: number; hp: number }
+  | { t: 'botdown'; id: string; by: string; w?: WarCause; hs?: true }
+  | { t: 'order'; team: TeamNo; by: string; order: Order };
 
 export const encode = (m: ClientMsg | ServerMsg): string => JSON.stringify(m);
 /** 서버의 글을 푼다. 서버를 믿으므로 꼴만 본다. */
