@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fitFov, type Vec3 } from '../../core/math';
+import type { CoopId } from '../../mp/coop';
 import type { Pose } from '../../mp/interp';
 import type { Gun, GunId } from '../../mp/loadout';
 import type { MapId } from '../../mp/maps2';
@@ -14,6 +15,7 @@ import { GeoBuilder } from '../build';
 import { Figures, type Garb } from '../figures';
 import { Fx } from '../fx';
 import { canvasTexture } from '../textures';
+import { CoopMarks, coopScape, coopStageOf } from './coopstage';
 import { HandsView, SideArms, type Grip } from './guns';
 import { buildStage, stageOf } from './stage';
 import { WarStage, warStageOf } from './warstage';
@@ -26,6 +28,8 @@ const GARBS: readonly [Garb, Garb] = [
 ];
 const [IRON, SKIN] = [0x2b2f35, 0xc99871];
 const NADES = 8;
+/** 협동 작전의 한 편에 그릴 수 있는 사람과 병사 */
+const CREW = 9;
 const dummy = new THREE.Object3D();
 const right = new THREE.Vector3();
 const muzzle = new THREE.Vector3();
@@ -104,13 +108,15 @@ export class ArenaView {
   private readonly lobbed = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.09, 1), new THREE.MeshLambertMaterial({ color: 0x4d5a3a, emissive: 0x3a2410 }), NADES);
   /** 전술 모드의 전장과 전차 */
   private readonly field: WarStage | null = null;
+  /** 협동 작전의 단계 표시와 쓰러진 동료의 기둥 */
+  private readonly marks: CoopMarks | null = null;
   private chutes: readonly Vec3[] = [];
   private readonly time = { value: 0 };
   private kick = 0;
   private sway = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement, team: TeamNo, private readonly mobile: boolean, map: MapId | null = null, op: OpId | null = null) {
-    const stage = op ? warStageOf(op) : stageOf(map);
+  constructor(private readonly canvas: HTMLCanvasElement, team: TeamNo, private readonly mobile: boolean, map: MapId | null = null, op: OpId | null = null, coop: CoopId | null = null) {
+    const stage = coop ? coopStageOf(coop) : op ? warStageOf(op) : stageOf(map);
     const { light } = stage;
     const span = stage.half * 1.5;
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
@@ -122,7 +128,7 @@ export class ArenaView {
     setAir(light);
 
     const { scene } = this;
-    const men = op ? 2 + BOT.count : 2;
+    const men = coop ? CREW : op ? 2 + BOT.count : 2;
     this.teams = [new Figures(men, GARBS[0], 0x1a1c20, !!map), new Figures(men, GARBS[1], 0x1a1c20, !!map)];
     scene.fog = new THREE.Fog(0xffffff);
     scene.add(makeSky(this.time), this.fx.group, ...this.teams.map((t) => t.group));
@@ -148,6 +154,11 @@ export class ArenaView {
       this.camera.add(this.hands.root);
     } else this.camera.add((this.gun = gunMesh(team)));
     if (op) scene.add((this.field = new WarStage(op, mobile, this.time)).group);
+    if (coop) {
+      this.field = new WarStage(coopScape(coop), mobile, this.time);
+      this.marks = new CoopMarks(coop, this.field);
+      scene.add(this.field.group, this.marks.group);
+    }
     this.camera.rotation.order = 'YXZ';
     scene.add(this.camera);
   }
@@ -205,6 +216,10 @@ export class ArenaView {
   /** 전술 모드의 한 프레임: 전차와 낙하산과 거점 */
   war(dt: number, tanks: readonly SeenTank[], hold: number): void {
     this.field!.update(dt, tanks, this.chutes, hold, this.fx);
+  }
+  /** 협동 작전의 한 프레임: 지금 단계의 거점과 쓰러진 동료의 자리 */
+  coop(stage: number, fallen: readonly Pose[]): void {
+    this.marks!.update(stage, fallen, this.time.value);
   }
   /** 주포 한 발: 포구의 불길과 연기, 떨어진 곳까지의 궤적. 내가 탄 전차면 시점도 들썩인다. */
   shell(at: Pose, tur: number, hit: Vec3, mine: boolean): void {

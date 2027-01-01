@@ -1412,3 +1412,171 @@ body:not(.touch) .mp-help.hand {
     display: none;
   }
 }
+
+/* ---------- 협동 캠페인 ---------- */
+/* 협동 방은 data-op도 비어 있지 않아 전차와 로켓의 자리는 위의 규칙을 그대로 쓰고, 여기서는 명령과 점령 칸만 바꿔 낀다 */
+#mp-game:not([data-coop]) :is(#mp-coop, #mp-down-ally, #mp-key-coop, #mp-revive),
+#mp-game[data-coop=""] :is(#mp-coop, #mp-down-ally, #mp-key-coop, #mp-revive),
+#mp-game[data-coop]:not([data-coop=""]) :is(#mp-op, #mp-order, #mp-squad, #mp-key-war, #mp-order-assault, #mp-order-hold, #mp-order-follow) {
+  display: none;
+}
+#mp-down-ally[hidden],
+#mp-revive[hidden],
+#mp-next[hidden],
+#mp-result-stats[hidden] {
+  display: none;
+}
+/* 네 자리가 모두 한편이다 */
+#mp-room[data-coop]:not([data-coop=""]) .t1 h3 {
+  visibility: hidden;
+}
+#mp-room[data-coop]:not([data-coop=""]) .t1 {
+  --team: var(--ally);
+}
+#mp-coop {
+  top: calc(74px + var(--st));
+  left: 50%;
+  width: min(330px, calc(100vw - 24px));
+  padding: 4px 14px 6px;
+  text-align: center;
+  background: var(--panel);
+  clip-path: var(--cut);
+  transform: translateX(-50%);
+}
+#mp-coop b {
+  display: block;
+  font-size: 15px;
+  line-height: 1.4;
+}
+#mp-coop span {
+  font: 600 13px/1.4 var(--num);
+}
+#mp-coop i {
+  display: block;
+  height: 5px;
+  margin-block: 3px;
+  background: rgba(246, 236, 216, 0.2);
+}
+#mp-coop u {
+  display: block;
+  height: 100%;
+  background: #5cc0ff;
+  transform-origin: 0 50%;
+}
+#mp-down-ally {
+  top: calc(64px + var(--st));
+  left: calc(20px + var(--sl));
+  padding: 4px 12px;
+  font: 700 14px/1.4 var(--num);
+  white-space: nowrap;
+  background: rgba(150, 28, 22, 0.86);
+}
+#mp-key-coop {
+  left: 50%;
+  bottom: 23px;
+  width: max-content;
+  max-width: 660px;
+  padding: 2px 16px;
+  font: 600 13px/1.4 var(--num);
+  text-align: center;
+  background: var(--panel);
+  transform: translateX(-50%);
+}
+.touch #mp-key-coop {
+  display: none;
+}
+@media (max-width: 1180px) {
+  #mp-key-coop {
+    display: none;
+  }
+}
+#mp-revive {
+  left: calc(18px + var(--sl));
+  bottom: calc(264px + var(--sb));
+  background: rgba(176, 38, 30, 0.9);
+}
+.touch #mp-coop {
+  left: calc(136px + var(--sl));
+  width: min(330px, calc(100vw - 148px - var(--sl) - var(--sr)));
+  padding: 3px 8px 4px;
+  transform: none;
+}
+.touch #mp-coop b {
+  font-size: 13px;
+}
+.touch #mp-coop span {
+  font-size: 12px;
+}
+/* 이름이 길면 두 줄이 된다. 명령과 분대가 있던 두 줄의 자리다. */
+.touch #mp-down-ally {
+  top: calc(134px + var(--st));
+  left: calc(136px + var(--sl));
+  max-width: calc(100vw - 148px - var(--sl) - var(--sr));
+  padding: 2px 8px;
+  font-size: 12px;
+  white-space: normal;
+}
+@media (max-height: 480px) {
+  .touch #mp-coop {
+    top: calc(70px + var(--st));
+    left: 50%;
+    width: min(300px, calc(100vw - 340px));
+    padding: 1px 8px 2px;
+    transform: translateX(-50%);
+  }
+  .touch #mp-coop i {
+    margin-block: 1px;
+  }
+  .touch #mp-coop b,
+  .touch #mp-coop span {
+    font-size: 12px;
+    line-height: 15px;
+  }
+  .touch #mp-down-ally {
+    top: calc(10px + var(--st));
+    left: calc(94px + var(--sl));
+    max-width: calc(50vw - 190px - var(--sl));
+    max-height: 38px;
+    overflow: hidden;
+  }
+  #mp-revive {
+    left: calc(222px + var(--sl));
+    bottom: calc(28px + var(--sb));
+  }
+}
+@media (max-width: 350px) {
+  #mp-revive {
+    bottom: calc(256px + var(--sb));
+  }
+  /* 쓰러진 동료의 칸이 세 줄이 되어 처치 소식을 적을 빈자리가 없다 */
+  .touch #mp-game[data-coop]:not([data-coop=""]) #mp-killfeed {
+    display: none;
+  }
+}
+#mp-result-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+#mp-result-stats li {
+  padding: 6px 4px;
+  text-align: center;
+  background: rgba(20, 24, 30, 0.08);
+}
+#mp-result-stats :is(small, b) {
+  display: block;
+}
+#mp-result-stats b {
+  font: 800 20px/1.3 var(--num);
+}
+#mp-result-list em {
+  padding: 0 6px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+  color: var(--ink);
+  background: var(--amber);
+}

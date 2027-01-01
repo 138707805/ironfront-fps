@@ -3,14 +3,16 @@ import { clamp, damp, wrapAngle, type Vec3 } from '../core/math';
 import { PHYS, type Body } from '../core/physics';
 import type { Seen } from '../view/mp/arena';
 import type { MpBot, MpClient, MpPlayer, MpTank } from './client';
+import { CHIEF_ID } from './coop';
 import type { Pose } from './interp';
 import { buried } from './maps2';
 import { clock } from './match';
 import type { Body3, Shot3 } from './motion';
-import { OPS, ROCKET, type Op } from './ops';
+import { ROCKET, type Op } from './ops';
 import { TEAM_NAMES, type Aim, type TeamNo } from './protocol';
 import { BOT, botName, chestOf, ORDER_NAME, ORDERS, type Order } from './squad';
 import { floorAt, rayTank, shoved, TANK } from './tank';
+import { planOf } from './war';
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const put = (id: string, text: string): void => {
@@ -38,7 +40,7 @@ export interface Named {
   team: TeamNo;
 }
 
-/** 전술 모드에서만 만들어지는 손: 전차, 로켓, 분대 명령과 그 표시. 피해와 승패는 모두 서버가 정한다. */
+/** 전술 모드와 협동 작전에서만 만들어지는 손: 전차, 로켓, 분대 명령과 그 표시. 피해와 승패는 모두 서버가 정한다. */
 export class WarPlay {
   /** 마지막으로 쏜 때: 전차마다, 그리고 내 로켓 */
   private readonly shots = new Map<string, number>();
@@ -50,8 +52,9 @@ export class WarPlay {
 
   constructor(private readonly client: MpClient, private readonly sound: Sound) {}
 
+  /** 지금 방의 임무 표 */
   get op(): Op {
-    return OPS[this.client.room!.op!];
+    return planOf({ ...this.client.room!, stage: this.client.goal?.stage });
   }
   private get team(): TeamNo {
     return this.client.you?.team ?? 0;
@@ -182,7 +185,7 @@ export class WarPlay {
   /** 사람이 아닌 것의 이름과 자리 */
   named(id: string): (Named & { at: Pose }) | null {
     const b = this.client.bots.find((q) => q.id === id);
-    if (b) return { name: botName(id), team: b.team, at: this.client.pose(b) };
+    if (b) return { name: id === CHIEF_ID ? '적 지휘관' : botName(id), team: b.team, at: this.client.pose(b) };
     const t = this.client.tanks.find((q) => q.id === id);
     return t ? { name: `${TEAM_NAMES[t.team]} 전차`, team: t.team, at: this.client.pose(t) } : null;
   }
@@ -198,7 +201,7 @@ export class WarPlay {
       g.step = b.state === 1 && gone > 0.004 && gone < 1 ? g.step + gone * 2.4 : 0;
       g.fall += ((b.state ? 0 : 1) - g.fall) * damp(b.state ? 30 : 8, dt);
       [g.x, g.z] = [pose.x, pose.z];
-      return { ...pose, id: b.id, name: b.team === this.team ? '▼' : '', team: b.team, alive: b.state > 0, stride: g.step, fall: g.fall, gun: 'rifle', ...(b.state === 2 && { chute: true }) };
+      return { ...pose, id: b.id, name: b.team === this.team ? '▼' : b.id === CHIEF_ID ? '적 지휘관' : '', team: b.team, alive: b.state > 0, stride: g.step, fall: g.fall, gun: 'rifle', ...(b.state === 2 && { chute: true }) };
     });
   }
   tanks(): SeenTank[] {

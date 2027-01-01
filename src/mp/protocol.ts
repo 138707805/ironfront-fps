@@ -1,3 +1,4 @@
+import type { CoopId } from './coop';
 import type { GunId } from './loadout';
 import type { MapId } from './maps2';
 import type { Tally } from './motion';
@@ -35,6 +36,9 @@ export interface PlayerInfo {
   a?: boolean;
   s?: boolean;
   w?: GunId;
+  /** 협동 캠페인에만 있다: 살려 낸 횟수와 부순 전차의 수 */
+  revives?: number;
+  wrecks?: number;
 }
 export interface RoomInfo {
   code: string;
@@ -53,6 +57,8 @@ export interface RoomInfo {
   map?: MapId;
   /** 방장이 고른 전술 모드. 있으면 맵 대신 그 모드의 전장에서 싸운다. */
   op?: OpId;
+  /** 방장이 고른 협동 작전. op과는 함께 있지 않고, 있으면 모두 0번 팀이다. */
+  coop?: CoopId;
 }
 /** [id, x, z, yaw, pitch, hp, alive, kills] */
 export type SnapRow = [id: string, x: number, z: number, yaw: number, pitch: number, hp: number, alive: 0 | 1, kills: number];
@@ -74,6 +80,14 @@ export interface GoalInfo {
   rk: number[];
   /** 공수방어: 쓰러뜨려야 할 낙하 병력 */
   troops?: number;
+  /** 아래는 협동 캠페인에만 있다: 단계(0부터)와 그 이름, 단계가 찬 정도 0..100, 지금까지 살려 낸 횟수 */
+  stage?: number;
+  name?: string;
+  prog?: number;
+  revives?: number;
+  /** players의 차례: 지금 살릴 수 있는 사람과, 때를 놓쳐 탈락한 사람 */
+  revive?: number[];
+  gone?: number[];
 }
 /** 쏘거나 던진 순간의 발 자리와 겨눈 쪽 */
 export interface Aim {
@@ -120,7 +134,13 @@ export type ClientMsg =
   /** 운전대: 앞뒤와 오른쪽 선회, -1..1 */
   | { t: 'drive'; f: number; r: number }
   | ({ t: 'cannon' } & Aim)
-  | ({ t: 'rocket' } & Aim);
+  | ({ t: 'rocket' } & Aim)
+  /** 아래는 협동 캠페인의 것이다. 방장이 로비에서 작전을 고르고, none이면 맵 방으로 돌아간다. */
+  | { t: 'coop'; coop: CoopId | 'none' }
+  /** 곁에 쓰러진 동료를 살린다 */
+  | { t: 'revive'; to: string }
+  /** 끝난 작전에서 다음 작전으로 */
+  | { t: 'next' };
 export type ServerMsg =
   | { t: 'welcome'; you: { id: string; token: string; name: string; team: TeamNo; slot: number }; room: RoomInfo; players: PlayerInfo[]; seq: number; ammo?: AmmoInfo }
   | { t: 'snap'; seq: number; ts: number; players: SnapRow[]; more?: MoreRow[]; bots?: BotRow[]; tanks?: TankRow[]; obj?: GoalInfo }
@@ -132,7 +152,7 @@ export type ServerMsg =
   | { t: 'hit'; by: string; to: string; dmg: number; hp: number; w?: WarCause; hs?: true }
   | { t: 'down'; id: string; by: string; w?: WarCause; hs?: true }
   | { t: 'respawn'; id: string; x: number; z: number }
-  | ({ t: 'phase' } & Pick<RoomInfo, 'phase' | 'scores' | 'countdown' | 'roundEnd' | 'ts' | 'map' | 'op'>)
+  | ({ t: 'phase' } & Pick<RoomInfo, 'phase' | 'scores' | 'countdown' | 'roundEnd' | 'ts' | 'map' | 'op' | 'coop'>)
   | { t: 'end'; scores: [number, number]; winner: TeamNo | null }
   | { t: 'pong'; c: number; pings: [id: string, ms: number][] }
   | { t: 'error'; code: ErrorCode }
@@ -150,7 +170,10 @@ export type ServerMsg =
   | { t: 'tankdown'; tank: string; by: string }
   | { t: 'tankrespawn'; tank: string; x: number; z: number; hp: number }
   | { t: 'botdown'; id: string; by: string; w?: WarCause; hs?: true }
-  | { t: 'order'; team: TeamNo; by: string; order: Order };
+  | { t: 'order'; team: TeamNo; by: string; order: Order }
+  /** 아래는 협동 캠페인에만 온다: 동료가 일어났다, 다음 단계가 시작됐다(stage는 0부터) */
+  | { t: 'revived'; id: string; by: string; hp: number; x: number; z: number }
+  | { t: 'coopstage'; stage: number; name: string; total: number };
 
 export const encode = (m: ClientMsg | ServerMsg): string => JSON.stringify(m);
 /** 서버의 글을 푼다. 서버를 믿으므로 꼴만 본다. */

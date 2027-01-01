@@ -3,25 +3,29 @@ import { raySoldier } from '../core/hit';
 import { clamp, mulberry32, wrapAngle, yawTo, type Rng, type Vec3 } from '../core/math';
 import { PHYS } from '../core/physics';
 import { blocked, rayWorld } from '../core/solids';
+import { COOP, COOPS } from './coop';
 import type { Gun } from './loadout';
 import { MAPS } from './maps2';
 import { eyeAt, tall } from './motion';
-import { ATTACK, GUARD, OPS, OP_BONUS, ROCKET, ROCKET_BLAST, type Field, type Op, type OpId, type WarCause } from './ops';
+import { ATTACK, GUARD, OPS, OP_BONUS, ROCKET, ROCKET_BLAST, type Field, type Op, type OpId, type WarCause, type Zone } from './ops';
 import type { Aim, BotRow, ClientMsg, GoalInfo, TankRow, TeamNo } from './protocol';
 import { checkAim, freshTrack, remember, strikeDamage } from './referee';
 import { all, cm, endRound, findPlayer, moveTo, mrad, RULES, wound, type Out, type Player, type Room } from './roomcore';
-import { aimSpot, beyond, BOT, chestOf, descend, firstOrders, gunEye, makeBots, march, navOf, nudge, ORDERS, pickMark, raise, standAt, type Bot, type Lead, type Mark, type Order } from './squad';
+import { aimIn, beyondIn, BOT, chestOf, descend, firstOrders, gunEye, makeBots, marchIn, navFor, nudgeIn, ORDERS, pickIn, raise, standAt, type Bot, type Lead, type Mark, type Order } from './squad';
 import { detour, drive, fits, floorAt, hullGap, makeTank, rayTank, SHELL_BLAST, shoved, stepOff, swing, TANK, type Tank } from './tank';
 
 /**
  * 전술 모드의 방 규칙: 전차, AI 분대, 로켓, 거점. roomcore가 room.op이 있는 방에서만 부른다.
+ * 전차와 분대의 솜씨는 협동 캠페인(room.coop)도 함께 쓴다. 단계와 부활은 coopwar.ts에 있다.
  * 상태는 모두 room 안의 평범한 값이라 그대로 저장되고, 난수는 씨앗과 틱 번호에서만 나온다.
  */
 /** 점수를 받을 사람이나 병사나 승무원 */
 type Hitman = Pick<Player, 'id' | 'team' | 'kills' | 'score'>;
 const crew = ({ id, team }: { id: string; team: TeamNo }): Hitman => ({ id, team, kills: 0, score: 0 });
-/** 지금 방의 전장. 전술 모드면 그 모드의 것, 아니면 방장이 고른 맵이다. */
-export const fieldOf = (room: Pick<Room, 'op' | 'map'>): Field => (room.op ? OPS[room.op].field : MAPS[room.map!]);
+/** 지금 방의 전장. 협동 작전이나 전술 모드면 그것의 전장, 아니면 방장이 고른 맵이다. */
+export const fieldOf = (room: Pick<Room, 'op' | 'map' | 'coop'>): Field => (room.coop ? COOPS[room.coop].field : room.op ? OPS[room.op].field : MAPS[room.map!]);
+/** 지금 방의 임무 표: 협동 작전이면 지금 단계, 아니면 고른 전술 모드 */
+export const planOf = (room: Pick<Room, 'op' | 'coop' | 'stage'>): Op => (room.coop ? COOPS[room.coop].stages[room.stage ?? 0]! : OPS[room.op!]);
 const body = (p: Player): Vec3 & { height: number } => ({ x: p.x, y: p.y!, z: p.z, height: tall(p.c!) });
 const tankOf = (room: Room, p: Player): Tank | undefined => room.tanks!.find((t) => t.id === p.tank && t.rider === p.id);
 
@@ -55,9 +59,11 @@ function score(room: Room, a: Hitman, n: number): void {
   a.score += n;
   room.scores[a.team] += n;
 }
+/** 협동 작전의 아군 병사와 승무원은 거들기만 한다. 이기고 지는 일은 사람의 몫이다. */
+const aided = (room: Room, a: Hitman, dmg: number): number => (room.coop && a.team === 0 && !findPlayer(room, a.id) ? Math.ceil(dmg * COOP.aid) : dmg);
 /** 병사의 체력을 깎는다. 사람이 맞혔을 때만 맞힌 표시를 보낸다. */
 function hurtBot(room: Room, a: Hitman, b: Bot, dmg: number, now: number, how: { w: WarCause; hs?: true }): Out[] {
-  b.hp = Math.max(0, b.hp - dmg);
+  b.hp = Math.max(0, b.hp - aided(room, a, dmg));
   const out = findPlayer(room, a.id) ? [all({ t: 'hit', by: a.id, to: b.id, dmg, hp: b.hp, ...how })] : [];
   if (b.hp > 0) return out;
   Object.assign(b, { alive: false, downAt: now, state: 'down', target: null });
@@ -65,13 +71,15 @@ function hurtBot(room: Room, a: Hitman, b: Bot, dmg: number, now: number, how: {
   score(room, a, 1);
   return [...out, all({ t: 'botdown', id: b.id, by: a.id, ...how })];
 }
-function hurtTank(room: Room, a: Hitman, t: Tank, dmg: number, now: number, w: WarCause): Out[] {
+function hurtTank(room: Room, a: Hitman, t: Tank, raw: number, now: number, w: WarCause): Out[] {
+  const dmg = aided(room, a, raw);
   t.hp = Math.max(0, t.hp - dmg);
   const out = [all({ t: 'tankhit', tank: t.id, dmg, hp: t.hp, by: a.id })];
   if (t.hp > 0) return out;
   const p = findPlayer(room, t.rider);
   Object.assign(t, { alive: false, downAt: now, rider: null, v: 0, f: 0, r: 0 });
   score(room, a, TANK.score);
+  if (room.coop && 'wrecks' in a) (a as Player).wrecks!++;
   out.push(all({ t: 'tankdown', tank: t.id, by: a.id }));
   if (!p?.alive) return out;
   delete p.tank;
@@ -112,7 +120,7 @@ function burst(room: Room, a: Hitman, at: Vec3, { w, blast, hit, hull }: Burst, 
 }
 const boomAt = (room: Room, at: Vec3): Out => all({ t: 'boom', id: (room.nadeNo = (room.nadeNo ?? 0) + 1), x: cm(at.x), y: cm(at.y), z: cm(at.z) });
 /** 때가 된 수류탄. 전차에는 모드마다 정한 큰 피해를 준다. */
-export const nadeBurst = (room: Room, a: Player | undefined, n: Vec3, blast: Blast, now: number): Out[] => (a && room.phase === 'playing' ? burst(room, a, n, { w: 'nade', blast, hull: OPS[room.op!].nade }, now) : []);
+export const nadeBurst = (room: Room, a: Player | undefined, n: Vec3, blast: Blast, now: number): Out[] => (a && room.phase === 'playing' ? burst(room, a, n, { w: 'nade', blast, hull: planOf(room).nade }, now) : []);
 
 /* ---------- 쏘기 ---------- */
 /** 산 전차가 a와 b 사이를 가리는지. own은 셈하지 않는다. */
@@ -211,6 +219,11 @@ export function command(room: Room, p: Player, order: Order): Out[] {
 /* ---------- 100ms마다 ---------- */
 /** 전술 모드의 한 박자: 전차, 분대, 거점의 차례다 */
 export function warTick(room: Room, now: number): Out[] {
+  const [out, dt] = fight(room, now);
+  return [...out, ...goalTick(room, dt)];
+}
+/** 전차와 분대가 한 박자 싸운다. 지나간 초도 돌려준다. */
+export function fight(room: Room, now: number): [out: Out[], dt: number] {
   const dt = clamp(now - room.tickAt!, 0, 250) / 1000;
   const n = ++room.ticks!;
   room.tickAt = now;
@@ -218,14 +231,15 @@ export function warTick(room: Room, now: number): Out[] {
   // 타고 있다는 말과 어긋난 자리를 정리한다: 떠났거나, 끊겼거나, 쓰러졌다
   for (const p of room.players) if (p.tank && !p.connected) alight(room, p, now);
   for (const t of room.tanks!) if (t.rider && findPlayer(room, t.rider)?.tank !== t.id) Object.assign(t, { rider: null, f: 0, r: 0, v: 0 });
-  const out = [...room.tanks!.flatMap((t) => tankTick(room, t, dt, now, rng)), ...squadTick(room, n, dt, now, rng)];
-  return [...out, ...goalTick(room, dt)];
+  return [[...room.tanks!.flatMap((t) => tankTick(room, t, dt, now, rng)), ...squadTick(room, n, dt, now, rng)], dt];
 }
 /** 승무원이나 병사가 겨눌 수 있는 것 */
 const marksOf = (room: Room): Mark[] => [...room.players.filter((p) => p.alive && !p.tank).map((p): Mark => ({ id: p.id, team: p.team, x: p.x, y: p.y!, z: p.z, c: !!p.c })), ...room.bots!.filter((b) => b.alive)];
 function tankTick(room: Room, t: Tank, dt: number, now: number, rng: Rng): Out[] {
-  const op = OPS[room.op!];
+  const op = planOf(room);
   if (!t.alive) {
+    // 협동 작전에서는 우리 전차만 다시 온다
+    if (room.coop && t.team) return [];
     const back = makeTank(op.tanks[t.spawn]!, t.spawn, now);
     if ((op.lastTanks && t.team === op.attack) || now - t.downAt < TANK.respawnMs || !fits(op, back, back, room.tanks!) || room.tanks!.some((o) => o !== t && o.alive && Math.hypot(o.x - back.x, o.z - back.z) < TANK.halfL * 2)) return [];
     // 새로 나온 전차도 승무원이 사람을 기다렸다 떠난다
@@ -263,8 +277,7 @@ function autoTank(room: Room, t: Tank, op: Op, dt: number, now: number, rng: Rng
   return cannon(room, t, crew(t), Math.atan2(foe.y - eye.y, dist) - rng() * 0.03, now);
 }
 function squadTick(room: Room, n: number, dt: number, now: number, rng: Rng): Out[] {
-  const id = room.op!;
-  const op = OPS[id];
+  const op = planOf(room);
   const marks = marksOf(room);
   const out: Out[] = [];
   const leads = room.leads!.map((lead, team): Lead | null => {
@@ -278,22 +291,24 @@ function squadTick(room: Room, n: number, dt: number, now: number, rng: Rng): Ou
     const order = room.orders![b.team];
     const lead = leads[b.team]!;
     if (!b.alive) {
+      // 협동 작전의 병사는 단계가 바뀔 때만 새로 선다
+      if (room.coop) return;
       if (now - b.downAt < BOT.backMs + (i % 3) * 1000) return;
       // 낙하 분대는 남은 수만큼만 다시 온다
       if (op.drops && b.team === op.attack && room.troops!-- <= 0) return void (room.troops = 0);
-      return raise(id, b, now, rng);
+      return raise(room.op!, b, now, rng);
     }
-    if (b.state === 'drop') return descend(id, b, dt);
+    if (b.state === 'drop') return descend(room.op!, b, dt);
     if (n % BOT.think === i % BOT.think) {
-      const spot = aimSpot(id, b, order, lead, guides.length && b.team === op.attack ? guides[i % guides.length] : null);
-      b.to = standAt(navOf(id), op, spot.x, spot.z);
-      const m = pickMark(id, b, order, lead, marks, (a, c) => screened(room, a, c));
+      const spot = aimIn(op, b, order, lead, guides.length && b.team === op.attack ? guides[i % guides.length] : null);
+      b.to = standAt(navFor(op.field), op, spot.x, spot.z);
+      const m = pickIn(op, b, order, lead, marks, (a, c) => screened(room, a, c));
       b.target = m?.id ?? null;
       b.state = m ? 'fight' : 'go';
     }
     const m = b.target === null ? undefined : marks.find((q) => q.id === b.target);
     // 멈춰 쏜다. 돌격 중에는 쏘는 틈틈이 나아간다.
-    if (!m || (order === 'assault' && (n + i * 7) % 20 >= 10)) march(id, b, dt, m ? 0.7 : 1);
+    if (!m || (order === 'assault' && (n + i * 7) % 20 >= 10)) marchIn(op, b, dt, m ? 0.7 : 1);
     if (!m) return;
     b.yaw = yawTo(m.x - b.x, m.z - b.z);
     if (now < b.fireAt) return;
@@ -308,14 +323,14 @@ function squadTick(room: Room, n: number, dt: number, now: number, rng: Rng): Ou
     const [foe, man] = [room.bots!.find((q) => q.id === m.id), findPlayer(room, m.id)];
     if (!hit) return;
     if (foe?.alive) out.push(...hurtBot(room, crew(b), foe, dmg, now, { w: 'rifle' }));
-    else if (man?.alive && !man.tank) out.push(...wound(room, crew(b), man, dmg, now, { w: 'rifle' }));
+    else if (man?.alive && !man.tank) out.push(...wound(room, crew(b), man, room.coop ? Math.round(dmg * COOP.bite) : dmg, now, { w: 'rifle' }));
   });
   spread(room);
   return out;
 }
 /** 병사끼리, 그리고 전차와 겹치지 않게 벌린다 */
 function spread(room: Room): void {
-  const id = room.op!;
+  const op = planOf(room);
   const up = room.bots!.filter((b) => b.alive && b.state !== 'drop');
   up.forEach((a, i) => {
     for (const b of up.slice(i + 1)) {
@@ -324,30 +339,34 @@ function spread(room: Room): void {
       if (d >= 0.9) continue;
       const [ux, uz] = d > 0.01 ? [dx / d, dz / d] : [1, 0];
       const k = (0.9 - d) * 0.25;
-      nudge(id, a, a.x - ux * k, a.z - uz * k);
-      nudge(id, b, b.x + ux * k, b.z + uz * k);
+      nudgeIn(op, a, a.x - ux * k, a.z - uz * k);
+      nudgeIn(op, b, b.x + ux * k, b.z + uz * k);
     }
     for (const t of room.tanks!) {
       const at = t.alive ? shoved(t, a, 0.45) : null;
       if (!at) continue;
       // 밀려나기만 하지 않게 모서리로 돌아간다. 다음에 길을 다시 살필 때까지다.
       // shortcut: 전차가 좁은 골목을 통째로 막으면 돌 길이 없어 기다린다, 골목이 좁은 전장을 더하면 전차를 넣고 길을 다시 셈한다.
-      const out = beyond(id, a, (p) => !!shoved(t, p, 0.45));
+      const out = beyondIn(op, a, (p) => !!shoved(t, p, 0.45));
       const by = out && detour(t, a, out);
-      nudge(id, a, at.x, at.z);
-      if (by) a.to = standAt(navOf(id), OPS[id], by.x, by.z);
+      nudgeIn(op, a, at.x, at.z);
+      if (by) a.to = standAt(navFor(op.field), op, by.x, by.z);
     }
   });
 }
-/** 거점 점유와 모드마다의 승패 */
-function goalTick(room: Room, dt: number): Out[] {
-  const op = OPS[room.op!];
-  const { x, z, r } = op.zone;
+/** 거점 안에 있는 두 편의 수: 산 사람과 병사, 승무원이 모는 전차 */
+export function holders(room: Room, { x, z, r }: Zone): [number, number] {
   const n: [number, number] = [0, 0];
   const count = (p: { team: TeamNo; x: number; z: number }): void => void (Math.hypot(p.x - x, p.z - z) <= r && n[p.team]++);
   room.players.filter((p) => p.alive && p.connected).forEach(count);
   room.bots!.filter((b) => b.alive && b.state !== 'drop').forEach(count);
   room.tanks!.filter((t) => t.alive && t.auto).forEach(count);
+  return n;
+}
+/** 거점 점유와 모드마다의 승패 */
+function goalTick(room: Room, dt: number): Out[] {
+  const op = OPS[room.op!];
+  const n = holders(room, op.zone);
   const [foe, own] = [n[op.attack], n[op.attack ? GUARD : ATTACK]];
   // 많은 쪽으로 기운다. 아무도 없으면 천천히 돌아간다.
   room.hold = clamp(room.hold! + (foe > own ? dt : foe ? 0 : -dt / 2), 0, op.holdSec);
@@ -358,7 +377,7 @@ function goalTick(room: Room, dt: number): Out[] {
   return (op.lastTanks && !mine.length) || wiped ? crown(room, op.attack ? GUARD : ATTACK) : [];
 }
 /** 목표를 이룬 팀을 점수로 앞세우고 판을 끝낸다 */
-function crown(room: Room, team: TeamNo): Out[] {
+export function crown(room: Room, team: TeamNo): Out[] {
   room.scores[team] = Math.max(...room.scores) + OP_BONUS;
   return endRound(room);
 }
@@ -366,9 +385,9 @@ function crown(room: Room, team: TeamNo): Out[] {
 export const holdOut = (room: Room): Out[] => crown(room, OPS[room.op!].attack ? GUARD : ATTACK);
 
 /* ---------- 스냅샷 ---------- */
-/** 기존 스냅샷 뒤에 붙는 칸. 전술 모드 방에만 있다. */
+/** 기존 스냅샷 뒤에 붙는 칸. 전술 모드와 협동 작전의 방에만 있다. */
 export function warSnap(room: Room): { bots: BotRow[]; tanks: TankRow[]; obj: GoalInfo } {
-  const op = OPS[room.op!];
+  const op = planOf(room);
   return {
     bots: room.bots!.map((b): BotRow => [b.id, cm(b.x), cm(b.z), cm(b.yaw), b.hp, !b.alive ? 0 : b.state === 'drop' ? 2 : 1, cm(b.y)]),
     tanks: room.tanks!.map((t): TankRow => [t.id, cm(t.x), cm(t.z), mrad(t.yaw), mrad(t.tur), t.hp, t.alive ? 1 : 0, room.players.findIndex((p) => p.id === t.rider)]),

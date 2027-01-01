@@ -69,9 +69,9 @@ const MAT: Record<WarShape, Material> = {
   ridge: 'dirt', bunker: 'concrete', seawall: 'concrete', hedgehog: 'metal', teeth: 'concrete', wire: 'metal', rubble: 'concrete', boat: 'metal', sea: 'sand',
 };
 /** 중심, 크기, 윗면, 밑면, 비탈이 높아지는 쪽. maps2의 줄과 같은 차례다. */
-type Row = readonly [prop: WarShape, x: number, z: number, w: number, d: number, top: number, base?: number, ramp?: RampDir];
+export type Row = readonly [prop: WarShape, x: number, z: number, w: number, d: number, top: number, base?: number, ramp?: RampDir];
 const cm = (v: number): number => Math.round(v * 100) / 100;
-const piece = ([prop, x, z, w, d, top, base = 0, ramp]: Row): WarPiece => ({ prop, mat: MAT[prop], x0: cm(x - w / 2), x1: cm(x + w / 2), y0: base, y1: top, z0: cm(z - d / 2), z1: cm(z + d / 2), ...(ramp && { ramp }) });
+export const piece = ([prop, x, z, w, d, top, base = 0, ramp]: Row): WarPiece => ({ prop, mat: MAT[prop], x0: cm(x - w / 2), x1: cm(x + w / 2), y0: base, y1: top, z0: cm(z - d / 2), z1: cm(z + d / 2), ...(ramp && { ramp }) });
 /** 가로 가운데 줄을 축으로 뒤집은 짝 */
 export const mirror = (p: WarPiece): WarPiece => ({ ...p, z0: -p.z1, z1: -p.z0, ...(p.ramp && { ramp: p.ramp[0] === 'z' ? (p.ramp === 'z+' ? 'z-' : 'z+') : p.ramp }) });
 const LOW: readonly WarShape[] = ['edge', 'sea', 'pillar'];

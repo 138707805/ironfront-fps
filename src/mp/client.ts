@@ -1,4 +1,5 @@
 import { MP_HTTP, MP_WS } from './config';
+import { COOP, COOPS, mvpOf, REVIVE, type CoopId } from './coop';
 import { push, sample, type Frame, type Pose } from './interp';
 import { GUN_IDS, type GunId } from './loadout';
 import type { MapId } from './maps2';
@@ -7,6 +8,7 @@ import { OPS, type OpId } from './ops';
 import { decode, encode, isRoomInfo, type Aim, type ClientMsg, type ErrorCode, type GoalInfo, type PlayerInfo, type RoomInfo, type ServerMsg, type TeamNo } from './protocol';
 import { CLOSE, isValidCode, RULES } from './roomcore';
 import type { Order } from './squad';
+import { TANK } from './tank';
 
 /** idle: 방 밖, lost: 되돌아가기를 포기함, closed: 서버나 내가 끝냄 */
 export type Conn = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'lost' | 'closed';
@@ -65,6 +67,16 @@ export const browserEnv = (): MpEnv => ({
 export interface MpPlayer extends PlayerInfo {
   /** 보간용으로 쌓아 둔 스냅샷 */
   buf: Frame[];
+  /** 협동 작전에서 쓰러지는 것을 본 때 */
+  fellAt?: number;
+}
+/** 끝난 협동 작전의 요약. kills는 아군 병사의 것까지 더한 팀의 수다. */
+export interface CoopReport {
+  time: number;
+  kills: number;
+  tanks: number;
+  revives: number;
+  mvp: { id: string; name: string } | null;
 }
 /** 전술 모드의 AI 병사와 전차. 자리는 사람과 같은 솜씨로 보간한다. 전차의 pitch에는 포탑의 각을 담는다. */
 export interface MpBot extends Pose {
@@ -106,6 +118,8 @@ export class MpClient {
   bots: MpBot[] = [];
   tanks: MpTank[] = [];
   goal: (GoalInfo & { ids: string[] }) | null = null;
+  /** 끝난 협동 작전의 요약. 다음 판이 시작되면 비운다. */
+  report: CoopReport | null = null;
   pingMs = 0;
   seq = 0;
   private sock: Sock | null = null;
@@ -169,7 +183,7 @@ export class MpClient {
   }
   private begin(name: string): number {
     this.hangUp();
-    Object.assign(this, { conn: 'connecting', reason: null, code: '', name, you: null, room: null, players: [], winner: null, pingMs: 0, seq: 0, token: null, tries: 0, startAt: 0, bots: [], tanks: [], goal: null });
+    Object.assign(this, { conn: 'connecting', reason: null, code: '', name, you: null, room: null, players: [], winner: null, pingMs: 0, seq: 0, token: null, tries: 0, startAt: 0, bots: [], tanks: [], goal: null, report: null });
     this.downAt = null;
     const turn = ++this.turn;
     this.hooks.change?.();
@@ -272,7 +286,7 @@ export class MpClient {
     if (this.conn === 'idle') return;
     this.send({ t: 'leave' });
     this.turn++;
-    Object.assign(this, { code: '', you: null, room: null, players: [], startAt: 0, bots: [], tanks: [], goal: null });
+    Object.assign(this, { code: '', you: null, room: null, players: [], startAt: 0, bots: [], tanks: [], goal: null, report: null });
     this.end('idle', null);
   }
 
@@ -340,6 +354,16 @@ export class MpClient {
   }
   rocket(aim: Aim): boolean {
     return this.conn === 'connected' && this.send({ t: 'rocket', ...aim });
+  }
+  /** 아래는 협동 캠페인의 것이다 */
+  coop(coop: CoopId | 'none'): boolean {
+    return this.conn === 'connected' && this.send({ t: 'coop', coop });
+  }
+  revive(to: string): boolean {
+    return this.conn === 'connected' && this.send({ t: 'revive', to });
+  }
+  next(): boolean {
+    return this.conn === 'connected' && this.send({ t: 'next' });
   }
   private ping = (): void => {
     this.misses = this.heard ? 0 : this.misses + 1;
@@ -413,7 +437,7 @@ export class MpClient {
       }
       case 'down': {
         const [p, by] = [who(m.id), who(m.by)];
-        if (p) Object.assign(p, { alive: false, hp: 0, deaths: p.deaths + 1 });
+        if (p) Object.assign(p, { alive: false, hp: 0, deaths: p.deaths + 1 }, room!.coop && { fellAt: this.env.now() });
         if (by) {
           by.kills++;
           by.score++;
@@ -432,12 +456,21 @@ export class MpClient {
         if (m.map) for (const p of this.players) p.w ??= 'rifle';
         // 모드는 풀릴 수도 있어 늘 소식대로 맞춘다
         if (room!.op) delete room!.op;
-        this.setRoom({ ...room!, phase: m.phase, scores: m.scores, countdown: m.countdown, roundEnd: m.roundEnd, ts: m.ts, ...(m.map && { map: m.map }), ...(m.op && { op: m.op }) });
+        if (room!.coop || m.coop) {
+          room!.roundSec = m.coop ? COOP.timeSec : RULES.roundSec;
+          delete room!.coop;
+          this.report = null;
+        }
+        this.setRoom({ ...room!, phase: m.phase, scores: m.scores, countdown: m.countdown, roundEnd: m.roundEnd, ts: m.ts, ...(m.map && { map: m.map }), ...(m.op && { op: m.op }), ...(m.coop && { coop: m.coop }) });
         if (m.phase !== 'playing') [this.bots, this.tanks, this.goal] = [[], [], null];
         // 새 판이거나 다시 로비다
-        if (m.scores[0] + m.scores[1] === 0) for (const p of players) Object.assign(p, { kills: 0, deaths: 0, score: 0, hp: RULES.hp, alive: true });
+        if (m.scores[0] + m.scores[1] === 0) for (const p of players) Object.assign(p, { kills: 0, deaths: 0, score: 0, hp: RULES.hp, alive: true }, m.coop && { revives: 0, wrecks: 0 });
         break;
       case 'end':
+        if (room!.coop) {
+          this.report = this.tally;
+          if (this.goal && m.winner === 0) this.goal.prog = 100;
+        }
         Object.assign(room!, { phase: 'ended', scores: m.scores });
         this.winner = m.winner;
         break;
@@ -449,11 +482,56 @@ export class MpClient {
       case 'error':
         if (m.code === 'full') this.reason = 'full';
         break;
+      case 'revived': {
+        const [p, by] = [who(m.id), who(m.by)];
+        if (p) Object.assign(p, { x: m.x, z: m.z, hp: m.hp, alive: true, buf: [], c: false, a: false, s: false });
+        if (by) Object.assign(by, { revives: (by.revives ?? 0) + 1, score: by.score + 1 });
+        if (this.goal) this.goal.revives = (this.goal.revives ?? 0) + 1;
+        break;
+      }
+      case 'coopstage':
+        if (this.goal) Object.assign(this.goal, { stage: m.stage, name: m.name, prog: 0 });
+        // 새로 선 적이 쓰러진 적의 번호를 이어받는다. 그 자리에서 미끄러져 오지 않게 비운다.
+        this.bots = this.bots.filter((b) => !b.team && b.state);
+        break;
       default:
         changed = false;
+        if (room?.coop) this.toll(m);
     }
     this.hooks.event?.(m);
     if (changed) this.hooks.change?.();
+  }
+  /** 협동 작전의 처치와 격파. 마지막 한 방 뒤에는 스냅샷이 오지 않아 소식으로도 센다. */
+  private toll(m: ServerMsg): void {
+    if (m.t !== 'botdown' && m.t !== 'tankdown') return;
+    const by = this.players.find((p) => p.id === m.by);
+    if (m.t === 'tankdown') {
+      const t = this.tanks.find((q) => q.id === m.tank);
+      if (t) Object.assign(t, { alive: false, hp: 0, rider: null });
+      if (!t?.team) return;
+      this.room!.scores[0] += TANK.score;
+      if (by) Object.assign(by, { wrecks: (by.wrecks ?? 0) + 1, score: by.score + TANK.score });
+      return;
+    }
+    const b = this.bots.find((q) => q.id === m.id);
+    if (b) Object.assign(b, { state: 0, hp: 0 });
+    if (m.id[1] !== '1') return;
+    this.room!.scores[0]++;
+    if (by) Object.assign(by, { kills: by.kills + 1, score: by.score + 1 });
+  }
+  /** 협동 작전의 지금까지의 셈. 점수에는 처치 하나에 1점, 적 전차 한 대에 TANK.score가 쌓여 있다. 다른 방이면 null. */
+  get tally(): CoopReport | null {
+    const { room } = this;
+    if (this.report || !room?.coop) return this.report;
+    const tanks = this.tanks.filter((t) => t.team && !t.alive).length;
+    const mvp = mvpOf(this.players);
+    return { time: Math.round(COOP.timeSec - this.timeLeft), kills: room.scores[0] - tanks * TANK.score, tanks, revives: this.goal?.revives ?? 0, mvp: mvp && { id: mvp.id, name: mvp.name } };
+  }
+  /** 쓰러진 사람을 살릴 수 있는 시간이 남은 초. 서 있거나 탈락했으면 0. 쓰러지는 것을 보지 못했으면 서버가 탈락을 알릴 때까지 꽉 찬 것으로 본다. */
+  graceOf(p: MpPlayer): number {
+    const { room, goal } = this;
+    if (p.alive || !room?.coop || room.phase !== 'playing' || goal?.gone?.includes(goal.ids.indexOf(p.id))) return 0;
+    return Math.max(0, (REVIVE.graceMs - (p.fellAt === undefined ? 0 : this.env.now() - p.fellAt)) / 1000);
   }
   /** 전술 모드의 스냅샷. 다시 나온 것은 쓰러진 자리에서 미끄러져 오지 않는다. */
   private war({ seq, players, bots = [], tanks = [] }: Extract<ServerMsg, { t: 'snap' }>, obj: GoalInfo): void {
@@ -465,11 +543,13 @@ export class MpClient {
       push(buf, { seq, at, x, z, yaw, pitch: 0, y, c: 0, a: 0 });
       return { id, team: +id[1]! as TeamNo, x, y, z, yaw, pitch: 0, c: 0, a: 0, hp, state, buf };
     });
+    const { op, coop } = this.room!;
+    const hulls = coop ? COOPS[coop].tanks : OPS[op!].tanks;
     this.tanks = tanks.map(([id, x, z, yaw, tur, hp, alive, rider]) => {
       const was = this.tanks.find((t) => t.id === id);
       const buf = was && (was.alive || !alive) ? was.buf : [];
       push(buf, { seq, at, x, z, yaw, pitch: tur });
-      return { id, team: OPS[this.room!.op!].tanks[+id.slice(1)]!.team, x, z, yaw, pitch: tur, hp, alive: alive === 1, rider: ids[rider] ?? null, buf };
+      return { id, team: hulls[+id.slice(1)]!.team, x, z, yaw, pitch: tur, hp, alive: alive === 1, rider: ids[rider] ?? null, buf };
     });
     this.goal = { ...obj, ids };
     this.room!.scores = [...obj.sc];
