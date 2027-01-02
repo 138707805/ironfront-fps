@@ -335,8 +335,8 @@ export function smg(): Rig {
   return { root, mag, bolt, left, muzzle: new THREE.Vector3(0, 0.006, -0.39), sight: new THREE.Vector3(0, 0.088, 0), hip: new THREE.Vector3(0.145, -0.16, -0.4), adsZ: -0.3, kick: 0.017 };
 }
 
-/** 두 손으로 하는 일: 폭약을 놓는 가방과 선과 등, 무력화의 공구와 패널, 확보의 지도 */
-function kit(): { root: THREE.Group; bag: THREE.Mesh; box: THREE.Mesh; wires: THREE.Mesh[]; led: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; paper: THREE.Mesh; cutter: THREE.Mesh; left: THREE.Mesh; right: THREE.Mesh } {
+/** 두 손으로 하는 일의 도구: 폭약 가방과 선과 등, 시한 교란기, 해킹 단말과 케이블, 기계 장치의 덮개·레버·신관, 지도 */
+function kit() {
   const root = new THREE.Group();
   const b = gb();
   b.b(0, 0, 0, 0.32, 0.08, 0.2, 0x5d6b4a).b(0, 0.043, 0, 0.3, 0.01, 0.18, 0x4d5a3d);
@@ -360,8 +360,37 @@ function kit(): { root: THREE.Group; bag: THREE.Mesh; box: THREE.Mesh; wires: TH
   const cutter = mesh(gb().limb(0, 0.004, -0.02, 0.006, 0.03, -0.085, 0.006, 0.004, 0x9aa2ab, 6).limb(0, -0.004, -0.02, 0.002, -0.03, -0.085, 0.006, 0.004, 0x9aa2ab, 6).b(-0.005, 0.03, 0.035, 0.012, 0.03, 0.095, 0xd0602a).b(0.012, -0.03, 0.035, 0.012, 0.03, 0.095, 0xd0602a), right);
   cutter.position.set(0, 0, -0.03);
   cutter.rotation.set(0.2, 0.15, 0);
+  // 대공 진지의 조작함에 붙은 것들: 뒤로 젖히는 덮개, 돌리는 레버, 뽑아내는 신관
+  const lid = mesh(gb().b(0, 0.008, 0.1, 0.28, 0.014, 0.21, GUN2).b(0, 0.02, 0.185, 0.07, 0.014, 0.014, 0xc8ccd0), box);
+  lid.position.set(0, 0.07, -0.1);
+  const lever = mesh(gb().limb(0, 0, 0, 0, 0.085, 0, 0.007, 0.006, 0x9aa2ab, 6).ball(0, 0.092, 0, 0.016, 0xd0382a, 8), box);
+  lever.position.set(0.085, 0.05, 0.03);
+  const fuze = mesh(gb().cyl({ x: 0, y: 0, z: 0, r0: 0.014, r1: 0.014, h: 0.06, c: 0xb8860b, seg: 10 }).cyl({ x: 0, y: 0.036, z: 0, r0: 0.019, r1: 0.019, h: 0.012, c: 0xd0382a, seg: 10 }), box);
+  // 시한 교란기: 안테나 둘이 선 상자, 돌리는 다이얼, 켜지는 눈금 네 칸
+  const jam = mesh(gb().b(0, 0, 0, 0.23, 0.08, 0.16, 0x39424a).b(0, 0.043, -0.02, 0.17, 0.008, 0.07, 0x10161a).limb(-0.09, 0.04, -0.06, -0.12, 0.2, -0.09, 0.005, 0.003, DARK, 6).limb(0.09, 0.04, -0.06, 0.12, 0.2, -0.09, 0.005, 0.003, DARK, 6).b(-0.06, 0.045, 0.05, 0.05, 0.012, 0.03, ORANGE), root);
+  const dial = mesh(gb().cyl({ x: 0, y: 0, z: 0, r0: 0.024, r1: 0.021, h: 0.026, c: 0xc8ccd0, seg: 14 }).b(0, 0.015, -0.012, 0.005, 0.005, 0.02, 0xd0382a), jam);
+  dial.position.set(0.06, 0.053, 0.048);
+  const glowBar = (c: number, w: number, d: number): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(w, 0.002, d).translate(w / 2, 0, 0), new THREE.MeshBasicMaterial({ color: c, toneMapped: false }));
+  const ticks = [0, 1, 2, 3].map((i) => {
+    const m = glowBar(0xff5a2a, 0.03, 0.045);
+    m.position.set(-0.075 + i * 0.039, 0.049, -0.02);
+    jam.add(m);
+    return m;
+  });
+  // 해킹 단말: 글줄이 차오르는 화면, 장비의 포트까지 늘어나는 케이블
+  const pad = mesh(gb().b(0, 0, 0, 0.27, 0.014, 0.19, 0x23292e).b(0, 0.008, -0.004, 0.245, 0.003, 0.155, 0x07120d).b(0, 0.009, 0.084, 0.05, 0.003, 0.008, 0x5b636c), root);
+  const rows = [0.17, 0.11, 0.2, 0.14, 0.19, 0.08].map((w, i) => {
+    const m = glowBar(0x46e07c, w, 0.009);
+    m.position.set(-0.112, 0.011, -0.068 + i * 0.023);
+    pad.add(m);
+    return m;
+  });
+  const port = mesh(gb().b(0, 0, 0, 0.2, 0.15, 0.03, 0x565f45).b(0, 0, 0.017, 0.16, 0.11, 0.006, 0x23282b).b(0.03, 0.01, 0.022, 0.03, 0.02, 0.008, 0x9aa2ab).b(-0.03, 0.01, 0.022, 0.03, 0.02, 0.008, 0x9aa2ab).b(0, -0.03, 0.022, 0.1, 0.012, 0.006, ORANGE), root);
+  port.position.set(0.05, 0.1, -0.3);
+  const cable = mesh(gb().limb(0, 0, 0, 0.03, -0.03, -0.1, 0.005, 0.005, 0x15181a, 6).limb(0.03, -0.03, -0.1, -0.03, 0.05, -0.2, 0.005, 0.005, 0x15181a, 6).b(-0.03, 0.053, -0.21, 0.026, 0.016, 0.036, 0xc8ccd0), root);
+  cable.position.set(0.115, 0.06, -0.06);
   root.add(led, left, right);
-  return { root, bag, box, wires, led, paper, cutter, left, right };
+  return { root, bag, box, wires, led, paper, cutter, lid, lever, fuze, jam, dial, ticks, pad, rows, port, cable, left, right };
 }
 
 const tmp = new THREE.Vector3();
@@ -574,9 +603,9 @@ export class ViewModel {
     this.camera.quaternion.copy(cam.quaternion);
   }
 
-  /** 두 손으로 하는 일의 몸짓. 갈래마다 다르다: 폭탄 설치는 무릎 꿇고 가방·선·등, 무력화는 선 니퍼로 패널, 확보는 지도를 집어 접는다 */
+  /** 두 손으로 하는 일의 몸짓. 갈래마다 다르다: 폭탄은 무릎 꿇고 가방·선·등, 동력은 시한 교란기, 전자 장비는 단말 해킹, 기계 장치는 덮개·레버·신관, 지도는 집어 접는다 */
   private lay(pl: Sim['player'], { motion: { kind, phase, t, led } }: NonNullable<ViewModel['plant']>, cam: THREE.PerspectiveCamera): void {
-    const { root, bag, box, wires, led: lamp, paper, cutter, left, right } = this.kit;
+    const { root, bag, box, wires, led: lamp, paper, cutter, lid, lever, fuze, jam, dial, ticks, pad, rows, port, cable, left, right } = this.kit;
     const order = WORK[kind].order;
     const at = order.indexOf(phase as (typeof order)[number]);
     this.pivot.visible = pl.alive;
@@ -586,8 +615,15 @@ export class ViewModel {
     box.visible = kind === 'tamper';
     paper.visible = kind === 'take';
     cutter.visible = kind === 'tamper';
-    wires.forEach((w) => (w.visible = kind === 'bomb'));
+    jam.visible = kind === 'rig';
+    pad.visible = port.visible = kind === 'hack';
+    cable.visible = false;
+    wires.forEach((w) => {
+      w.visible = kind === 'bomb';
+      w.position.y = kind === 'rig' ? 0.055 : 0;
+    });
     lamp.visible = false;
+    lamp.position.set(0.05, kind === 'rig' ? 0.13 : 0.08, 0.07);
     if (kind === 'bomb') {
       // 무릎을 꿇고 가방을 내려놓고, 선을 하나씩 잇고, 시계를 눌러 등을 확인한다
       const [up, down] = [at > 0 ? 1 : smooth(0, 1, t), at > 1 ? 1 : at === 1 ? smooth(0.1, 0.85, t) : 0];
@@ -611,21 +647,82 @@ export class ViewModel {
       lamp.visible = at >= 2;
       this.light.intensity = at === 3 && led ? 0.5 : 0;
       this.light.position.set(0.05, -0.1, -0.5);
+    } else if (kind === 'rig') {
+      // 무릎을 꿇고 교란기를 동력함에 밀어 붙이고, 선 둘을 잇고, 다이얼을 돌려 시간을 맞춘 뒤 손을 빼며 물러난다
+      const [up, down] = [at > 0 ? 1 : smooth(0, 1, t), at > 1 ? 1 : at === 1 ? smooth(0.1, 0.8, t) : 0];
+      const back = at === 3 ? smooth(0.82, 1, t) : 0;
+      root.position.set(this.sway.x * -0.3, -0.6 + up * 0.42 + this.sway.y * 0.2, -0.46 - down * 0.12);
+      root.rotation.set(0.72 - down * 0.14, 0, at === 1 ? Math.sin(t * Math.PI * 3) * 0.025 : 0);
+      jam.position.set(0, 0.07, -0.02 - back * 0.04);
+      const work = at === 2 ? 1 : 0;
+      const turn = at === 3 ? 1 : 0;
+      const reach = Math.sin(((t * 2) % 1) * Math.PI);
+      const spin = turn * Math.sin(t * Math.PI * 7) * 0.5;
+      left.position.set(-0.17, 0.05, 0.03 + back * 0.16);
+      left.rotation.set(-0.25, 0.12, 0.3);
+      right.position.set(lerp(0.17, t < 0.5 ? -0.02 : 0.05, work) - turn * 0.085, 0.05 + work * (0.11 - reach * 0.03) + turn * 0.07, 0.03 + work * (0.05 - reach * 0.05) + turn * 0.07 + back * 0.16);
+      right.rotation.set(-0.25 - work * 0.2, -0.12 - work * 0.2, -0.3 + spin);
+      wires.forEach((w, i) => {
+        const k = i > 1 ? 0 : at > 2 ? 1 : at === 2 ? clamp(t * 2 - i, 0, 1) : 0;
+        w.visible = k > 0.02;
+        w.scale.set(1, k, 1);
+      });
+      dial.rotation.y = -turn * t * 7;
+      ticks.forEach((m, i) => (m.visible = at === 3 && t > i * 0.2));
+      lamp.material.color.setHex(led ? 0xff5a2a : 0x3a1408);
+      lamp.visible = at === 3;
+      this.light.intensity = led ? 0.4 : 0;
+      this.light.position.set(0, -0.1, -0.5);
+    } else if (kind === 'hack') {
+      // 서서 단말을 꺼내 들고, 오른손으로 케이블을 장비의 포트에 꽂고, 화면을 두드린 뒤 접속 등을 확인한다
+      const up = at > 0 ? 1 : smooth(0, 1, t);
+      const plug = at === 1 ? Math.sin(clamp(t * 1.15, 0, 1) * Math.PI) : 0;
+      const tap = at === 2 ? Math.abs(Math.sin(t * Math.PI * 11)) : 0;
+      const ok = at === 3 ? Math.sin(clamp(t * 2, 0, 1) * Math.PI) : 0;
+      const code = at > 2 ? 1 : at === 2 ? t : 0;
+      root.position.set(this.sway.x * -0.3, -0.56 + up * 0.4 + this.sway.y * 0.2, -0.5);
+      root.rotation.set(0.95, 0, 0);
+      pad.position.set(-0.03, 0.06, 0);
+      left.position.set(-0.18, 0.04, 0.05);
+      left.rotation.set(-0.25, 0.15, 0.45);
+      const busy = at === 2 ? 1 : 0;
+      right.position.set(0.17 - plug * 0.07 - busy * (0.13 + Math.sin(t * 23) * 0.05) - ok * 0.14, 0.05 + plug * 0.05 + busy * (0.06 - tap * 0.025) + ok * 0.04, 0.05 - plug * 0.22 + busy * (0.04 + Math.sin(t * 9) * 0.03) + ok * 0.05);
+      right.rotation.set(-0.25 - busy * 0.15, -0.12 - plug * 0.1, -0.3 + busy * 0.15);
+      // 꽂으러 가는 동안 선이 손을 따라 늘어난다
+      const k = at > 1 ? 1 : at === 1 ? smooth(0.1, 0.5, t) : 0;
+      cable.visible = k > 0.02;
+      cable.scale.setScalar(Math.max(0.02, k));
+      rows.forEach((m, i) => {
+        const grow = clamp(code * rows.length - i, 0, 1);
+        m.visible = at > 0 && (grow > 0.02 || i === 0);
+        m.scale.x = Math.max(0.06, grow);
+      });
+      lamp.material.color.setHex(at === 3 ? (led ? 0x5dff7a : 0x123018) : 0xffb02a);
+      lamp.visible = at >= 2;
+      this.light.intensity = up * 0.35;
+      this.light.position.set(-0.02, -0.05, -0.42);
     } else if (kind === 'tamper') {
-      // 허리만 굽히고 선다: 왼손으로 패널을 쥐고, 오른손의 니퍼로 선을 세 번 끊고, 모듈을 뽑고, 단추를 눌러 확인한다
-      const [up, down] = [at > 0 ? 1 : smooth(0, 1, t), at > 1 ? 1 : at === 1 ? smooth(0.1, 0.85, t) : 0];
-      root.position.set(this.sway.x * -0.3, -0.58 + up * 0.34 - down * 0.03 + this.sway.y * 0.2, -0.54 - down * 0.06);
-      root.rotation.set(0.46 + (1 - down) * 0.16, 0, Math.sin(t * Math.PI) * (at === 1 ? 0.04 : 0));
-      const cut = at === 1 ? 1 : 0;
-      const snip = cut * Math.abs(Math.sin(t * Math.PI * 3));
-      const pick = Math.floor(Math.min(2.99, t * 3));
-      const tug = at === 2 ? smooth(0, 1, t) : 0;
-      const push = at === 3 ? Math.sin(clamp(t * 1.8, 0, 1) * Math.PI) : 0;
-      left.position.set(-0.2 + tug * 0.06, 0.05 + cut * 0.015 + tug * 0.05, 0.05 + tug * 0.09);
-      left.rotation.set(-0.25, 0.12 + tug * 0.2, 0.3);
-      right.position.set(0.2 - cut * (0.08 + (pick - 1) * 0.035) - tug * 0.1 - push * 0.13, 0.06 + cut * (0.03 - snip * 0.03) + tug * 0.07 + push * 0.06, 0.05 + cut * 0.02 + tug * 0.11 + push * 0.08);
-      right.rotation.set(-0.3 - cut * 0.15, -0.15 - cut * 0.15, -0.4 + cut * 0.2);
-      box.position.set(0, 0.05 + tug * 0.05, 0.01 - tug * 0.04);
+      // 허리만 굽히고 선다: 왼손으로 덮개를 젖히고, 오른손으로 레버를 돌리고, 집게로 신관을 뽑고, 차단기를 눌러 내린다
+      const open = at > 0 ? 1 : smooth(0.25, 1, t);
+      const turn = at > 1 ? 1 : at === 1 ? smooth(0.15, 0.85, t) : 0;
+      const tug = at > 2 ? 1 : at === 2 ? smooth(0.3, 0.95, t) : 0;
+      const push = at === 3 ? Math.sin(clamp(t * 1.6, 0, 1) * Math.PI) : 0;
+      const [on, pull] = [at === 1 ? 1 : 0, at === 2 ? 1 : 0];
+      root.position.set(this.sway.x * -0.3, -0.58 + (at > 0 ? 1 : smooth(0, 0.5, t)) * 0.36 + this.sway.y * 0.2, -0.58);
+      root.rotation.set(0.46, 0, on * Math.sin(t * Math.PI) * 0.05);
+      box.position.set(0, 0.05, 0.01);
+      lid.rotation.x = -open * 2;
+      lever.rotation.z = lerp(0.75, -0.95, turn);
+      fuze.position.set(-0.045, 0.06 + tug * 0.16, 0.03 + tug * 0.03);
+      fuze.visible = at < 3;
+      cutter.visible = at === 2;
+      left.position.set(-0.19 + (1 - open) * 0.1, 0.05 + Math.sin(open * Math.PI) * 0.09, 0.06 - Math.sin(open * Math.PI) * 0.03);
+      left.rotation.set(-0.25, 0.12 + (1 - open) * 0.2, 0.3);
+      right.position.set(0.2 - on * lerp(0.17, 0.03, turn) - pull * (0.22 - tug * 0.04) - push * 0.13, 0.06 + on * (0.05 + Math.sin(turn * Math.PI) * 0.03) + pull * (0.05 + tug * 0.08) + push * 0.05, 0.07 + on * 0.06 + pull * (0.05 + tug * 0.06) + push * 0.05);
+      right.rotation.set(-0.3, -0.15, -0.35 + on * lerp(0.5, -0.5, turn) - pull * 0.1);
+      // 동력이 끊길 때까지 붉은 등이 켜져 있다
+      lamp.material.color.setHex(0xff3a22);
+      lamp.visible = at < 3 || t < 0.45;
     } else {
       // 지도를 집어 들어 펴고, 접어 품에 넣는다
       const up = at > 0 ? 1 : smooth(0, 1, t);

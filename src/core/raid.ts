@@ -62,6 +62,8 @@ export interface RaidSite extends Vec3 {
 const NAME: Record<SiteId, string> = { relay: '통신 중계기', generator: '발전기', radar: '방공 레이더', intel: '지휘 천막 지도', aa1: '능선 대공 진지', aa2: '계곡 대공 진지' };
 const PLACE: Record<SiteId, readonly [x: number, z: number]> = { relay: [-21, -9], generator: [13, 30], radar: [13, 30], intel: [-27, 21], aa1: [AA_SITES[0].x, AA_SITES[0].z], aa2: [AA_SITES[1].x, AA_SITES[1].z] };
 const PLAN = { stealth: ['relay', 'generator', 'intel', 'aa1', 'aa2'], tel: ['relay', 'radar', 'intel', 'aa1', 'aa2'] } as const satisfies Record<string, readonly SiteId[]>;
+/** 시설마다의 손놀림. 규칙(how·work)은 그대로라, 레이더는 해킹으로 폭약을 전원부에 물려 놓고 물러나 터뜨린다. */
+const KIND: Record<SiteId, WorkKind> = { relay: 'hack', generator: 'rig', radar: 'hack', intel: 'take', aa1: 'tamper', aa2: 'tamper' };
 /** 계곡이 내려다보이는 첫 감시 자리 */
 export const LOOKOUT = { x: -19.5, z: 43.5 } as const;
 /** 증원이 나타나는 길목 */
@@ -381,9 +383,9 @@ export class Raid {
   }
 
   /* ---------- 도구 ---------- */
-  /** 시설에 맞는 손놀림: 폭약을 붙이는 곳만 폭탄 설치, 지도는 확보, 나머지 무력화(절단)는 공구로 패널을 다룬다 */
+  /** 시설에 맞는 손놀림: 전자 장비는 해킹, 동력은 시한 교란기, 지도는 확보, 대공 진지의 기계 장치는 손으로 끈다 */
   siteKind(s: RaidSite): WorkKind {
-    return s.how === 'charge' ? 'bomb' : s.id === 'intel' ? 'take' : 'tamper';
+    return KIND[s.id];
   }
   /** 지금 두 손으로 하는 일의 몸짓 */
   motion(m: MountainOp, sim: Sim): PlantMotion {

@@ -8,7 +8,7 @@ import type { SpecialHud } from '../ui/missions';
 import { r2 } from './base';
 
 /** 늘린 임무의 글과 상태. 규칙(core/raid)을 읽기만 한다. */
-const VERB: Record<SiteId, string> = { relay: '끊기', generator: '멈추기', radar: '폭약 붙이기', intel: '확보', aa1: '끄기', aa2: '끄기' };
+const VERB: Record<SiteId, string> = { relay: '해킹', generator: '교란기 부착', radar: '해킹·폭약 연결', intel: '확보', aa1: '신관 제거', aa2: '신관 제거' };
 const pct = (k: number): string => `${Math.round(k * 100)}%`;
 type Own = Omit<SpecialHud, 'time' | 'goal' | 'stage'> & { goal: string };
 

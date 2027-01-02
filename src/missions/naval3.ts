@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { ABYSS, abyssAt } from '../core/environment';
-import { clamp, lerp, type Rng } from '../core/math';
-import { DEPTH, GOAL, PLANE, Route, type RouteEvent } from '../core/naval3';
-import { bearingOf, flat, yawOf } from '../core/navalop';
+import { ABYSS, MURK, murkAt } from '../core/environment';
+import { clamp, lerp, smooth, type Rng } from '../core/math';
+import { DEPTH, GOAL, PLANE, Route, SONAR, type RouteEvent } from '../core/naval3';
+import { bearingOf, far, flat, yawOf } from '../core/navalop';
 import { setAir } from '../view/atmosphere';
 import type { DeepView } from '../view/missions/navaldeep';
 import { r2 } from './base';
@@ -11,6 +11,10 @@ import { NavalFront } from './navalop';
 
 /** 잠수함을 뒤따르는 거리와 높이, 시야각 */
 export const TAIL = { back: 104, near: 30, up: 15, pitch: -0.08, fov: 64 } as const;
+/** 흐린 물에서는 제 배가 보이는 데까지 다가선다 */
+const CLOSE = { back: 76, up: 11 } as const;
+/** 구축함의 방위를 도로 읽는다 */
+const deg = (yaw: number): string => `${bearingOf(yaw)}도`;
 
 /** 해전 제3막 · 소리 없는 항로. 잠수함 「은빛고래」의 잠입. */
 export class RouteFront extends NavalFront<Route, DeepView> {
@@ -18,6 +22,8 @@ export class RouteFront extends NavalFront<Route, DeepView> {
   readonly env = ABYSS;
   /** 오르내리기를 바꾼 순간 탱크 소리를 낸다 */
   private climb = 0;
+  /** 눈이 있는 깊이. 흐린 정도는 이것으로 정한다. */
+  private sunk = 0;
 
   protected load(): Promise<DeepView> {
     return this.kit.deep();
@@ -33,7 +39,7 @@ export class RouteFront extends NavalFront<Route, DeepView> {
     this.ride.k = this.ride.hold = 0;
     this.climb = 0;
     this.radio.say('slip');
-    this.kit.ui.say(this.game.input.touch ? '[잠항]을 눌러 120m 약층 밑으로 내려가세요' : 'C를 눌러 120m 약층 밑으로 내려가세요', 0, 5);
+    this.kit.ui.say(this.game.input.touch ? '물속은 보이지 않습니다. 소나의 방위선을 따라 [잠항]으로 약층 밑에 숨으세요' : '물속은 보이지 않습니다. 소나의 방위선을 따라 C로 약층 밑에 숨으세요', 0, 6);
   }
 
   protected control(g: Route, dt: number): void {
@@ -50,6 +56,12 @@ export class RouteFront extends NavalFront<Route, DeepView> {
     if (taps.has('KeyV')) this.plunge(g);
     if (taps.has('KeyE')) this.fire(g);
     if (taps.has('KeyF')) g.decoy();
+    if (taps.has('KeyR')) this.ping(g);
+  }
+  private ping(g: Route): boolean {
+    const ok = g.ping();
+    if (!ok) this.kit.ui.warn(`능동 소나 충전 ${Math.ceil(g.pingT)}초`, g.time, 0.9);
+    return ok;
   }
   private plunge(g: Route): boolean {
     const ok = g.plunge();
@@ -91,6 +103,24 @@ export class RouteFront extends NavalFront<Route, DeepView> {
         return void radio.say('loud');
       case 'ping':
         return sound.sonarPing(false, e.k);
+      case 'sonar':
+        sound.sonarPing(true);
+        ui.warn(e.n ? `위치 노출 — ${far(e.dist)} 구축함이 들었습니다` : `위치 노출 ${SONAR.exposed}초`, g.time, 2.4);
+        radio.say('exposed');
+        return void (e.n ? radio.say('ping', { r: far(e.dist) }) : radio.say('noping'));
+      case 'quarters':
+        hud.banner('전투배치 발령', 'enemy');
+        sound.quarters();
+        return void radio.say('quarters');
+      case 'echo':
+        return sound.contact(0.45);
+      case 'hostile':
+        hud.banner('어뢰 접근!', 'enemy');
+        sound.rwr(0.6, false);
+        return void radio.say('hostile', { b: deg(e.yaw) });
+      case 'lured':
+        ui.say('어뢰가 기만기로 꺾였습니다', g.time, 2);
+        return void radio.say('lured');
       case 'plane':
         return void radio.say('plane');
       case 'buoy':
@@ -105,11 +135,11 @@ export class RouteFront extends NavalFront<Route, DeepView> {
         return this.burst(e.at, 1.9);
       case 'hurt':
         ui.pulse();
-        if (e.by === 'charge') {
+        if (e.by !== 'crush') {
           this.jolt(1);
           sound.clang(0, 0);
         }
-        return ui.warn(e.by === 'charge' ? '폭뢰 피격 — 깊이를 바꾸세요' : '선체 압괴 — 올라가세요', g.time, 1.8);
+        return ui.warn({ charge: '폭뢰 피격 — 깊이를 바꾸세요', torp: '어뢰 피격 — 기만기를 쓰세요', crush: '선체 압괴 — 올라가세요' }[e.by], g.time, 1.8);
       case 'crash':
         sound.diveAlarm();
         sound.ballast(false);
@@ -168,7 +198,9 @@ export class RouteFront extends NavalFront<Route, DeepView> {
     const g = this.rules!;
     const at = this.follow({ x: me.x, y: -me.y, z: me.z }, g.led, dt);
     const { k } = this.ride;
-    const p = this.chase(at, yaw, pitch, lerp(TAIL.back, TAIL.near, k), lerp(TAIL.up, 5, k), -DEPTH.floor + 12, -4);
+    this.sunk = -at.y;
+    const blind = smooth(MURK.clear, MURK.full, me.y);
+    const p = this.chase(at, yaw, pitch, lerp(lerp(TAIL.back, CLOSE.back, blind), TAIL.near, k), lerp(lerp(TAIL.up, CLOSE.up, blind), 5, k), -DEPTH.floor + 12, -4);
     // 정체를 확인하는 동안에는 눈을 좁혀 들여다본다
     this.frame(p, yaw, pitch, this.game.still.matches ? 0 : me.turn * 0.05 * (1 - k), TAIL.fov - (g.phase === 'identify' ? g.scan * 26 : 0), dt);
   }
@@ -179,9 +211,10 @@ export class RouteFront extends NavalFront<Route, DeepView> {
   draw(dt: number, playing: boolean): void {
     const { game, view } = this;
     const g = this.rules!;
-    setAir({ ...ABYSS, fog: this.mist(0, 0.1, ABYSS.fog), lowFog: 0, air: abyssAt(-game.camera.position.y) }, 'all');
+    const murk = murkAt(this.sunk);
+    setAir({ ...ABYSS, fog: this.mist(0, 0.1, murk.fog), lowFog: 0, air: murk.air }, 'all');
     if (playing) this.blur = this.streak({ speed: g.crash.left ? 0.5 : 0 });
-    view?.route(g, dt, game.renderer.domElement.height, game.camera);
+    view?.route(g, dt, game.renderer.domElement.height, game.camera, murk);
     if (playing) this.kit.ui.update(g, this.radio, game.camera);
   }
 
@@ -189,7 +222,7 @@ export class RouteFront extends NavalFront<Route, DeepView> {
   shoot(kind: string): boolean {
     const g = this.live;
     if (!g) return false;
-    const act = { torpedo: () => this.fire(g), decoy: () => g.decoy(), crash: () => this.plunge(g) }[kind];
+    const act = { torpedo: () => this.fire(g), decoy: () => g.decoy(), crash: () => this.plunge(g), ping: () => this.ping(g) }[kind];
     return !!act && this.drain(act());
   }
   contact() {
@@ -199,8 +232,10 @@ export class RouteFront extends NavalFront<Route, DeepView> {
     return { id: 0, name: '전략잠수함', ...at, conf: r2(g.scan) };
   }
   protected detail(g: Route) {
-    const { me, crash } = g;
+    const { me, crash, danger } = g;
     return {
+      sight: Math.round(murkAt(me.y).sight), ping: { reload: r2(g.pingT), every: SONAR.reload }, exposed: g.exposed > 0, echoes: g.echoes.list.filter((e) => e.wait <= 0).map(({ kind, left }) => ({ kind, left: r2(left) })), threats: g.eels.filter((e) => !e.lure).length, nearest: danger && Math.round(danger.dist),
+      quarters: { on: g.quarters.on, at: r2(g.quarters.at), light: r2(g.quarters.light) },
       depth: Math.round(me.y), layer: g.below ? 'below' : 'above', speed: r2(me.v), lever: r2(me.lever), quiet: g.quiet, noise: r2(g.noise), detect: r2(g.detect), battery: r2(g.battery), crush: DEPTH.crush,
       crash: { on: crash.left > 0, reload: r2(crash.reload) }, torpedoes: g.torps, guiding: !!g.led, decoys: g.puppetsLeft, scan: r2(g.scan), hunters: g.hunters.map((h) => ({ id: h.id, name: h.name, state: h.state, dist: Math.round(flat(h, me)) })), charges: g.charges.length, buoys: g.buoys.length, plane: g.plane.on && PLANE.y, tally: { ...g.tally },
     };

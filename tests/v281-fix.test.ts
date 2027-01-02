@@ -329,12 +329,12 @@ describe('배경의 레펠', () => {
 
 /* ====================== 판과 안내문 ====================== */
 describe('판과 안내문', () => {
-  it('판 번호는 0.28.1이다', () => expect(APP_VERSION).toBe('0.28.1'));
-  it('README의 새 절이 맨 끝에 하나 있고, 쓰지 않는 말이 없다', () => {
+  it('판 번호는 0.29.0이다', () => expect(APP_VERSION).toBe('0.29.0'));
+  it('README의 v0.28.1 절이 하나 있고, 쓰지 않는 말이 없다', () => {
     const readme = read('README.md');
     const HEAD = 'v0.28.1에서 바뀐 것\n------------------\n';
     expect(readme.split(HEAD)).toHaveLength(2);
-    const section = readme.slice(readme.indexOf(HEAD));
+    const [section] = readme.slice(readme.indexOf(HEAD)).split(/(?=^v0\.29\.0에서 바뀐 것$)/m) as [string];
     expect(section.match(/에서 바뀐 것\n-{10,}/g)).toHaveLength(1);
     for (const s of ['**배포하지 않았습니다.**', '### 이번 판의 한계']) expect(section).toContain(s);
     expect(section).not.toMatch(/https?:\/\/|^ {0,3}## /m);

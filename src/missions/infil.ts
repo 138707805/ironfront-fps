@@ -132,7 +132,8 @@ export class TelFront extends MountainFront<MountainTel> {
     const { sim, input } = this.game;
     const key = input.touch ? '' : 'E ';
     const prey = !m.over && !!m.watch.prey(sim);
-    const lase = m.stage === 'mark' || m.stage === 'inbound';
+    // 시설 앞에서 누르는 E는 공작이라 레이저 안내를 거둔다
+    const lase = (m.stage === 'mark' || m.stage === 'inbound') && !m.raid?.reach(sim.player);
     const d = Math.round(m.dist(sim));
     const why = !lase ? '' : d >= TEL.range ? '더 다가가세요' : m.off(sim) >= TEL.aim ? '발사대를 겨누세요' : !m.open(sim) ? '시야가 가렸습니다' : `${key}누르기 — 레이저`;
     return {
@@ -160,7 +161,7 @@ export class TelFront extends MountainFront<MountainTel> {
     const { sim } = this.game;
     return {
       ...this.common(m), tel: { ...at2(m.at), stage: m.stage, moving: m.moving, erect: r2(m.erect), destroyed: m.destroyed, dist: Math.round(m.dist(sim)), clear: m.open(sim), yaw: r2(m.yaw), heading: r2(m.heading), traveled: r2(m.traveled) },
-      laser: { on: m.lasing, lock: r2(m.lock) }, eta: m.stage === 'inbound' || m.stage === 'bomb' ? r2(m.eta) : null, sorties: m.sorties, countdown: Math.round(m.countdown), raid: this.brief(m),
+      laser: { on: m.lasing, beam: m.beam, lock: r2(m.lock) }, eta: m.stage === 'inbound' || m.stage === 'bomb' ? r2(m.eta) : null, sorties: m.sorties, countdown: Math.round(m.countdown), raid: this.brief(m),
     };
   }
   /** 발사대가 있는 쪽을 겨눈다 (자동 검증용) */

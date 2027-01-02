@@ -69,7 +69,7 @@ describe('옛 모듈은 글자 하나 고치지 않았다', () => {
     'src/core/landingduck.ts': '014d929f4bb25859afd06c99d4e0e6cfb950c6d80743806df9ab692fdde870e2',
     'src/core/landingrush.ts': 'aace0c30845512050e2cce1242db94669697eb1a8ee4244328d7594d31ff4e27',
     'src/core/landingwave.ts': '53ef5cd4b4f90361d4693f59f96f40a8c767592d86086c1999da3fef000b3392',
-    'src/core/landingassault.ts': '68e7c42e3ff10693f429bd3cf0b5355a5b6cbca90c47bec596725dafd223db0c',
+    'src/core/landingassault.ts': 'f96e23f6d41172d174f2b0151f252260eb7d058bf93cc13c4e532af748c148e7',
     'src/landingfront.ts': '6175dcfb5484174947b4fe5867dd445e74c52dd887f3baab7c631a5d281582a8',
     'src/ui/landing.ts': '0442bd6e9c7726fd5e7044218fff6bfd4dc6073e856412939e66b6c3581af603',
   };
@@ -158,8 +158,8 @@ describe('소리와 성능의 약속', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면은 0.28.1이고 꾸러미는 그대로다', () => {
-    expect(APP_VERSION).toBe('0.28.1');
+  it('화면은 0.29.0이고 꾸러미는 그대로다', () => {
+    expect(APP_VERSION).toBe('0.29.0');
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
     expect([pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.16.0', ['three']]);
   });

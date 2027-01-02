@@ -48,7 +48,8 @@ const KEYS_OF = [
   ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],
   ['t-halo-jump', 'Space'], ['t-halo-open', 'Space'], ['t-halo-reserve', 'KeyX'], ['t-car-smoke', MG_KEY],
   ['t-thermal', RAID_KEYS.thermal], ['t-recon', RAID_KEYS.scout], ['t-lure', RAID_KEYS.lure], ['t-body', RAID_KEYS.body], ['t-c4', RAID_KEYS.c4], ['t-detour', RAID_KEYS.detour], ['t-helo-gun', MG_KEY], ['t-ct-flash', CT_KEYS.flash], ['t-ct-smoke', CT_KEYS.smoke],
-  ['t-naval-missile', MG_KEY], ['t-naval-ciws', 'KeyR'], ['t-naval-chaff', 'KeyF'], ['t-naval-passive', 'KeyQ'], ['t-naval-active', 'KeyR'], ['t-naval-torpedo', MG_KEY], ['t-naval-helo', 'KeyT'], ['t-naval-decoy', 'KeyF'],
+  ['t-naval-missile', MG_KEY], ['t-naval-ciws', 'KeyR'], ['t-naval-chaff', 'KeyF'], ['t-naval-repair', 'KeyQ'], ['t-naval-passive', 'KeyQ'], ['t-naval-active', 'KeyR'], ['t-naval-torpedo', MG_KEY], ['t-naval-helo', 'KeyT'], ['t-naval-decoy', 'KeyF'],
+  ['t-naval-rocket', 'Space'], ['t-naval-evade', 'KeyC'], ['t-naval-faster', 'KeyW'], ['t-naval-slower', 'KeyS'], ['t-naval-port', 'KeyA'], ['t-naval-starboard', 'KeyD'],
   ['t-naval-dive', 'KeyC'], ['t-naval-rise', 'Space'], ['t-naval-crash', 'KeyV'], ['t-naval-intercept', 'Space'],
   ['t-air-gun', 'Digit1'], ['t-air-missile', 'Digit2'], ['t-air-gate', 'Digit3'], ['t-air-swap', 'KeyQ'], ['t-air-reload', 'KeyR'],
 ] as const;

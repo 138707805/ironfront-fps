@@ -4,7 +4,7 @@ import { MATES } from './core/assaultcar';
 import { Beachhead, muzzleOf, type BeachEvent } from './core/beachhead';
 import { AT, EXIT, HATCH, IMPACT, type Cue, type CueId } from './core/landfall';
 import { CRAFT, CRAFTS } from './core/landing';
-import { clamp, lerp, mulberry32, smooth, type Vec3 } from './core/math';
+import { clamp, lerp, mulberry32, smooth, wrapAngle, yawTo, type Vec3 } from './core/math';
 import { PHYS } from './core/physics';
 import { NESTS } from './core/resistance';
 import { DRY, screenAt, SHOCK, type Screen } from './core/shellshock';
@@ -28,8 +28,37 @@ const RAMP_FOOT = CRAFTS[0].x - CRAFT.len / 2 - CRAFT.ramp;
 const FLANK = 3.45;
 /** 플레이어가 램프를 내려선 뒤 바라보는 쪽: 뒤쪽(바다 쪽)으로 열린 램프 밖 */
 const FACING = Math.PI / 2;
+/** 엄폐한 뒤 바라보는 쪽: 적이 있는 해변(+x) */
+const ASHORE = -Math.PI / 2;
 /** 램프가 열리기 전의 분대는 앉은 실루엣이 대신한다. 몸은 땅 밑에 둔다. */
 const HIDDEN = -60;
+
+/** 램프 윗면 높이: 경첩(차 꼬리)에서 서쪽 끝으로 내려가며 모래에 닿는다 */
+const deck = (x: number): number => CRAFT.deck * clamp((x - RAMP_FOOT) / CRAFT.ramp, 0, 1);
+/** 분대가 뛰는 길 go 0..1: 후방 램프로 서쪽에 내려서고, 차체 옆으로 빠져, 뱃전을 따라 해변의 제자리까지 */
+function track(go: number, side: number, row: number, spot: { x: number; z: number }): { x: number; z: number } {
+  const back = RAMP_FOOT + 1.8;
+  const x0 = EXIT.x - 0.3 - row * 0.55;
+  const z0 = side * (0.75 + (row % 2) * 0.25);
+  const flank = side * (FLANK + row * 0.12);
+  const [a, b, c] = [0.26, 0.46, 0.8];
+  if (go < a) { const t = smooth(0, 1, go / a); return { x: lerp(x0, back, t), z: lerp(z0, side * 0.9, t) }; }
+  if (go < b) { const t = smooth(0, 1, (go - a) / (b - a)); return { x: back, z: lerp(side * 0.9, flank, t) }; }
+  if (go < c) { const t = smooth(0, 1, (go - b) / (c - b)); return { x: lerp(back, Math.min(spot.x, -52), t), z: flank }; }
+  const t = smooth(0, 1, (go - c) / (1 - c));
+  return { x: lerp(Math.min(spot.x, -52), spot.x, t), z: lerp(flank, spot.z, t) };
+}
+/**
+ * 하차하는 분대원의 자리와 몸의 방향. 몸은 늘 뛰는 쪽을 본다: 램프 밖(바다)을 정면으로 내려와 길을 따라 돌고,
+ * 제자리에 닿을 때 해변으로 돌아선다.
+ */
+export function sortie(go: number, side: number, row: number, spot: { x: number; z: number }): Vec3 & { yaw: number } {
+  const { x, z } = track(go, side, row, spot);
+  // 앞뒤로 조금 떨어진 두 자리를 이은 쪽이라 모퉁이에서 홱 꺾이지 않는다
+  const [from, to] = [track(Math.max(0, go - 0.035), side, row, spot), track(Math.min(1, go + 0.035), side, row, spot)];
+  const yaw = yawTo(to.x - from.x, to.z - from.z);
+  return { x, y: deck(x), z, yaw: wrapAngle(yaw + wrapAngle(ASHORE - yaw) * smooth(0.94, 1, go)) };
+}
 
 /** 접안 시네마틱(core/landfall)과 쉘쇼크(core/shellshock), 해변 돌파 임무(core/beachhead)를 Game의 화면·소리·입력에 잇는다. */
 export class LandfallFront {
@@ -211,36 +240,21 @@ export class LandfallFront {
     const { landing, beach } = this.game;
     const k = landing.rush;
     const out = landing.over || landing.t > AT.slow + 0.05;
-    // 램프 윗면 높이: 경첩(차 꼬리)에서 서쪽 끝으로 내려가며 모래에 닿는다
-    const deck = (x: number): number => CRAFT.deck * clamp((x - RAMP_FOOT) / CRAFT.ramp, 0, 1);
-    const back = RAMP_FOOT + 1.8;
-    const path = (go: number, side: number, row: number, spot: Vec3): { x: number; z: number } => {
-      const x0 = EXIT.x - 0.3 - row * 0.55;
-      const z0 = side * (0.75 + (row % 2) * 0.25);
-      const flank = side * (FLANK + row * 0.12);
-      const [a, b, c] = [0.26, 0.46, 0.8];
-      if (go < a) { const t = smooth(0, 1, go / a); return { x: lerp(x0, back, t), z: lerp(z0, side * 0.9, t) }; }
-      if (go < b) { const t = smooth(0, 1, (go - a) / (b - a)); return { x: back, z: lerp(side * 0.9, flank, t) }; }
-      if (go < c) { const t = smooth(0, 1, (go - b) / (c - b)); return { x: lerp(back, Math.min(spot.x, -52), t), z: flank }; }
-      const t = smooth(0, 1, (go - c) / (1 - c));
-      return { x: lerp(Math.min(spot.x, -52), spot.x, t), z: lerp(flank, spot.z, t) };
-    };
     this.squad.forEach((s, i) => {
       const spot = this.spots[i]!;
-      if (landing.over) return void Object.assign(s, spot);
+      if (landing.over) return void Object.assign(s, spot, { yaw: ASHORE });
       if (!out) return void Object.assign(s, { x: EXIT.x, y: HIDDEN, z: 0 });
       const row = i >> 1;
       const side = i % 2 ? 1 : -1;
       const go = clamp((k - row * 0.07) / (1 - row * 0.07), 0, 1);
-      const { x, z } = path(go, side, row, spot);
-      Object.assign(s, { x, y: deck(x), z, height: PHYS.height });
+      Object.assign(s, sortie(go, side, row, spot), { height: PHYS.height });
     });
     this.fallen.forEach((f, i) => {
       const { x: tx, z, at } = FALLEN[i]!;
       if (!f.alive) return;
       const go = clamp(k / at, 0, 1);
       const x = lerp(EXIT.x - 0.6, tx, go);
-      Object.assign(f, out && landing.active ? { x, y: deck(x), z: lerp(z * 0.4, z, go) } : { y: HIDDEN });
+      Object.assign(f, out && landing.active ? { x, y: deck(x), z: lerp(z * 0.4, z, go), yaw: yawTo(tx - EXIT.x + 0.6, z * 0.6) } : { y: HIDDEN });
       if (go < 1 || !landing.active) return;
       Object.assign(f, { alive: false, diedAt: beach.clock });
       this.game.fx.impact(x, 1.2, z, 1, 0.3, 0, 'flesh');
