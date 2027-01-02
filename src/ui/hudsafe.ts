@@ -5,14 +5,23 @@ const boxOf = (el: Element): Box => {
   const { left: x, top: y, width: w, height: h } = el.getBoundingClientRect();
   return { x, y, w, h };
 };
-/** 표식이 피할 것들의 자리. 크기는 드물게 바뀌므로 every밀리초(보통 150)에 한 번만 잰다. */
+/** 표식이 피할 것들의 자리. 크기는 드물게 바뀌므로 every밀리초(보통 150)에 한 번만 잰다. 느린 기기에서도 네 프레임에 한 번을 넘기지 않는다. */
 export class Solids {
-  private at = -1;
+  /** 지금까지 그린 프레임 수. 게임이 올린다. */
+  static beat = 0;
+  private at = -1e9;
+  private next = 0;
   private boxes: Box[] = [];
-  constructor(private readonly list: () => (Element | null)[], private readonly every = 150) {}
+  constructor(private readonly list: () => (Element | null)[], public every = 150) {}
+  /** 다음에 물으면 다시 잰다 */
+  stale(): void {
+    this.at = -1e9;
+    this.next = 0;
+  }
   get(): Box[] {
-    if (performance.now() - this.at > this.every) {
+    if (Solids.beat >= this.next && performance.now() - this.at > this.every) {
       this.at = performance.now();
+      this.next = Solids.beat + 4;
       this.boxes = this.list().flatMap((el) => (el ? [boxOf(el)] : [])).filter((b) => b.w > 0);
     }
     return this.boxes;
@@ -46,7 +55,7 @@ export class RotateTip {
 
 /* ---------- 자동 검증용 ---------- */
 /** 지금 화면에 떠 있는 하늘 임무 HUD의 칸들. 조준선과 표적 괄호의 테두리는 화면 위에 겹쳐 쓰라고 있는 것이라 뺀다. */
-const PARTS = '[data-mountain] #special-hud > .aim, #halo-dial, #landing-cover, #landing-qte, #landing-call, #landing-count, #landing-duck-warn, #landop, #landfall-skip, #landfall .dawn > p, #mount-offzone, .sky-hud > :is(.card, .warn, .msg, .hint, .goal-line, .result, #ct-blackout, #drop-light, #drop-count, #bomber-sight, #bomber-heat, #modern-lock, #modern-radio, #navalop-radio, #airdef-radio), #drone-hud, #killfeed, #breach-prompt, #door-hp, #breach-window, #cqb-doors, #key-guide, #timing-tip, #vault-tip, .sky-hud > .lock-on.show > b, #dialogue.show, #hud .sys, #banner.show, #rotate-tip, #touch > :not(#look), #mp-game[open] :is(#mp-hud > .part, #mp-touch > :not(#mp-look))';
+const PARTS = '[data-mountain] #special-hud > .aim, #halo-dial, #landing-cover, #landing-qte, #landing-call, #landing-count, #landing-duck-warn, #landop, #landfall-skip, #landfall .dawn > p, #mount-offzone, .sky-hud > :is(.card, .warn, .msg, .hint, .goal-line, .result, #ct-blackout, #drop-light, #drop-count, #bomber-sight, #bomber-heat, #modern-lock, #modern-radio, #navalop-radio, #airdef-radio), #drone-hud, #killfeed, #breach-prompt, #door-hp, #breach-window, #cqb-doors, #key-guide, #trench-sides, #timing-tip, #vault-tip, .sky-hud > .lock-on.show > b, #dialogue.show, #hud .sys, #banner.show, #rotate-tip, #touch > :not(#look), #mp-game[open] :is(#mp-hud > .part, #mp-touch > :not(#mp-look))';
 export const hudLayout = () => {
   const portrait = isPortrait(innerWidth, innerHeight);
   const { view, sub } = document.body.dataset;

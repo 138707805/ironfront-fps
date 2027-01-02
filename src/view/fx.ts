@@ -38,6 +38,7 @@ export interface Emit {
 
 const m4 = new THREE.Matrix4();
 const q = new THREE.Quaternion();
+const spin = new THREE.Quaternion();
 const p3 = new THREE.Vector3();
 const s3 = new THREE.Vector3();
 const n3 = new THREE.Vector3();
@@ -189,13 +190,28 @@ export class Fx {
   emit(e: Emit): void {
     const i = this.head;
     this.head = (i + 1) % N;
-    this.pos.set([e.x, e.y, e.z], i * 3);
-    this.vel.set([e.vx ?? 0, e.vy ?? 0, e.vz ?? 0], i * 3);
-    this.dat.set([e.life, e.life, e.size, e.grow ?? 0, e.alpha ?? 1, e.gravity ?? 0, e.drag ?? 0], i * 7);
+    const { pos, vel, dat, rgba, misc } = this;
+    const [a, b, c] = [i * 3, i * 7, i * 4];
+    pos[a] = e.x;
+    pos[a + 1] = e.y;
+    pos[a + 2] = e.z;
+    vel[a] = e.vx ?? 0;
+    vel[a + 1] = e.vy ?? 0;
+    vel[a + 2] = e.vz ?? 0;
+    dat[b] = dat[b + 1] = e.life;
+    dat[b + 2] = e.size;
+    dat[b + 3] = e.grow ?? 0;
+    dat[b + 4] = e.alpha ?? 1;
+    dat[b + 5] = e.gravity ?? 0;
+    dat[b + 6] = e.drag ?? 0;
     col.setHex(e.color, THREE.LinearSRGBColorSpace); // 화면 색 그대로 사용
-    this.rgba.set([col.r, col.g, col.b, 0], i * 4);
+    rgba[c] = col.r;
+    rgba[c + 1] = col.g;
+    rgba[c + 2] = col.b;
+    rgba[c + 3] = misc[c] = misc[c + 3] = 0;
+    misc[c + 1] = e.add ?? 0;
     // 불똥과 알갱이는 점, 나머지는 뭉게연기
-    this.misc.set([0, e.add ?? 0, (e.add ?? 0) > 0.95 || e.size < 0.13 ? 0 : 0.001 + Math.random() * 0.998, 0], i * 4);
+    misc[c + 2] = (e.add ?? 0) > 0.95 || e.size < 0.13 ? 0 : 0.001 + Math.random() * 0.998;
   }
 
   /** fat: 굵기와 길이의 배율. 대공포는 소총보다 크다. */
@@ -217,7 +233,7 @@ export class Fx {
 
   private decal(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, n: THREE.Vector3, size: number): void {
     q.setFromUnitVectors(Z, n);
-    q.multiply(new THREE.Quaternion().setFromAxisAngle(Z, Math.random() * 6.28));
+    q.multiply(spin.setFromAxisAngle(Z, Math.random() * 6.28));
     mesh.setMatrixAt(i, m4.compose(p3.set(x, y, z).addScaledVector(n, 0.012), q, s3.setScalar(size)));
     mesh.instanceMatrix.needsUpdate = mesh.visible = true;
   }
@@ -477,9 +493,11 @@ export class Fx {
     this.burn(dt);
     this.points.material.uniforms.uScale!.value = (viewH * camera.projectionMatrix.elements[5]!) / 2;
     const { pos, vel, dat, rgba, misc } = this;
+    let live = false;
     for (let i = 0; i < N; i++) {
       const d = i * 7;
       if (dat[d]! <= 0) continue;
+      live = true;
       const life = (dat[d]! -= dt);
       if (life <= 0) {
         misc[i * 4] = 0;
@@ -498,8 +516,10 @@ export class Fx {
       misc[i * 4 + 3] = k;
       rgba[i * 4 + 3] = dat[d + 4]! * Math.min(1, k * 14) * (1 - k * k);
     }
-    let live = false;
-    for (const a of ['position', 'aColor', 'aMisc'] as const) (this.geo.getAttribute(a) as THREE.BufferAttribute).needsUpdate = true;
+    // 떠 있는 입자가 없으면 올리지도 그리지도 않는다
+    this.points.visible = live;
+    if (live) for (const a of ['position', 'aColor', 'aMisc'] as const) (this.geo.getAttribute(a) as THREE.BufferAttribute).needsUpdate = true;
+    live = false;
 
     // 예광탄: 총구에서 착탄점까지 빛줄기가 날아간다
     this.tr.forEach((t, i) => {

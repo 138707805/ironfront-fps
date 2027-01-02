@@ -35,7 +35,8 @@ export const CUAS_KEYS = { jammer: 'KeyJ', netgun: 'Digit3', shotgun: 'Digit4', 
 /** 참호전의 손에 익은 세 글쇠: 기관총 잡기·내리기, 대피, 대전차 무기 꺼내기·바꾸기. WASD에서 손을 떼지 않고 닿는다. */
 /** 제6막의 폭탄 투하. Space도 투하 지점 위에서는 같은 일을 한다. */
 export const BOMB_KEY = 'KeyF';
-export const TRENCH_KEYS = { hmg: 'KeyE', shelter: 'KeyQ', at: 'KeyF' } as const;
+/** mine·act는 지뢰와 작전 행동(폭약, 분대 명령), west·east는 교란에서 양동을 펼칠 쪽 */
+export const TRENCH_KEYS = { hmg: 'KeyE', shelter: 'KeyQ', at: 'KeyF', mine: MINE_KEY, act: 'KeyB', west: 'KeyZ', east: 'KeyX' } as const;
 /** 참호전의 아군 포격 요청: 한 번 눌러 겨누고 다시 눌러 부른다 */
 export const ARTILLERY_KEY = 'KeyH';
 /** 닫힌 문의 브리칭: 폭약과 발차기 */
@@ -48,7 +49,7 @@ export const CT_KEYS = { flash: 'KeyT', smoke: 'KeyY' } as const;
 /** 터치 단추가 대신하는 글쇠 */
 const KEYS_OF = [
   ['t-bomb-drop', BOMB_KEY],
-  ['t-hmg', TRENCH_KEYS.hmg], ['t-shelter', TRENCH_KEYS.shelter], ['t-at', TRENCH_KEYS.at],
+  ['t-hmg', TRENCH_KEYS.hmg], ['t-shelter', TRENCH_KEYS.shelter], ['t-at', TRENCH_KEYS.at], ['t-trench-mine', TRENCH_KEYS.mine], ['t-op-act', TRENCH_KEYS.act], ['trench-feint-west', TRENCH_KEYS.west], ['trench-feint-east', TRENCH_KEYS.east],
   ['t-jammer-gun', CUAS_KEYS.jammer], ['t-netgun', CUAS_KEYS.netgun], ['t-adshotgun', CUAS_KEYS.shotgun], ['t-interceptor', CUAS_KEYS.interceptor], ['t-cdef', CUAS_KEYS.cdef], ['t-fpv-drone', CUAS_KEYS.drone], ['t-fpv-detonate', CUAS_KEYS.detonate], ['t-artillery', ARTILLERY_KEY], ['t-atk-attach', ATTACH_KEY], ['t-breach', BREACH_KEY], ['t-kick', KICK_KEY],
   ['t-defense-shield', SHIELD_KEY], ['t-defense-auto', AUTO_KEY], ['t-nvg', NVG_KEY],
   ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],

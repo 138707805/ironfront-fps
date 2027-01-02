@@ -5,7 +5,7 @@ import { TAGLINE } from './story';
 
 declare global {
   interface Window {
-    __IRONFRONT__?: { getState: Game['getState']; startMatch: (mode?: Mode) => void; debug: Game['debug']; titleState: Game['title']['state']; mp: Pick<Game['mp'], 'open' | 'close' | 'create' | 'join' | 'leave' | 'state'>; mpDebug: Game['mp']['debug'] };
+    __IRONFRONT__?: { getState: Game['getState']; perf: Game['perf']; startMatch: (mode?: Mode) => void; debug: Game['debug']; titleState: Game['title']['state']; mp: Pick<Game['mp'], 'open' | 'close' | 'create' | 'join' | 'leave' | 'state'>; mpDebug: Game['mp']['debug'] };
   }
 }
 
@@ -14,7 +14,7 @@ document.getElementById('tagline')!.textContent = TAGLINE;
 try {
   const game = new Game(document.getElementById('view') as HTMLCanvasElement);
   const { mp } = game;
-  window.__IRONFRONT__ = { getState: () => game.getState(), startMatch: (mode) => game.debug.startMatch(mode), debug: game.debug, titleState: () => game.title.state(), mp: { open: () => mp.open(), close: () => mp.close(), create: () => mp.create(), join: (code) => mp.join(code), leave: () => mp.leave(), state: () => mp.state() }, mpDebug: mp.debug };
+  window.__IRONFRONT__ = { getState: () => game.getState(), perf: () => game.perf(), startMatch: (mode) => game.debug.startMatch(mode), debug: game.debug, titleState: () => game.title.state(), mp: { open: () => mp.open(), close: () => mp.close(), create: () => mp.create(), join: (code) => mp.join(code), leave: () => mp.leave(), state: () => mp.state() }, mpDebug: mp.debug };
   // 공유 링크(#mp=ABCD)로 열렸으면 그 방으로 바로 들어간다
   mp.follow();
 } catch (e) {

@@ -28,6 +28,11 @@ export class SmokeView {
   private readonly look = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4).setUsage(THREE.DynamicDrawUsage);
   private readonly puffs = new Map<number, Puff[]>();
   private castT = 0;
+  /** 덩어리마다의 값 여덟과 눈까지의 거리, 먼 차례. 프레임마다 다시 쓴다. */
+  private readonly buf = new Float32Array(N * 8);
+  private readonly far = new Float32Array(N);
+  private readonly order: number[] = [];
+  private readonly byFar = (a: number, b: number): number => this.far[b]! - this.far[a]!;
 
   constructor() {
     const plane = new THREE.PlaneGeometry(1, 1);
@@ -94,7 +99,8 @@ export class SmokeView {
     const cast = (this.castT -= dt) <= 0;
     if (cast) this.castT = 0.3;
     const eye = camera.position;
-    const list: { d: number; v: number[] }[] = [];
+    const { buf, far, order } = this;
+    let n = 0;
     for (const c of field.clouds) {
       let puffs = this.puffs.get(c.id);
       const fresh = !puffs;
@@ -111,16 +117,32 @@ export class SmokeView {
         // 옅어지며 조금 더 떠오른다
         const y = o.y + p.dir.y * k * (SMOKE.height / (c.r * 0.72)) + thin * 0.5 * Math.min(1, c.age / 4);
         const z = o.z + p.dir.z * k + Math.cos(time * 0.5 + p.seed) * 0.22;
-        list.push({ d: (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2, v: [x, y, z, p.size * r * (1 + thin * 0.25), p.rot + time * p.spin, alpha * 0.86, p.dir.y, p.seed] });
+        if (n >= N) break;
+        const j = n * 8;
+        buf[j] = x;
+        buf[j + 1] = y;
+        buf[j + 2] = z;
+        buf[j + 3] = p.size * r * (1 + thin * 0.25);
+        buf[j + 4] = p.rot + time * p.spin;
+        buf[j + 5] = alpha * 0.86;
+        buf[j + 6] = p.dir.y;
+        buf[j + 7] = p.seed;
+        far[n++] = (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2;
       }
     }
     for (const id of this.puffs.keys()) if (!field.clouds.some((c) => c.id === id)) this.puffs.delete(id);
     // 먼 덩어리부터 그려야 겹침이 자연스럽다
-    list.sort((a, b) => b.d - a.d).forEach(({ v }, i) => {
-      this.at.array.set(v.slice(0, 4), i * 4);
-      this.look.array.set(v.slice(4), i * 4);
-    });
-    this.mesh.geometry.instanceCount = list.length;
+    order.length = n;
+    for (let i = 0; i < n; i++) order[i] = i;
+    order.sort(this.byFar);
+    for (let i = 0; i < n; i++) {
+      const j = order[i]! * 8;
+      for (let k = 0; k < 4; k++) {
+        this.at.array[i * 4 + k] = buf[j + k]!;
+        this.look.array[i * 4 + k] = buf[j + 4 + k]!;
+      }
+    }
+    this.mesh.geometry.instanceCount = n;
     this.at.needsUpdate = this.look.needsUpdate = true;
   }
 }

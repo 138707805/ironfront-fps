@@ -12690,3 +12690,111 @@ body[data-sub="trench"]:not(.touch) #dialogue {
 body:has(#bomber-sight:not([hidden])) #timing-tip {
   visibility: hidden;
 }
+/* ---------- v0.31.0: 참호전의 세 전술 ---------- */
+.ops .tactics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 6px;
+}
+.ops .stages button.tactic {
+  min-height: 44px;
+  padding: 8px 4px;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+}
+.ops .stages .tactic b {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.ops .stages .tactic span {
+  display: none;
+}
+#trench-tactic {
+  padding: 1px 8px 2px;
+  border-radius: 999px;
+  font-size: 0.86em;
+  color: #1a1204;
+  background: var(--amber);
+}
+#trench-tactic[hidden],
+#trench-sides[hidden] {
+  display: none;
+}
+#trench-sides {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 148px);
+  translate: -50% 0;
+  display: flex;
+  gap: 12px;
+  pointer-events: auto;
+}
+#trench-sides button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border: 1px solid var(--amber);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--cream);
+  background: rgba(10, 12, 18, 0.82);
+}
+#trench-sides kbd {
+  min-width: 0;
+  padding: 0 8px;
+}
+.touch #trench-sides kbd {
+  display: none;
+}
+.touch #special-hud:has(#trench-sides:not([hidden])) .msg {
+  visibility: hidden;
+}
+#touch #t-trench-mine {
+  --x: 126px;
+  --y: 394px;
+}
+#touch #t-op-act {
+  --x: 236px;
+  --y: 230px;
+}
+/* 드론이 오지 않는 작전에서는 드론의 첫 안내를 띄우지 않는다 */
+body:is([data-tactic="feint"], [data-tactic="flank"]) #timing-tip {
+  display: none !important;
+}
+@media (max-width: 760px) {
+  /* 세운 화면에서는 계기판과 장비 단추 사이에 선다 */
+  #trench-sides {
+    top: calc(284px + var(--st));
+  }
+}
+#touch #t-op-act.call {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 4px rgba(255, 190, 70, 0.4);
+}
+@media (max-height: 480px) {
+  #trench-sides {
+    top: calc(50% + 76px);
+  }
+  #touch #t-trench-mine {
+    --x: 10px;
+    --y: 279px;
+  }
+  #touch #t-op-act {
+    --x: 118px;
+    --y: 224px;
+  }
+}
+/* 좁은 PC 창에서는 안내가 왼쪽 계기판에 닿지 않게 두 줄로 접는다 */
+@media (min-width: 761px) and (max-width: 1120px) {
+  body:not(.touch)[data-sub='trench'] #special-hud > .msg {
+    max-width: calc(100vw - 680px);
+    white-space: normal;
+  }
+}

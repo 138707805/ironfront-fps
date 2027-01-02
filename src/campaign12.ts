@@ -7,6 +7,7 @@ import { INTRO_SEC, total6, type Final } from './core/campaign6';
 import { actOf, isFresh } from './core/campaign';
 import { Dialogue } from './core/dialogue';
 import type { Vec3 } from './core/math';
+import type { Tactic } from './core/trenchops';
 import type { Game } from './game';
 import { AirdropFront } from './missions/airdrop';
 import { AntitankFront } from './missions/antitank';
@@ -97,7 +98,7 @@ export class LastLight {
       },
       fresh: () => isFresh(game.progress),
       brief: (stage) => this.brief(stage),
-      op: (id) => (id === CARRIER_OP ? this.carrier() : isNavalId(id) ? this.navy.open(id) : isAirOp(id) ? this.air.open() : this.special(id)),
+      op: (id, tactic) => (id === CARRIER_OP ? this.carrier() : isNavalId(id) ? this.navy.open(id) : isAirOp(id) ? this.air.open() : this.special(id, tactic)),
       beta: () => void this.openAll(!this.beta),
       resume: () => this.resume(),
       skip: () => this.skip(),
@@ -154,10 +155,11 @@ export class LastLight {
     else if (!opening && stage === 3) this.skip();
     return true;
   }
-  /** 특수작전을 바로 시작한다 */
-  special(id: SpecialId): void {
+  /** 특수작전을 바로 시작한다. tactic은 참호전의 전술이다. */
+  special(id: SpecialId, tactic: Tactic = 'frontal'): void {
     this.leave();
     this.game.tide.leave();
+    this.ops.trench.tactic = tactic;
     this.ops.start(id);
     this.ui.close();
   }
@@ -357,7 +359,7 @@ export class LastLight {
   /** 일시정지에서: 지금 막이나 작전을 처음부터 다시 연다. 맡은 판이 없으면 false. */
   restart(): boolean {
     const { ops, modern, navy, air } = this;
-    if (ops.on) this.special(ops.id!);
+    if (ops.on) this.special(ops.id!, ops.id === 'special-op-trench' ? ops.trench.tactic : undefined);
     else if (modern.on) this.carrier();
     else if (navy.on) this.naval(navy.act!);
     else if (air.on) this.cityAir();
