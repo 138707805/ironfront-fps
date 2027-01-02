@@ -760,6 +760,10 @@ export class MountainTel extends MountainOp {
   /** 발사대가 길을 따라 온 거리(착지한 곳에서 먼 숨는 자리부터), 달리는 중인지, 남은 대기 시간 */
   run: number = TRAIL_STOPS[1]!;
   moving = false;
+  /** 차체가 지금 향한 쪽(라디안). 길의 접선을 최대 TEL.turn 빠르기로 따라간다 */
+  heading = 0;
+  /** 바퀴가 굴러간 거리(m) */
+  traveled = 0;
   hideT: number = TEL.hide;
   private stop = 1;
   /** 레이저 0..1, 지금 비추고 있는지 */
@@ -776,6 +780,7 @@ export class MountainTel extends MountainOp {
   constructor(land: Land, lamps: readonly Vec3[], rng: Rng) {
     super(land, PATROLS.trail, lamps, rng);
     this.place();
+    this.heading = this.yaw;
   }
   protected get target(): Vec3 {
     return this.at;
@@ -840,6 +845,10 @@ export class MountainTel extends MountainOp {
     } else if (this.stage === 'bomb' && (this.eta -= dt) <= 0) this.strike();
   }
   private drive(dt: number): void {
+    // 차체는 길의 방향을 최대 TEL.turn 빠르기로 따라 돈다. 멈춰 있을 때도 길에 정면을 맞춰 안정된다
+    const diff = wrapAngle(this.yaw - this.heading);
+    const most = TEL.turn * dt;
+    this.heading = wrapAngle(this.heading + clamp(diff, -most, most));
     // 발사관을 세우면 더 움직이지 않는다. 폭탄이 떨어지는 동안에도 선다.
     if (this.erect > 0 || this.stage === 'bomb') return void (this.moving = false);
     if (!this.moving) {
@@ -851,6 +860,7 @@ export class MountainTel extends MountainOp {
     const left = (((TRAIL_STOPS[this.stop]! - this.run) % TRAIL_LEN) + TRAIL_LEN) % TRAIL_LEN;
     const step = TEL.speed * Math.min(1, 0.35 + left / 10) * dt;
     this.run += Math.min(step, left);
+    this.traveled += Math.min(step, left);
     this.place();
     if (left > step) return;
     this.moving = false;

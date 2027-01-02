@@ -258,7 +258,7 @@ describe('훅과 상태와 안내문', () => {
   });
   it('예전 훅은 하나도 빠지지 않았다', () => expect(game.match(/^ {4}[a-zA-Z0-9]+: (\(|async|<|this\.)/gm)!.length).toBeGreaterThanOrEqual(240));
   it('판 번호가 올랐고 꾸러미의 번호는 그대로다', () => {
-    expect(APP_VERSION).toBe('0.27.0');
+    expect(APP_VERSION).toBe('0.27.1');
     expect(JSON.parse(read('package.json'))).toMatchObject({ version: '0.16.0' });
   });
   it('README의 새 절은 맨 끝에 있고 이전 절을 밀어내지 않았다', () => {

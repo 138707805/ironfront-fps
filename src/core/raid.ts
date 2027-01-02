@@ -4,7 +4,7 @@ import { AA_SITES, HeloFight } from './heloguns';
 import { clamp, dirFromAngles, lerp, type Rng, type Vec3 } from './math';
 import type { MountainOp, RadioKey } from './mountain';
 import { makeBody } from './physics';
-import { PLANT, plantMotion, type PlantMotion } from './plantmotion';
+import { PLANT, plantMotion, workMotion, type PlantMotion, type WorkKind } from './plantmotion';
 import type { Sim, Soldier } from './sim';
 import { blocked, type Land, type Solid } from './solids';
 import { Bodies, C4, LURE, Lures, MARK, Scout, sighted, Thermal, Trigger, type BodyEvent } from './tactics';
@@ -381,11 +381,16 @@ export class Raid {
   }
 
   /* ---------- 도구 ---------- */
+  /** 시설에 맞는 손놀림: 폭약을 붙이는 곳만 폭탄 설치, 지도는 확보, 나머지 무력화(절단)는 공구로 패널을 다룬다 */
+  siteKind(s: RaidSite): WorkKind {
+    return s.how === 'charge' ? 'bomb' : s.id === 'intel' ? 'take' : 'tamper';
+  }
   /** 지금 두 손으로 하는 일의 몸짓 */
   motion(m: MountainOp, sim: Sim): PlantMotion {
     const { plant = 0 } = m as unknown as { plant?: number };
     const s = this.reach(sim.player) ?? undefined;
-    if (s && s.work > 0) return plantMotion(s.work, m.holding && this.stun <= 0, false, m.time);
+    if (s && s.work > 0) return workMotion(this.siteKind(s), s.work, m.holding && this.stun <= 0, false, m.time);
+    // 탄약고 폭탄은 폭탄 설치 작전(stealth)의 주표적에만 있다
     const armed = m.primed;
     return plantMotion(armed ? 1 : m.phase === 'infil' ? plant : 0, plant > 0 && m.holding && this.stun <= 0, armed, m.time);
   }

@@ -3,7 +3,7 @@ import type { Blackout } from '../core/blackout';
 import { HALO, verdictOf } from '../core/halo';
 import { wrapAngle, yawTo } from '../core/math';
 import type { HeloState, MountainOp, MountPhase } from '../core/mountain';
-import { plantSteps, type PlantMotion } from '../core/plantmotion';
+import { workNames, workSteps, type PlantMotion } from '../core/plantmotion';
 import { STAGE_NAME } from '../core/raid';
 import type { Sim } from '../core/sim';
 import type { Guideway } from '../core/guideway';
@@ -202,7 +202,13 @@ export class MountainUi {
     this.heat.hidden = !r?.thermal.on || m.over || m.phase === 'drop';
     this.heat.classList.toggle('raw', !post);
     if (!r) return;
-    if (motion.vulnerable) plantSteps(motion).forEach((c, i) => (this.steps.children[i]!.className = c));
+    if (motion.vulnerable) {
+      // 하는 일의 갈래마다 네 칸의 이름이 다르다: 폭탄 설치는 무릎·거치·결선·점등, 무력화는 패널·절단·분리·확인
+      workSteps(motion).forEach((c, i) => (this.steps.children[i]!.className = c));
+      const names = workNames(motion.kind);
+      names.forEach((name, i) => text(this.steps.children[i] as HTMLElement, name));
+      this.steps.dataset.kind = motion.kind;
+    }
     const { thermal, scout, lures, c4 } = r;
     const cell = Math.ceil(thermal.battery);
     const [heat, quad, stone, body, fuse, way] = this.kit as [HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement];

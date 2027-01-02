@@ -159,7 +159,7 @@ export class TelFront extends MountainFront<MountainTel> {
     if (!m) return { state: 'idle' };
     const { sim } = this.game;
     return {
-      ...this.common(m), tel: { ...at2(m.at), stage: m.stage, moving: m.moving, erect: r2(m.erect), destroyed: m.destroyed, dist: Math.round(m.dist(sim)), clear: m.open(sim) },
+      ...this.common(m), tel: { ...at2(m.at), stage: m.stage, moving: m.moving, erect: r2(m.erect), destroyed: m.destroyed, dist: Math.round(m.dist(sim)), clear: m.open(sim), yaw: r2(m.yaw), heading: r2(m.heading), traveled: r2(m.traveled) },
       laser: { on: m.lasing, lock: r2(m.lock) }, eta: m.stage === 'inbound' || m.stage === 'bomb' ? r2(m.eta) : null, sorties: m.sorties, countdown: Math.round(m.countdown), raid: this.brief(m),
     };
   }

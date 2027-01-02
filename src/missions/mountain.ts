@@ -10,7 +10,7 @@ import { clamp, damp, lerp, mulberry32, smooth, wrapAngle, yawTo, type Rng, type
 import { mistAt, MOUNT, FAIL_TEXT, type MountainOp, type MountEvent, type MountPhase } from '../core/mountain';
 import { PENNANTS, SITE } from '../core/mountmap';
 import { nests, OffZone, zoneRadius, type ZoneEvent } from '../core/offzone';
-import { IDLE_MOTION, PLANT, tied, type PlantMotion } from '../core/plantmotion';
+import { IDLE_MOTION, tied, workGaze, workSink, workSound, type PlantMotion } from '../core/plantmotion';
 import { lookout, Raid, STAGE_NAME, type RaidEvent } from '../core/raid';
 import { MAX_HP, type PlayerInput } from '../core/sim';
 import type { Solid } from '../core/solids';
@@ -269,8 +269,12 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
     }
     const was = this.motion;
     const now = (this.motion = r.motion(m, sim));
-    vm.plant = now.kneeling ? { motion: now, charge: r.reach(sim.player)?.how !== 'cut' } : null;
-    if (now.phase !== was.phase && now.kneeling) (now.phase === 'place' ? () => sound.thud(0.5, 0) : now.phase === 'wire' ? () => sound.latch() : now.phase === 'arm' ? () => sound.key() : () => sound.breech())();
+    // 두 손으로 하는 일은 갈래(폭탄 설치·무력화·확보)마다 다른 몸짓이다. 지금 하는 갈래를 화면에 그대로 넘긴다
+    vm.plant = now.vulnerable ? { motion: now } : null;
+    if (now.vulnerable && now.phase !== was.phase) {
+      const at = workSound(now);
+      (at === 1 ? () => sound.thud(0.5, 0) : at === 2 ? () => sound.latch() : at === 3 ? () => sound.key() : () => sound.breech())();
+    }
     if (now.phase !== 'arm' && now.phase !== 'armed') return void (this.ledT = 0);
     if ((this.ledT -= dt) > 0) return;
     this.ledT = now.phase === 'arm' ? 0.24 : 1;
@@ -953,7 +957,7 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
     return {
       hp: p.hp,
       gauge: { label: w.alarm ? '발각' : `경계 ${Math.round(w.level)}%`, k: w.level / 100, level: w.alarm ? 'lock' : w.level > 38 ? 'hot' : '' },
-      data: [['시야', w.guards.some((g) => g.sees > 0) ? '보임' : '가림'], ['소리', v < 1 || low ? '조용' : v > 5 ? '큼' : '작음'], ['빛', w.light > 0.5 ? '밝음' : w.light > 0.1 ? '희미' : '어둠'], ['자세', this.motion.kneeling ? '무릎' : low ? '숙임' : '서기']],
+      data: [['시야', w.guards.some((g) => g.sees > 0) ? '보임' : '가림'], ['소리', v < 1 || low ? '조용' : v > 5 ? '큼' : '작음'], ['빛', w.light > 0.5 ? '밝음' : w.light > 0.1 ? '희미' : '어둠'], ['자세', this.motion.vulnerable && this.motion.kind !== 'bomb' ? '숙임' : this.motion.kneeling ? '무릎' : low ? '숙임' : '서기']],
     };
   }
   private panel(m: M): SpecialHud {
@@ -1251,8 +1255,7 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
   }
   /** 몸을 낮춘 만큼 내려가는 눈높이(m)와 내려다보는 각의 몫. 플레이어 카메라가 쓴다. */
   get bow(): { sink: number; gaze: number } {
-    const { sink } = this.motion;
-    return { sink: sink * PLANT.sink, gaze: PLANT.gaze };
+    return { sink: workSink(this.motion), gaze: workGaze(this.motion) };
   }
   get escort(): number {
     return this.on ? this.view?.escort ?? 0 : 0;

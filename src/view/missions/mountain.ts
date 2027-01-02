@@ -459,7 +459,7 @@ export class MountainView {
     this.tel!.group.position.setY(base);
     const c = camera.position;
     const phase = m.phase === 'failed' ? 'failed' : m.phase === 'infil' ? ({ search: 'search', mark: 'mark', inbound: 'inbound', bomb: 'drop', clear: 'exfil' } as const)[m.stage] : m.phase === 'drop' ? 'search' : 'exfil';
-    this.tel!.update({ at: { x, y: 1.7, z }, phase, destroyed: m.destroyed, countdown: m.countdown, moving: m.moving, yaw: m.yaw, erect: m.erect, holding: m.holding, lasing: m.lasing, eta: m.eta }, { x: c.x, y: c.y - base, z: c.z, ...eye }, dt, time);
+    this.tel!.update({ at: { x, y: 1.7, z }, phase, destroyed: m.destroyed, countdown: m.countdown, moving: m.moving, yaw: m.yaw, heading: m.heading, traveled: m.traveled, erect: m.erect, holding: m.holding, lasing: m.lasing, eta: m.eta }, { x: c.x, y: c.y - base, z: c.z, ...eye }, dt, time);
   }
   /** 솟아오르는 미사일의 꼬리 (땅 위 좌표로) */
   get plume(): Vec3 | null {
