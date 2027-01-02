@@ -9,6 +9,7 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M0 0h32v32H0z' fill='%2314161f'/%3E%3Cpath d='M8 5h16v6h-5v10h5v6H8v-6h5V11H8z' fill='%23ffb24a'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/mp/lobby.css" />
+    <link rel="stylesheet" href="/src/mp/camp.css" />
   </head>
   <body data-phase="title">
     <canvas id="view" data-testid="game-canvas" aria-label="게임 화면"></canvas>
@@ -358,9 +359,10 @@
         <p id="mount-offzone" data-testid="mount-offzone" role="alert" hidden><i aria-hidden="true"></i><b>작전 구역 이탈 · 적 방공망 노출</b><span></span></p>
         <i id="mount-hurt" data-testid="mount-hurt" aria-hidden="true"></i>
         <svg id="special-hit" class="hit" data-testid="special-hit" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-15 -15L-6 -6M15 -15L6 -6M-15 15L-6 6M15 15L6 6"/></svg>
-        <div class="aim" data-testid="special-panel"><p class="pair"><b data-testid="special-stage"></b><b data-testid="special-cover" hidden></b><b data-testid="special-count"></b></p><p class="goal" data-testid="special-objective" role="status"></p><p id="strike-counter" data-testid="strike-counter" role="status"></p><ol class="guide" data-testid="strike-guide"><li>① 표적 지정</li><li>② 발사</li><li>③ 결과</li></ol><div id="mountain-hud" data-testid="mountain-hud" hidden><p class="pair"><b data-testid="mountain-phase"></b><b data-testid="mountain-alt"></b></p><p data-testid="mountain-objective" role="status"></p><p class="pair"><b data-testid="mountain-lz"></b><b data-testid="mountain-exfil"></b></p><p data-testid="mountain-radio" role="status"></p><p id="raid-tools" class="pair" data-testid="raid-tools" hidden><b data-testid="raid-thermal"></b><b data-testid="raid-scout"></b><b data-testid="raid-lure"></b><b data-testid="raid-c4"></b><b data-testid="raid-detour"></b></p></div><dl data-testid="special-data" hidden><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div></dl><div class="heat" data-testid="special-gauge" role="meter" aria-valuemin="0" aria-valuemax="100" hidden><span></span><div class="bar"><i></i></div></div><ol class="steps" data-testid="special-steps" hidden><li></li><li></li><li></li><li></li></ol></div>
+        <div class="aim" data-testid="special-panel"><p class="pair"><b data-testid="special-stage"></b><b data-testid="special-cover" hidden></b><b data-testid="special-count"></b></p><p class="goal" data-testid="special-objective" role="status"><b id="trench-tactic" data-testid="trench-tactic" hidden></b> <span id="trench-objective" data-testid="trench-objective"></span></p><p id="strike-counter" data-testid="strike-counter" role="status"></p><ol class="guide" data-testid="strike-guide"><li>① 표적 지정</li><li>② 발사</li><li>③ 결과</li></ol><div id="mountain-hud" data-testid="mountain-hud" hidden><p class="pair"><b data-testid="mountain-phase"></b><b data-testid="mountain-alt"></b></p><p data-testid="mountain-objective" role="status"></p><p class="pair"><b data-testid="mountain-lz"></b><b data-testid="mountain-exfil"></b></p><p data-testid="mountain-radio" role="status"></p><p id="raid-tools" class="pair" data-testid="raid-tools" hidden><b data-testid="raid-thermal"></b><b data-testid="raid-scout"></b><b data-testid="raid-lure"></b><b data-testid="raid-c4"></b><b data-testid="raid-detour"></b></p></div><dl data-testid="special-data" hidden><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div></dl><div class="heat" data-testid="special-gauge" role="meter" aria-valuemin="0" aria-valuemax="100" hidden><span></span><div class="bar"><i></i></div></div><ol class="steps" data-testid="special-steps" hidden><li></li><li></li><li></li><li></li></ol></div>
         <p id="special-warn" class="warn" data-testid="special-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
         <div class="hint" data-testid="special-hint" role="status"><span></span><div class="bar"><i></i></div><ol class="plant" data-testid="plant-steps" hidden><li>무릎</li><li>거치</li><li>결선</li><li>점등</li></ol></div>
+        <div id="trench-sides" data-testid="trench-sides" role="group" aria-label="양동을 펼칠 쪽" hidden><button id="trench-feint-west" data-testid="trench-feint-west" type="button"><kbd>Z</kbd>서쪽 양동</button><button id="trench-feint-east" data-testid="trench-feint-east" type="button">동쪽 양동<kbd>X</kbd></button></div>
         <ol id="raid-goals" class="card" data-testid="raid-objectives" aria-label="임무 목표" hidden></ol>
         <div class="hp" data-testid="special-hp"><b></b><div class="bar"><i></i></div></div>
         <p class="msg" data-testid="special-msg" role="status"></p>
@@ -502,6 +504,8 @@
       <button id="t-hmg" class="op-key trench-key" data-testid="touch-hmg" type="button" aria-label="기관총 잡기, 멀면 달려가기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 7h13V5h5v2h2v4h-2v2h-5v-2H1ZM10 13h3l5 9h-3l-3.500-6L8 22H5Z"/></svg><span>기관총</span></button>
       <button id="t-shelter" class="op-key trench-key" data-testid="touch-shelter" type="button" aria-label="가까운 덮개로 대피"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9 12 3l11 6v3H1ZM3 13h3v8H3ZM18 13h3v8h-3ZM12 21l-4-5h2.500v-3h3v3H16Z"/></svg><span>대피</span></button>
       <button id="t-at" class="op-key trench-key" data-testid="touch-at" type="button" aria-label="대전차 무기 꺼내기, 다시 누르면 다음 무기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 15 15 6l2 3L3 18ZM17 4l5-2-1 5-2.500 1.600L15.500 5ZM8 15l3-2 2 6h-3Z"/></svg><span>대전차</span><em></em></button>
+      <button id="t-trench-mine" class="op-key cuas-key" data-testid="touch-trench-mine" type="button" aria-label="대전차 지뢰 묻기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15c0-3 4-5 9-5s9 2 9 5v3H3ZM10 6h4v3h-4ZM5 4l2 3-1.600 1L3.400 5ZM19 4l1.600 1-2 3L17 7Z"/></svg><span>지뢰</span><em></em></button>
+      <button id="t-op-act" class="op-key cuas-key" data-testid="touch-op-act" type="button" aria-label="작전 행동"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h2v20H5ZM8 3h12l-3 4 3 4H8Z"/></svg><span>명령</span></button>
       <button id="t-jammer-gun" class="op-key cuas-key" data-testid="touch-jammer-gun" type="button" aria-label="휴대용 재머 건" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h9V7h3v3h2V7h2v10h-2v-3h-2v3h-3v-3H8l-2 6H3l1.500-6H3ZM20.500 8c1.300 2.400 1.300 5.600 0 8l1.500 1c1.700-3 1.700-7 0-10Z"/></svg><span>재머</span></button>
       <button id="t-adshotgun" class="op-key cuas-key" data-testid="touch-adshotgun" type="button" aria-label="대드론 산탄총" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9h15V7h2v2h5v3h-9l-2 3H8l-2 5H2l2-8H1ZM19 14l3 1-3 1ZM19 18l3 1-3 1Z"/></svg><span>산탄총</span><em></em></button>
       <button id="t-netgun" class="op-key cuas-key" data-testid="touch-netgun" type="button" aria-label="그물포" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13l6-6 3 3-6 6H2ZM12 3h10v10h-2V9h-3v3h-2V9h-3V7h3V5h-3ZM17 5v2h3V5Z"/></svg><span>넷건</span><em></em></button>
@@ -637,7 +641,7 @@
         <h2 id="single-campaign-title">싱글 캠페인</h2>
       </header>
       <div class="pages arcs" tabindex="-1">
-        <div data-testid="campaign-arc1"><button id="campaign-open" class="play tide" data-testid="title-campaign" type="button" aria-haspopup="dialog"><span>제1전역: 최후의 불빛 (1~10막)</span><small id="campaign-progress" data-testid="campaign-progress"></small></button></div>
+        <div data-testid="campaign-arc1"><button id="campaign-open" class="play tide" data-testid="title-campaign" type="button" aria-haspopup="dialog"><span>제1전역: 최후의 불빛 (1~12막)</span><small id="campaign-progress" data-testid="campaign-progress"></small></button></div>
         <div data-testid="campaign-arc2-normandy"><a class="play tide" href="normandy/" data-testid="title-normandy" style="text-decoration:none"><span>제2전역: 노르망디 상륙 (1944, 6단계)</span><small>노르망디 상륙 — 1944년 6월 6일 · 따로 열리는 화면</small></a></div>
         <div data-testid="campaign-multiview"><button id="tide-open" class="play tide" data-testid="title-multiview" type="button"><span>다중 시점 상륙전</span><small>함포 · 상륙 · 대공포 — 한 번의 새벽, 세 개의 시점</small><em id="tide-record" hidden></em></button></div>
       </div>
@@ -855,10 +859,17 @@
     <dialog id="mp-lobby" class="sheet" data-testid="mp-lobby" role="dialog" aria-modal="true" aria-labelledby="mp-title">
       <header>
         <div><p class="kicker">2대2 · 참호 마당</p><h2 id="mp-title">멀티플레이 — 방 코드</h2></div>
+        <button id="mp-fullscreen" class="icon-btn" data-testid="mp-fullscreen" type="button" aria-label="전체 화면" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v2H5v5H3ZM14 3h7v7h-2V5h-5ZM3 14h2v5h5v2H3ZM19 14h2v7h-7v-2h5Z"/></svg></button>
         <button id="mp-close" class="icon-btn" data-testid="mp-close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6Z"/></svg></button>
       </header>
       <div class="pages" tabindex="-1">
         <p id="mp-notice" data-testid="mp-notice" role="status"></p>
+        <section id="mp-camp" data-testid="mp-camp" aria-labelledby="mp-camp-title">
+          <h3 id="mp-camp-title">함께 깰 캠페인 <small id="mp-camp-note" data-testid="mp-camp-note" role="status"></small></h3>
+          <div class="tabs" role="tablist" aria-label="전역"><button id="mp-coop-arc1" data-testid="mp-coop-arc1" type="button" role="tab" aria-selected="true" aria-controls="mp-acts-lastlight"></button><button id="mp-coop-arc2-normandy" data-testid="mp-coop-arc2-normandy" type="button" role="tab" aria-selected="false" aria-controls="mp-acts-normandy"></button></div>
+          <div id="mp-acts-lastlight" class="mp-picks acts" role="tabpanel" aria-labelledby="mp-coop-arc1"></div>
+          <div id="mp-acts-normandy" class="mp-picks acts" role="tabpanel" aria-labelledby="mp-coop-arc2-normandy" hidden></div>
+        </section>
         <section id="mp-entry" data-testid="mp-entry">
           <div class="mp-name">
             <label for="mp-nick">이름</label>
@@ -878,7 +889,8 @@
             <p id="mp-countdown" data-testid="mp-countdown" role="status" hidden></p>
           </div>
           <div id="mp-setup" class="mp-setup" data-testid="mp-setup" hidden>
-            <div role="group" aria-labelledby="mp-map-title"><h3 id="mp-map-title">맵 <small id="mp-map-note" data-testid="mp-map-note"></small></h3><div class="mp-picks"><button id="mp-map-yard" class="btn mp-pick" data-testid="mp-map-yard" type="button" aria-pressed="false"><b>참호 마당</b><small>48×48m · 저녁 · 보행로와 옆 참호</small></button><button id="mp-map-cross" class="btn mp-pick" data-testid="mp-map-cross" type="button" aria-pressed="false"><b>콘크리트 교차로</b><small>44×44m · 맑은 낮 · 2층 골조와 발코니</small></button></div></div>
+            <p id="mp-map-note" data-testid="mp-map-note" role="status"></p>
+            <div role="group" aria-labelledby="mp-map-title"><h3 id="mp-map-title">맵</h3><div class="mp-picks"><button id="mp-map-yard" class="btn mp-pick" data-testid="mp-map-yard" type="button" aria-pressed="false"><b>참호 마당</b><small>48×48m · 저녁 · 보행로와 옆 참호</small></button><button id="mp-map-cross" class="btn mp-pick" data-testid="mp-map-cross" type="button" aria-pressed="false"><b>콘크리트 교차로</b><small>44×44m · 맑은 낮 · 2층 골조와 발코니</small></button></div></div>
             <div role="group" aria-labelledby="mp-op-title"><h3 id="mp-op-title">전술 모드 <small id="mp-op-note" data-testid="mp-op-note"></small></h3><div class="mp-picks ops"><button id="mp-op-beach" class="btn mp-pick" data-testid="mp-op-beach" type="button" aria-pressed="false"><b>상륙저지</b><small>64×64m · 새벽 해안 · 거점 사수</small></button><button id="mp-op-air" class="btn mp-pick" data-testid="mp-op-air" type="button" aria-pressed="false"><b>공수방어</b><small>68×68m · 고지 시가지 · 낙하 분대</small></button><button id="mp-op-at" class="btn mp-pick" data-testid="mp-op-at" type="button" aria-pressed="false"><b>탱크저지</b><small>72×72m · 돌파로 · 전차와 로켓</small></button></div></div>
             <div role="group" aria-labelledby="mp-coop-title"><h3 id="mp-coop-title">협동 캠페인 <small id="mp-coop-note" data-testid="mp-coop-note"></small></h3><div class="mp-picks ops"><button id="mp-coop-coast" class="btn mp-pick" data-testid="mp-coop-coast" type="button" aria-pressed="false"><b>해안 상륙 돌파</b><small>56×56m · 새벽 해안 · 상륙과 증원 격퇴</small></button><button id="mp-coop-town" class="btn mp-pick" data-testid="mp-coop-town" type="button" aria-pressed="false"><b>도심 거점 탈환</b><small>60×60m · 흐린 낮 도심 · 광장까지 거점 둘</small></button><button id="mp-coop-armor" class="btn mp-pick" data-testid="mp-coop-armor" type="button" aria-pressed="false"><b>적 기갑 최종 방어선</b><small>64×64m · 황혼 기갑 방어선 · 지휘 전차 격파</small></button></div></div>
             <div role="group" aria-labelledby="mp-gun-title"><h3 id="mp-gun-title">무기</h3><div class="mp-picks guns"><button id="mp-gun-rifle" class="btn mp-pick" data-testid="mp-gun-rifle" type="button" aria-pressed="false"><b>돌격소총</b><small>균형 연사 · 중거리</small></button><button id="mp-gun-smg" class="btn mp-pick" data-testid="mp-gun-smg" type="button" aria-pressed="false"><b>기관단총</b><small>빠른 연사 · 근접</small></button><button id="mp-gun-shotgun" class="btn mp-pick" data-testid="mp-gun-shotgun" type="button" aria-pressed="false"><b>산탄총</b><small>아홉 알 · 코앞에서 폭발력</small></button><button id="mp-gun-dmr" class="btn mp-pick" data-testid="mp-gun-dmr" type="button" aria-pressed="false"><b>정밀소총</b><small>단발 고피해 · 2.6배 스코프</small></button><button id="mp-gun-pistol" class="btn mp-pick" data-testid="mp-gun-pistol" type="button" aria-pressed="false"><b>권총</b><small>가벼운 걸음 · 빠른 전환</small></button></div></div>
@@ -922,6 +934,7 @@
         <div class="part mp-top"><b id="mp-team" data-testid="mp-team"></b><strong id="mp-score" data-testid="mp-score"></strong><span id="mp-timer" data-testid="mp-timer"></span></div>
         <div class="part mp-net"><span id="mp-conn" data-testid="mp-conn"></span><span id="mp-ping" data-testid="mp-ping"></span></div>
         <button id="mp-pause-open" class="part icon-btn" data-testid="mp-pause-open" type="button" aria-label="일시정지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6ZM14 4h4v16h-4Z"/></svg></button>
+        <button id="mp-fullscreen-battle" class="part icon-btn" data-testid="mp-fullscreen-battle" type="button" aria-label="전체 화면" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v2H5v5H3ZM14 3h7v7h-2V5h-5ZM3 14h2v5h5v2H3ZM19 14h2v7h-7v-2h5Z"/></svg></button>
         <ul id="mp-killfeed" class="part" data-testid="mp-killfeed" aria-live="polite"></ul>
         <div class="part mp-life"><small>체력</small><b id="mp-hp" data-testid="mp-hp"></b><i><u id="mp-hp-bar"></u></i></div>
         <p id="mp-down" class="part" data-testid="mp-down" role="status" hidden><b>쓰러졌습니다</b><span></span></p>
@@ -942,7 +955,7 @@
     </dialog>
 
     <dialog id="mp-pause" class="sheet mp-small" data-testid="mp-pause" role="dialog" aria-modal="true" aria-labelledby="mp-pause-title">
-      <header><div><p class="kicker">다른 사람의 시간은 멈추지 않습니다</p><h2 id="mp-pause-title">일시정지</h2></div></header>
+      <header><div><p class="kicker">다른 사람의 시간은 멈추지 않습니다</p><h2 id="mp-pause-title">일시정지</h2></div><button id="mp-fullscreen-pause" class="icon-btn" data-testid="mp-fullscreen-pause" type="button" aria-label="전체 화면" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v2H5v5H3ZM14 3h7v7h-2V5h-5ZM3 14h2v5h5v2H3ZM19 14h2v7h-7v-2h5Z"/></svg></button></header>
       <div class="pages" tabindex="-1"><p class="mp-help desk">WASD 이동 · 마우스 시점 · 좌클릭 발사 · Esc 일시정지 · M 음소거</p><p class="mp-help hand">왼쪽 스틱 이동 · 오른쪽 화면 끌기 시점 · 발사 단추</p><p class="mp-help desk">우클릭 누르고 조준 · Space 점프 · C 앉기 · Shift 질주 · R 재장전 · G 수류탄 · 1~5 무기</p><p class="mp-help hand">조준은 누르고 있는 동안 · 점프 · 앉기 · 질주 · 재장전 · 수류탄 · 무기 단추</p><p class="mp-help desk">전술 모드: 1 돌격 · 2 방어 · 3 집결 · E 전차 탑승과 하차 · V 로켓 · Q나 휠로 무기 바꾸기</p><p class="mp-help hand">전술 모드: 돌격 · 방어 · 집결 단추로 분대 지휘 · 전차 곁에서 탑승 · 로켓 단추</p><p class="mp-help desk">협동 캠페인: 쓰러진 동료 곁에서 E 부활 · E 전차 탑승과 하차 · V 로켓 · 1~5와 Q로 무기 바꾸기</p><p class="mp-help hand">협동 캠페인: 쓰러진 동료 곁에서 부활 단추 · 전차 곁에서 탑승 · 로켓 단추</p></div>
       <footer>
         <button id="mp-pause-menu" class="btn" data-testid="mp-pause-menu" type="button">메인 메뉴로 나가기</button>

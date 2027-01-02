@@ -44,7 +44,7 @@ export const GUIDES: Readonly<Record<GuideId, string>> = {
   atkdrone: '조종 마우스 · 돌진 좌클릭/Space · 복귀 6 · Esc 일시정지',
   cqb: DOOR,
   ct: `${DOOR.replace(' · 5 투척 선택', '')} · T 섬광 · Y 연막 · N 투시경`,
-  trench: '기관총 E · 대피 Q · 대전차 F · 재장전 R · 포격 H · 공격 드론 V · 산탄총 4 · 넷건 3 · 재머 J · 요격기 T · 방어포 K · C 숙이기 · Shift 달리기 · WASD 두 번 질주',
+  trench: '기관총 E · 대피 Q · 대전차 F · 지뢰 7 · 명령 B · 재장전 R · 포격 H · 공격 드론 V · 산탄총 4 · 넷건 3 · 재머 J · 요격기 T · 방어포 K · C 숙임 · Shift 달리기 · WASD 두 번 질주',
   fpv: '조종 WASD/마우스 · 기폭 Space · Esc 일시정지',
   defense: '연사 좌클릭/Space · 엄폐 E · 요격탄 Q · 철우산 R · 자동 전환 T · Esc 일시정지',
   'strike-1': SIGHT,

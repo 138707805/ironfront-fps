@@ -336,8 +336,8 @@ export class World {
     const chunks = new Map<string, GeoBuilder>();
     const lit = new GeoBuilder();
     const bucket = (x: number, z: number): GeoBuilder => {
-      // 맵 밖 먼 배경은 한 덩어리로 묶는다
-      const k = Math.abs(x) > HALF_X + 4 ? 'far' : `${Math.floor(x / CHUNK)},${Math.floor((z + CHUNK_Z) / CHUNK)}`;
+      // 맵 밖 먼 배경은 한 덩어리로 묶는다. 참호의 앞뒤 들판에는 물건이 드물어 그것도 함께 묶는다.
+      const k = Math.abs(x) > HALF_X + 4 || (layout.mode === 'trench' && Math.abs(z) > CHUNK_Z - CHUNK) ? 'far' : `${Math.floor(x / CHUNK)},${Math.floor((z + CHUNK_Z) / CHUNK)}`;
       let g = chunks.get(k);
       if (!g) chunks.set(k, (g = new GeoBuilder(true)));
       return g;
@@ -587,6 +587,11 @@ export class World {
       this.flags.setMatrixAt(points.length + i, at(q.x, q.y - 0.8, q.z, 0.72, 0.72));
       this.flags.setColorAt(points.length + i, tmpColor.setHex(TEAM_COLOR[q.team]));
     });
+    // 거점이 없는 맵은 거점을 땅속에 묻어 둔다. 묻힌 것까지 그리지 않는다.
+    if (points.every((p) => p.y < -10)) {
+      this.zones.visible = poles.visible = false;
+      this.flags.visible = layout.flags.length > 0;
+    }
   }
 
   update(dt: number, sim: Sim, camera: THREE.PerspectiveCamera, focus: THREE.Vector3, viewH: number): void {

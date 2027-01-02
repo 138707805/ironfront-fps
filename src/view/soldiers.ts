@@ -6,8 +6,12 @@ import { BOT_NADE } from '../core/ai';
 import type { WeaponId } from '../core/weapons';
 import { GeoBuilder, NOISE_GLSL } from './build';
 
-/** 매치의 병사 18명 + 상륙 첫 파도와 방벽 위의 단역 */
-const MAX = 80;
+/** 매치의 병사 18명 + 상륙 첫 파도와 방벽 위의 단역, 참호전의 돌격대와 수비대 */
+const MAX = 128;
+/** 이보다 멀면 한 덩이로 된 간소한 몸을 그린다(m, 시야각 75도 기준). 조준경으로 당기면 그만큼 늘어난다. */
+const LOD = { far: 44, fov: Math.tan((75 * Math.PI) / 360) } as const;
+/** 화면 밖이어도 그리는 둘레와, 그림자까지 본 몸의 반지름(m) */
+const CULL = { near: 7, r: 4 } as const;
 const HIP = 0.86;
 const THIGH = 0.42;
 
@@ -46,6 +50,15 @@ const gunGeo = (): THREE.BufferGeometry =>
 /** 총열 길이로 총기를 구분한다 */
 const GUN_LEN: Record<WeaponId, number> = { rifle: 1, dmr: 1.2, shotgun: 1.06, smg: 0.74 };
 
+/** 멀리서 보는 몸: 총을 겨눈 한 덩이 */
+const farGeo = (p: Palette): THREE.BufferGeometry =>
+  new GeoBuilder(false, 0.5)
+    .b(0, 1.16, 0, 0.42, 0.62, 0.3, p.vest).b(0, 1.2, 0.24, 0.3, 0.4, 0.17, p.pouch).b(0, 0.82, 0, 0.36, 0.14, 0.26, p.cloth2)
+    .b(-0.26, 1.28, -0.16, 0.13, 0.3, 0.42, p.cloth).b(0.26, 1.28, -0.12, 0.13, 0.3, 0.36, p.cloth).b(-0.26, 1.36, -0.02, 0.14, 0.09, 0.15, p.accent).b(0.26, 1.36, -0.02, 0.14, 0.09, 0.15, p.accent)
+    .b(-0.1, 0.4, -0.04, 0.16, 0.78, 0.18, p.cloth).b(0.1, 0.4, 0.05, 0.16, 0.78, 0.18, p.cloth2)
+    .b(0, 1.58, -0.01, 0.19, 0.2, 0.2, p.skin).b(0, 1.68, 0.01, 0.29, 0.16, 0.32, p.helmet).b(0, 1.63, 0.01, 0.3, 0.04, 0.33, p.accent)
+    .b(0.08, 1.34, -0.55, 0.06, 0.1, 0.84, BLACK)
+    .build();
 /** 각 부위 원점은 관절 위치, 정면은 -z */
 function parts(p: Palette): Record<Part, THREE.BufferGeometry> {
   const gear = (): GeoBuilder => new GeoBuilder(false, 0.5);
@@ -124,13 +137,17 @@ const e = new THREE.Euler();
 const q = new THREE.Quaternion();
 const p = new THREE.Vector3();
 const one = new THREE.Vector3(1, 1, 1);
-const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 const flash = new THREE.Color();
+const sight = new THREE.Frustum();
+const ball = new THREE.Sphere(new THREE.Vector3(), CULL.r);
 const trs = (m: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number): THREE.Matrix4 =>
   m.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), one);
 
 /** 그리는 데 필요한 것만 추린 병사. 규칙에 끼지 않는 단역도 같은 몸으로 그린다. */
 export type Figure = Pick<Soldier, 'id' | 'team' | 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'height' | 'alive' | 'ads' | 'diedAt' | 'shotAt' | 'hurtAt' | 'chute'> & {
+  /** 배를 깔고 엎드림, 다쳐서 누워 기다림 */
+  prone?: boolean;
+  wounded?: boolean;
   brain: { windT: number } | null;
   loadout: { reloadT: number; def: { id: WeaponId } };
 };
@@ -139,6 +156,9 @@ interface Pose {
   phase: number;
   run: number;
   crouch: number;
+  lie: number;
+  /** 마지막으로 그린 프레임. 오래된 것은 버린다. */
+  seen: number;
   x: number;
   z: number;
   /** 쓰러지며 놓친 총 */
@@ -149,6 +169,13 @@ interface Pose {
 export class SoldierView {
   readonly group = new THREE.Group();
   private readonly meshes: Record<Part, THREE.InstancedMesh>;
+  private readonly far: THREE.InstancedMesh;
+  /** 그림자는 가까운 몸도 간소한 한 덩이로 드리운다: 앞쪽이 먼 몸, 그 뒤가 가까운 몸 */
+  private readonly cast = { far: 0, all: 0 };
+  private readonly shades = new Float32Array(MAX * 16);
+  private frame = 0;
+  /** 이번 프레임에 그린 수: 가까운 몸, 먼 몸, 화면 밖이라 건너뛴 몸 */
+  readonly drawn = { near: 0, far: 0, culled: 0 };
   private readonly teams: THREE.InstancedBufferAttribute[] = [];
   private readonly poses = new Map<number, Pose>();
   private readonly marks: THREE.InstancedMesh;
@@ -173,28 +200,29 @@ export class SoldierView {
           diffuseColor.rgb *= 0.86 + smoothstep(0.4, 0.56, cBlot) * 0.24;`);
     };
     const [own, foe] = [parts(PAL.ally), parts(PAL.enemy)];
-    this.meshes = Object.fromEntries((Object.keys(own) as Part[]).map((key) => {
-      const geo = own[key];
-      const n = key === 'thigh' || key === 'shin' ? MAX * 2 : MAX;
-      const team = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
-      this.teams.push(team);
-      geo.setAttribute('aFoe', foe[key].getAttribute('color'));
-      geo.setAttribute('aTeam', team);
+    const crew = (geo: THREE.BufferGeometry, other: THREE.BufferGeometry, n: number, cast = false): THREE.InstancedMesh => {
+      geo.setAttribute('aFoe', other.getAttribute('color'));
+      geo.setAttribute('aTeam', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
       const m = new THREE.InstancedMesh(geo, skin, n);
-      m.castShadow = m.receiveShadow = true;
+      m.castShadow = cast;
+      m.receiveShadow = true;
       m.frustumCulled = false;
       for (let i = 0; i < n; i++) m.setColorAt(i, flash.setScalar(1));
       this.group.add(m);
-      return [key, m];
-    })) as unknown as Record<Part, THREE.InstancedMesh>;
+      return m;
+    };
+    this.meshes = Object.fromEntries((Object.keys(own) as Part[]).map((key) => [key, crew(own[key], foe[key], key === 'thigh' || key === 'shin' ? MAX * 2 : MAX)])) as unknown as Record<Part, THREE.InstancedMesh>;
+    this.teams.push(...Object.values(this.meshes).map((m) => m.geometry.getAttribute('aTeam') as THREE.InstancedBufferAttribute));
+    this.far = crew(farGeo(PAL.ally), farGeo(PAL.enemy), MAX * 2, true);
+    this.far.onBeforeShadow = () => void (this.far.count = this.cast.all);
+    this.far.onBeforeRender = () => void (this.far.count = this.cast.far);
     this.guns = new THREE.InstancedMesh(gunGeo(), mat, MAX);
-    this.guns.castShadow = true;
     this.guns.frustumCulled = false;
     this.group.add(this.guns);
     // 아군 머리 위 표식
     const tri = new THREE.BufferGeometry();
     tri.setAttribute('position', new THREE.Float32BufferAttribute([-0.13, 0.16, 0, 0, 0, 0, 0.13, 0.16, 0, -0.13, 0.2, 0, 0.13, 0.2, 0, 0.13, 0.16, 0, -0.13, 0.2, 0, 0.13, 0.16, 0, -0.13, 0.16, 0], 3));
-    this.marks = new THREE.InstancedMesh(tri, new THREE.MeshBasicMaterial({ color: 0x5cc0ff, side: THREE.DoubleSide, fog: false, toneMapped: false, depthTest: false, transparent: true, opacity: 0.85 }), MAX);
+    this.marks = new THREE.InstancedMesh(tri, new THREE.MeshBasicMaterial({ color: 0x5cc0ff, side: THREE.DoubleSide, fog: false, toneMapped: false, depthTest: false, transparent: true, forceSinglePass: true, opacity: 0.85 }), MAX);
     this.marks.frustumCulled = false;
     this.marks.renderOrder = 8;
     this.group.add(this.marks);
@@ -214,15 +242,33 @@ export class SoldierView {
     const mesh = this.meshes;
     let count = 0;
     let mark = 0;
+    let far = 0;
+    let culled = 0;
+    this.frame++;
+    sight.setFromProjectionMatrix(a.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const fov = (camera as THREE.PerspectiveCamera).fov ?? 75;
+    const reach = (LOD.far * LOD.fov) / Math.tan((fov * Math.PI) / 360);
+    const rim = this.far.geometry.getAttribute('aTeam') as THREE.InstancedBufferAttribute;
     const place = (s: Figure, extra: boolean): void => {
       const now = extra ? clock : sim.time;
       // 1인칭인 플레이어는 쓰러졌을 때만 보인다
       if (!s.brain && (s.alive || sim.demo)) return;
-      const i = count++;
-      for (const t of this.teams) for (let j = i * (t.count / MAX); j < (i + 1) * (t.count / MAX); j++) t.setX(j, s.team === 'enemy' ? 1 : 0);
       let o = this.poses.get(s.id);
-      if (!o) this.poses.set(s.id, (o = { phase: s.id, run: 0, crouch: 0, x: s.x, z: s.z, drop: null }));
+      if (!o) this.poses.set(s.id, (o = { phase: s.id, run: 0, crouch: 0, lie: 0, seen: 0, x: s.x, z: s.z, drop: null }));
+      o.seen = this.frame;
       const dead = !s.alive;
+      const away = camera.position.distanceTo(ball.center.set(s.x, s.y + 1, s.z));
+      if ((away > CULL.near && !sight.intersectsSphere(ball)) || (away > reach ? far : count) >= MAX) {
+        culled++;
+        o.x = s.x;
+        o.z = s.z;
+        return;
+      }
+      const side = s.team === 'enemy' ? 1 : 0;
+      const plain = away > reach;
+      const i = plain ? far++ : count++;
+      if (plain) rim.setX(i, side);
+      else for (const t of this.teams) for (let j = i * (t.count / MAX); j < (i + 1) * (t.count / MAX); j++) t.setX(j, side);
       const since = now - s.diedAt;
       const moved = Math.min(1, Math.hypot(s.x - o.x, s.z - o.z));
       o.x = s.x;
@@ -233,16 +279,37 @@ export class SoldierView {
       const k = damp(10, dt);
       o.phase += moved * 2.35;
       o.run += (clamp(speed / PHYS.sprint, 0, 1) - o.run) * k;
-      o.crouch += ((s.height < 1.6 && !dead ? 1 : 0) - o.crouch) * k;
+      o.crouch += ((s.height < 1.6 && !dead && !s.prone && !s.wounded ? 1 : 0) - o.crouch) * k;
+      o.lie += ((s.prone && !dead ? 1 : 0) - o.lie) * k;
 
       // 쓰러짐: 뒤로 넘어간 뒤 바닥으로 가라앉는다
-      const fall = dead ? smooth(0, 0.45, since) : 0;
+      const fall = dead || s.wounded ? smooth(0, 0.45, since) : 0;
       const sink = dead && !extra ? smooth(3.4, 4.8, since) * 0.6 : 0;
       const bob = Math.abs(Math.sin(o.phase)) * 0.05 * o.run;
       const hip = HIP - o.crouch * 0.36 + bob;
       trs(base, s.x, s.y - sink, s.z, 0, s.yaw, 0);
-      trs(a, 0, fall * 0.13, 0, fall * 1.5, fall * 0.4 * (s.id % 2 ? 1 : -1), 0);
+      // 엎드리면 허리를 축으로 앞으로 눕는다
+      trs(a, 0, fall * 0.13 + o.lie * 0.14, o.lie * 0.8, fall * 1.5 - o.lie * 1.44, fall * 0.4 * (s.id % 2 ? 1 : -1), 0);
       base.multiply(a);
+
+      // 피격 섬광. 적은 붉게 번쩍여 맞았는지 멀리서도 보인다.
+      const foe = s.team === 'enemy';
+      const hurt = Math.max(0, 1 - (now - s.hurtAt) * (foe ? 5 : 9));
+      // 열상에서는 맞은 빛 대신 체온이 보인다
+      const warm = foe && this.heat ? this.heat * (dead ? Math.max(0, 1 - since / 12) : 1) : 0;
+      if (foe) flash.setRGB(1 + hurt * 4.5, 1 - hurt * 0.6, 1 - hurt * 0.7);
+      else flash.setScalar(1 + hurt * 2.4);
+      if (plain) {
+        // 먼 몸은 한 덩이라 앉으면 눌러 줄인다
+        base.multiply(b.makeScale(1, 1 - o.crouch * 0.28, 1));
+        this.far.setMatrixAt(i, base);
+        if (warm) flash.setRGB(1 + warm * 44, 1 + warm * 38, 1 + warm * 30);
+        this.far.setColorAt(i, flash);
+        return;
+      }
+
+      // 그림자를 드리울 간소한 몸
+      a.copy(base).multiply(b.makeScale(1, 1 - o.crouch * 0.28, 1)).toArray(this.shades, i * 16);
 
       // 피격 경직: 상체가 뒤로 젖혀졌다 돌아온다
       const hit = clamp((now - s.hurtAt) / 0.36, 0, 1);
@@ -252,18 +319,20 @@ export class SoldierView {
       trs(body, 0, hip, 0, lean, Math.sin(o.phase) * 0.09 * o.run + flinch * 0.42 * turn, flinch * 0.1 * turn).premultiply(base);
       mesh.torso.setMatrixAt(i, body);
 
-      trs(a, 0, 0.62, 0, s.pitch * 0.7 - lean + fall * 0.4 + flinch * 0.3, -flinch * 0.3 * turn, 0).premultiply(body);
+      trs(a, 0, 0.62, 0, s.pitch * 0.7 - lean + fall * 0.4 + flinch * 0.3 + o.lie * 1.25, -flinch * 0.3 * turn, 0).premultiply(body);
       mesh.head.setMatrixAt(i, a);
       // 달릴 때는 총을 내리고, 재장전 중엔 기울인다
       const reload = s.loadout.reloadT > 0 ? 0.5 : 0;
       const kick = Math.max(0, 1 - (now - s.shotAt) * 12) * 0.05;
       // 수류탄 투척 준비: 팔을 치켜든다
       const wind = s.brain && s.brain.windT > 0 && !dead ? Math.sin(Math.PI * (1 - s.brain.windT / BOT_NADE.windup) * 0.75) : 0;
-      trs(a, 0, 0.5, kick, s.pitch - lean - o.run * (1 - s.ads) * 0.55 - reload - fall * 0.8 + wind * 1.5 - flinch * 0.35 + hang * 1.7, o.run * (1 - s.ads) * 0.5 - wind * 0.5, reload * 0.6).premultiply(body);
+      trs(a, 0, 0.5, kick, s.pitch - lean - o.run * (1 - s.ads) * 0.55 - reload - fall * 0.8 + wind * 1.5 - flinch * 0.35 + hang * 1.7 + o.lie * 1.42, o.run * (1 - s.ads) * 0.5 - wind * 0.5, reload * 0.6).premultiply(body);
       mesh.arms.setMatrixAt(i, a);
       if (!dead) o.drop = null;
       else if (!o.drop) {
         p.set(0.1, 0, -0.3).applyMatrix4(a);
+        // 화면 밖에서 쓰러졌으면 총은 벌써 땅에 누워 있다
+        if (since > 1.2) p.y = s.y;
         o.drop = { p: p.clone(), v: new THREE.Vector3((Math.random() - 0.5) * 2.4, 1.6 + Math.random(), (Math.random() - 0.5) * 2.4), ry: s.yaw, roll: 0, spin: 6 * turn };
       }
       if (o.drop) this.drop(o.drop, s.y, dt);
@@ -273,7 +342,7 @@ export class SoldierView {
       a.multiply(b.makeScale(1, 1, GUN_LEN[s.loadout.def.id]));
       this.guns.setMatrixAt(i, a);
 
-      for (const side of [0, 1]) {
+      for (let side = 0; side < 2; side++) {
         const w = Math.sin(o.phase + side * Math.PI);
         const sway = hang * (0.32 + Math.sin(now * 1.6 + s.id + side * 2.4) * 0.2);
         const thigh = w * 0.85 * o.run + o.crouch * (side ? 1.25 : 0.35) + fall * (side ? 0.3 : -0.1) + sway;
@@ -283,25 +352,21 @@ export class SoldierView {
         trs(b, 0, -THIGH, 0, knee, 0, 0).premultiply(a);
         mesh.shin.setMatrixAt(i * 2 + side, b);
       }
-      // 피격 섬광. 적은 붉게 번쩍여 맞았는지 멀리서도 보인다.
-      const foe = s.team === 'enemy';
-      const hurt = Math.max(0, 1 - (now - s.hurtAt) * (foe ? 5 : 9));
-      if (foe) flash.setRGB(1 + hurt * 4.5, 1 - hurt * 0.6, 1 - hurt * 0.7);
-      else flash.setScalar(1 + hurt * 2.4);
       mesh.torso.setColorAt(i, flash);
       mesh.head.setColorAt(i, flash);
-      // 열상에서는 맞은 빛 대신 체온이 보인다
-      const warm = foe && this.heat ? this.heat * (dead ? Math.max(0, 1 - since / 12) : 1) : 0;
       if (warm) flash.setRGB(1 + warm * 44, 1 + warm * 38, 1 + warm * 30);
       mesh.arms.setColorAt(i, flash);
       if (warm) {
         mesh.torso.setColorAt(i, flash);
         mesh.head.setColorAt(i, flash);
       } else flash.setScalar(1);
-      for (const leg of [mesh.thigh, mesh.shin]) for (const side of [0, 1]) leg.setColorAt(i * 2 + side, flash);
+      for (let j = i * 2; j < i * 2 + 2; j++) {
+        mesh.thigh.setColorAt(j, flash);
+        mesh.shin.setColorAt(j, flash);
+      }
 
       if (s.team === 'ally' && s.brain && s.alive && !sim.demo && !extra) {
-        const d = camera.position.distanceTo(p.set(s.x, s.y, s.z));
+        const d = away;
         a.compose(p.set(s.x, s.y + 2.05 + d * 0.012, s.z), camera.quaternion, one.setScalar(clamp(d / 13, 0.7, 3.4)));
         one.setScalar(1);
         this.marks.setMatrixAt(mark++, a);
@@ -309,15 +374,32 @@ export class SoldierView {
     };
     for (const s of sim.soldiers) place(s, false);
     for (const s of extras) place(s, true);
-    for (const [key, m] of Object.entries(mesh)) {
-      m.count = count * (key === 'thigh' || key === 'shin' ? 2 : 1);
-      m.instanceMatrix.needsUpdate = m.instanceColor!.needsUpdate = true;
-    }
     for (const t of this.teams) t.needsUpdate = true;
-    this.guns.count = count;
-    this.guns.instanceMatrix.needsUpdate = true;
-    for (let i = mark; i < MAX; i++) this.marks.setMatrixAt(i, HIDE);
-    this.marks.instanceMatrix.needsUpdate = true;
+    rim.needsUpdate = true;
+    this.fill(mesh.torso, count);
+    this.fill(mesh.head, count);
+    this.fill(mesh.arms, count);
+    this.fill(mesh.thigh, count * 2);
+    this.fill(mesh.shin, count * 2);
+    this.fill(this.guns, count);
+    // 가까운 몸의 그림자는 먼 몸의 뒤에 잇는다
+    (this.far.instanceMatrix.array as Float32Array).set(this.shades.subarray(0, count * 16), far * 16);
+    this.cast.far = far;
+    this.cast.all = far + count;
+    this.fill(this.far, far + count);
+    this.fill(this.marks, mark);
+    this.drawn.near = count;
+    this.drawn.far = far;
+    this.drawn.culled = culled;
+    // 사라진 병사의 자세는 이따금 한꺼번에 버린다
+    if (this.frame % 300 === 0) for (const [id, o] of this.poses) if (this.frame - o.seen > 300) this.poses.delete(id);
+  }
+  /** 앞의 n개만 그린다. 비었으면 그리기 호출도 없다. */
+  private fill(m: THREE.InstancedMesh, n: number): void {
+    m.count = n;
+    m.visible = n > 0;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
   }
 
   private drop(g: NonNullable<Pose['drop']>, floor: number, dt: number): void {

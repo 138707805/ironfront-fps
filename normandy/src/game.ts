@@ -12,7 +12,9 @@ import { makeBody } from './core/physics';
 import { BOT_VS_PLAYER, idleInput, Sim, type GameEvent, type PlayerInput, type Soldier } from './core/sim';
 import { blocked, rayWorld } from './core/solids';
 import { recoilKick } from './core/weapons';
+import { fullscreen } from '../../src/fullscreen';
 import { Sound } from './audio';
+import { Coop } from './coop';
 import { Input } from './input';
 import { Hud } from './ui/hud';
 import { MissionUi } from './ui/mission';
@@ -25,6 +27,7 @@ import { VaultHands } from '../../src/view/vaulthands';
 import { arm, ViewModel } from './view/viewmodel';
 import { World } from './view/world';
 import { OLD_RIGS } from './view/ww2';
+import { STAGES } from './normandy';
 
 export type Phase = 'title' | 'playing' | 'paused' | 'ended';
 const BASE_FOV = 75;
@@ -70,7 +73,7 @@ export class Game {
   sim: Sim;
   fps = 60;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 700);
+  readonly camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.08, 700);
   private readonly layout = buildBeach();
   private readonly nav = beachNav(this.layout);
   private readonly world: World;
@@ -79,9 +82,11 @@ export class Game {
   private readonly hands = new VaultHands(this.vm.camera, arm(false, 0.18, -0.3), arm(true, 0.18, 0.3));
   private readonly fx = new Fx();
   private readonly hud: Hud;
-  private readonly input: Input;
+  readonly input: Input;
   private readonly sound = new Sound();
   private readonly missionUi = new MissionUi();
+  /** 본편 로비에서 넘어온 방 */
+  readonly coop = new Coop(this, $('loading'), () => this.sound.ui());
   /** 저장 지점을 오가며 쌓은 임무 시간(초) */
   private missionSec = 0;
   /** 자동 검증이 대신 넣는 입력 */
@@ -187,7 +192,7 @@ export class Game {
       f();
     });
     on('mission-play', () => this.startMission());
-    on('again', () => this.startMission());
+    on('again', () => void (this.coop.proceed() || this.startMission()));
     on('resume', () => this.resume());
     on('quit', () => this.toTitle());
     on('end-quit', () => this.toTitle());
@@ -268,7 +273,8 @@ export class Game {
     this.setPhase('playing');
     if (this.sim.player.alive) this.input.lock();
   }
-  private toTitle(): void {
+  toTitle(): void {
+    this.coop.close();
     this.sim = this.muster();
     this.fx.clear();
     this.sound.sea(0, 0);
@@ -326,7 +332,8 @@ export class Game {
     this.adapt(raw);
     const paused = this.phase === 'paused';
     const step = Math.min(raw, 0.25);
-    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) : step;
+    // 함께 깨는 동안에는 메뉴를 열어도 전장이 멎지 않는다
+    const dt = paused ? (this.coop.link.company ? step : 0) : this.phase === 'playing' ? this.hitstop.step(step) : step;
     this.frameNo++;
     const sim = this.sim;
     this.renderer.info.reset();
@@ -367,6 +374,7 @@ export class Game {
       r.render(this.vm.scene, this.vm.camera);
       this.hud.update(sim, dt, this.camera, { ...this.sight(), assist: !!this.aim });
       this.missionUi.update(sim, sim.mission!, dt, this.camera);
+      this.coop.draw();
       const nade = sim.incoming();
       this.warnT = nade ? this.warnT - dt : 0;
       if (nade && dt && this.warnT <= 0) {
@@ -382,13 +390,15 @@ export class Game {
 
   /** 규칙을 dt만큼 진행하고 일어난 일을 화면과 소리로 옮긴다 */
   private advance(dt: number): void {
-    const { sim } = this;
+    const { sim, coop } = this;
+    coop.link.before(dt);
     sim.step(dt, this.phase === 'playing' ? this.input.state : idleInput());
     for (const e of sim.events) {
       this.record.add(e, sim);
       this.onEvent(e);
     }
     sim.events.length = 0;
+    coop.link.after(dt);
     if (this.phase !== 'playing') return;
     const { player: p } = sim;
     const m = sim.mission!;
@@ -802,13 +812,22 @@ export class Game {
     this.trauma = Math.max(this.trauma, 0.3);
   }
 
-  private finish(): void {
+  private finish(win = true): void {
+    // 함께 깨는 판의 승패는 방이 정한다
+    if (!this.coop.settle(win)) return;
     this.setPhase('ended');
     const r = (this.report = missionReport(this.sim, this.record, this.missionSec + this.sim.time));
     $('end-title').textContent = r.title;
     $('end-ending').textContent = r.headline;
     $('end-epilogue').textContent = r.epilogue;
     $('end-stats').innerHTML = r.stats.map(([k, n]) => `<div><dt>${k}</dt><dd>${n}</dd></div>`).join('');
+    $('again').textContent = this.coop.joined && win ? '방으로' : '다시 시작';
+    if (!win) {
+      $('end-title').textContent = '작전 실패';
+      $('end-ending').textContent = '분대가 모두 쓰러졌습니다';
+      $('end-epilogue').textContent = STAGES[this.sim.mission!.stage]!.tip;
+      return;
+    }
     this.sound.win();
   }
 
@@ -825,12 +844,14 @@ export class Game {
       },
       mission: {
         stage: m.stage, id: m.id, time: m.t, goal: m.goal, marks: m.marks.map((q) => ({ ...q })),
-        prompt: m.prompt && { ...m.prompt }, timer: m.timer, soldiers: sim.soldiers.length,
+        prompt: m.prompt && { ...m.prompt }, timer: m.timer, soldiers: sim.soldiers.length, foes: sim.soldiers.filter((s) => s.alive && s.team === 'enemy').length,
       },
       aimAssist: { enabled: this.assistOn, targetAngle: this.aim ? this.aim.angle : null },
       render: { ...this.stats, quality: this.governor.level, dpr: this.governor.dpr },
       ending: this.phase === 'ended' ? this.report : null,
       vault: this.vaultState(),
+      mp: this.coop.state(),
+      fullscreen: fullscreen.state(),
     };
   }
 
@@ -843,10 +864,13 @@ export class Game {
       if (this.phase !== 'playing' || !p.alive) return false;
       const d = dirFromAngles(p.yaw - (angleDeg * Math.PI) / 180, 0);
       p.spawnAt = -9; // 시작 직후 무적 시간을 건너뛴다
-      sim.damage(p, dmg / BOT_VS_PLAYER, sim.soldiers.find((s) => s.team === 'enemy')!, false, 'kar98k', { x: p.x + d.x * 10, y: p.y + 1.2, z: p.z + d.z * 10 });
+      this.coop.link.aloud(() => sim.damage(p, dmg / BOT_VS_PLAYER, sim.soldiers.find((s) => s.team === 'enemy')!, false, 'kar98k', { x: p.x + d.x * 10, y: p.y + 1.2, z: p.z + d.z * 10 }));
       return true;
     },
     killPlayer: (): boolean => this.debug.hitPlayer(0, 999),
+    heal: (): boolean => this.phase === 'playing' && this.sim.player.alive && !!(this.sim.player.hp = 100),
+    /** 방 없이 그 단계를 바로 연다 (본편과 같은 이름). 제1전역은 본편에 있다. */
+    coopSoloStart: (arc: string, act: number): boolean => arc === 'normandy' && this.coop.start(act),
     vaultState: () => this.vaultState(),
     /** 정면의 창문이나 담장을 넘는다 (Space와 같다). 넘을 것이 없으면 false. */
     vault: (): boolean => this.phase === 'playing' && !!this.sim.vaultable && (this.input.state.jump = true),
@@ -874,6 +898,11 @@ export class Game {
     /** 입력을 대신 정하는 함수를 단다. null이면 뗀다. */
     autopilot: (f: ((sim: Sim, dt: number) => PlayerInput) | null): void => {
       this.pilot = f;
+    },
+    killNearestEnemy: (): boolean => {
+      const e = this.nearestEnemy();
+      if (e) this.sim.damage(e, 9999, this.sim.player, false, this.sim.player.loadout.def.id);
+      return !!e;
     },
     /** 화면을 그리지 않고 sec초를 진행한다. 느린 소프트웨어 렌더러에서 임무를 끝까지 돌려 볼 때 쓴다. */
     skip: (sec: number): void => {

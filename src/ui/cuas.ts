@@ -36,7 +36,7 @@ export class CuasUi {
   private readonly drone = document.getElementById('drone-hud')!;
   private readonly cross = el<SVGElement>('drone-crosshair');
   private readonly noise = document.getElementById('fpv-feed')!;
-  private readonly keys = new Map(['jammer-gun', 'netgun', 'adshotgun', 'interceptor', 'cdef', 'fpv-drone', 'fpv-detonate', 'artillery', 'hmg', 'shelter', 'at'].map((k) => [k, document.getElementById(`t-${k}`)!]));
+  private readonly keys = new Map(['jammer-gun', 'netgun', 'adshotgun', 'interceptor', 'cdef', 'fpv-drone', 'fpv-detonate', 'artillery', 'hmg', 'shelter', 'at', 'trench-mine', 'op-act'].map((k) => [k, document.getElementById(`t-${k}`)!]));
 
   close(): void {
     this.warn.classList.remove('show');
@@ -52,7 +52,7 @@ export class CuasUi {
     b.setAttribute('aria-pressed', String(on));
   }
 
-  update(m: TrenchWar, p: Vec3 & { yaw: number }, immune: boolean, plotting = false): void {
+  update(m: TrenchWar, p: Vec3 & { yaw: number }, immune: boolean, plotting = false, act = false): void {
     const { cuas: c, fpv } = m;
     const list = m.over ? [] : m.incoming(p);
     this.scope(c, p.yaw);
@@ -94,7 +94,10 @@ export class CuasUi {
     this.key('hmg', null, hmg.mounted, !hmg.belts && !hmg.ammo);
     this.key('shelter', null, m.errand?.to === 'shelter', false);
     this.key('at', at.weapon ? at.reloadT > 0 ? '장전' : String(at.ammo[at.weapon]) : '', !!at.weapon, !Object.values(at.ammo).some(Boolean));
+    this.key('trench-mine', String(m.mines.left), !!m.mines.placing, !m.mines.left);
+    this.key('op-act', null, m.matesOrder === 'follow', m.tactic === 'flank' && !act);
     // 지금 눌러야 할 단추가 숨 쉬듯 빛난다
+    this.keys.get('op-act')!.classList.toggle('call', act);
     this.keys.get('hmg')!.classList.toggle('call', m.lifted && m.rush.on && !hmg.mounted);
     this.keys.get('shelter')!.classList.toggle('call', m.phase === 'barrage' && !m.resting && !m.lifted && m.cover !== 'roof');
     this.keys.get('at')!.classList.toggle('call', m.phase === 'armor' && m.armor.length > 0 && !at.weapon);

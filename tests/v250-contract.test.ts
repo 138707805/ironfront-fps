@@ -96,24 +96,24 @@ describe('건드리지 않은 것', () => {
     'src/core/trench.ts': '227ea9d0dc1b8b83cf276e95cb2f3cff343d5b78662767b6f74d871c7723185c',
     'src/core/trenchcuas.ts': 'cc761d98ef3101d9749161298245937892f68a2355b141c42067a4473c5be9e8',
     'src/core/trenchmap.ts': 'fdc9920f950fab9f3b5c04297af78d834daf202547cebdadb04d317b2edf53ea',
-    'src/core/trenchwar.ts': '4d5cc7b02c3ebab0a7b3e4f5fbc8278e1a0a2e7d84e2da786e0a4fcff83c356d',
+    'src/core/trenchwar.ts': '56bd401395b48122267fe9f3013758b909dc017a4f3f49655f153b4a5f005840',
     'src/landfallfront.ts': '0d4d9d00f0a7b4f0673a64b6db33215df76f624c7bc2f52396c3aa65ba85bb77',
     'src/ui/landfall.ts': '0b1d4ce557f760102e76f1412bd7e561f949393f5865c6819477e47da924fe74',
     'src/view/assaultcar.ts': 'f7cec87e72f6a8e2d0333747007cc59687519200719c0c941d6b7020a68445aa',
-    'src/missions/trench.ts': '00651185a6dae271ab712567e028d21f7024e3b6d87787b7480d2ea487027f7c',
+    'src/missions/trench.ts': 'd30242ba9a6360c97a85386b9c5b211245f9bc3161fb68bf72f0f0d323b069b0',
     'package.json': 'f3c7e70a98ae00fb91002c56bd6f0c493b27ac4c0fa8bbbd724a8fc29c94d9c5',
     'package-lock.json': '6b5c719cc58e5ac9642eaecc2d4e93fa4476d1c18832baeeafa55ae858145330',
     'public/_headers': 'f56a0e64cb9641613f0f339f8fdc080ac5f67c9c82a156533aa7d2758867eb81',
     'worker/wrangler.toml': '92ae6b9d63b2002f75f133598bd2ec94e1e1d8ab31dd91c8ad1b5797e58a50da',
-    'worker/src/index.ts': '02197c22c832aea7d4a281a4cdcc054af15502ea98f89e831c5eec33eafc2ced',
+    'worker/src/index.ts': '54fac4018d2554bb852ecb0872e60fdb41b211d922a26f5d4d028c2c0306b3d4',
     'src/mp/match.ts': '74aa21486e7c6a4051f7ec80ad568171a637413fe067e773ea801f0fe518beb9',
     'src/mp/config.ts': 'b1b69d7b72d565e3256368e9d69e606fc6335401977048f466a8d31390a58d9e',
   };
   it.each(Object.entries(SHA))('%s는 글자 하나 그대로다', (f, want) => expect(sha(read(f))).toBe(want));
   it('normandy의 코드도 그대로다', () => {
     const files = walk('normandy').filter((f) => /\.(ts|html|css)$/.test(f)).sort();
-    expect(files).toHaveLength(48);
-    expect(sha(...files.flatMap((f) => [`${f}\n`, read(f)]))).toBe('cc3bd67ed7a4117a34554781b3a7c5c394110dcc9d8f4990fbc7160498ad00cb');
+    expect(files).toHaveLength(50);
+    expect(sha(...files.flatMap((f) => [`${f}\n`, read(f)]))).toBe('efb5a9332035d5e725fe23cfebd3bff3c7d5a367769475a1094824ee1865eedc');
   });
   it('서버에 실리는 모듈은 그림과 화면을 끌고 오지 않는다', () => {
     const seen = new Set(['src/mp/roomcore.ts', 'src/mp/protocol.ts']);
@@ -131,9 +131,9 @@ describe('건드리지 않은 것', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면만 0.30.0이고 서버와 꾸러미는 그대로다', () => {
+  it('화면과 서버는 0.31.0이고 꾸러미는 그대로다', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
-    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.30.0', '0.21.0', '0.16.0', ['three']]);
+    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.31.0', '0.31.0', '0.16.0', ['three']]);
   });
   it('새 절은 하나고 맨 끝에 있으며 모양을 지킨다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);

@@ -4,7 +4,11 @@ import { makeBrain } from './ai';
 import { astray } from './squad';
 import { Agility, dodgeOdds, Rounds, Weave } from './droneevade';
 import { gap } from './flight';
+import { MineField, MINE, reachSpot, type Mine } from './atmine';
 import type { Foe } from './fpvdroner';
+import { Garrison, type Guard, type GuardWorld } from './garrison';
+import { Grid, Turns } from './herd';
+import { aiReport, decide, enter, hear, makeMind, makeSense, roleOf, settle, suppress, type Mind, type Spot } from './infantry';
 import { clamp, dirFromAngles, mulberry32, wrapAngle, yawTo, type Rng, type Vec3 } from './math';
 import { makeBody, PHYS } from './physics';
 import { BOT_VS_PLAYER, type PlayerInput, type Sim, type Soldier } from './sim';
@@ -12,7 +16,8 @@ import { blocked, topAt, type Solid } from './solids';
 import { cornersBetween, PATH, pathAt, pathOf, TrenchDefense, type RaidDrone, type RaidMode, type Shelter } from './trenchcuas';
 import { AT, AtKit, HeavyGun, HMG, isAtKind, SPOT_NAME, spotOf, TRACK, type AtKind, type AtRound, type HmgEvent } from './trenchguns';
 import { BUNKERS, bunkerAt, DEPTH, ROOFS, dugAt, HMG_POSTS, inComm, inTrench, LANES, PARKED, roomAt, ROOF_TOP, STEP_Y, underRoof } from './trenchmap';
-import { RUSH, Rush, type Charger, type RushEvent } from './trenchrush';
+import { FLANK, FRONTAL, makeOp, type FeintOp, type FlankOp, type OpEvent, type StageInfo, type Tactic } from './trenchops';
+import { RUSH, Rush, type Charger, type RushEvent, type RushWorld } from './trenchrush';
 import { damageAt } from './weapons';
 
 /**
@@ -47,7 +52,25 @@ export const WAR = {
   /** 돌파하는 전차 */
   tank: { hp: 110, speed: 3.1, slew: 1.7, barrel: 3.2, from: -52, lanes: LANES, gun: 6.4, aim: 1.3, hit: 58, blast: 5, crush: 1.5, waves: [2, 1] },
   /** 아군 전차의 지원 사격 */
-  ally: { posts: [[-24, 19], [30, 18]], gun: 7, damage: 38 },
+  ally: { posts: [[-24, 19], [30, 18]], gun: 7, damage: 38, hp: 160 },
+  /** 궤도의 내구도와 무기마다 깎는 양. 다 닳으면 차체는 다시 움직이지 못하고 포탑만 돈다. */
+  track: { hp: 100, hit: { rocket: 50, recoilless: 100, grenade: 60 } as Record<AtKind, number>, ambush: 50 },
+  /** 위협받은 전차의 연막: 쓸 수 있는 횟수, 다시 쓰기까지(초), 퍼지는 반경과 남는 시간, 위협으로 치는 거리(m) */
+  screen: { count: 2, every: 18, r: 7, life: 11, near: 13 },
+  /** 전차마다 붙는 호위: 둘째 파도와 총공세의 전차 */
+  guard: { second: 3, clear: 2 },
+  /** 매복한 아군과 적 대전차병의 한 발: 맞을 확률과 피해 */
+  ambush: { odds: 0.72, damage: 38, foe: 0.6, foeDamage: 34 },
+  /** 대전차 지뢰. 차체보다 궤도를 부순다. */
+  mine: { damage: 55, toss: [5, 7, 9], left: 3 },
+  /** 포격이 걷히면 덮개에서 나와 함께 막는 수비병과, 역공에 나서는 수 */
+  garrison: { count: 7, sortie: 5, trade: 0.14, hit: 24 },
+  /** 들판에 나간 아군의 사격: 1초에 쏠 확률, 거리, 맞을 확률과 피해 */
+  sortie: { rate: 0.6, reach: 30, odds: 0.4, hit: 44 },
+  /** 참호 안에서 마주친 적과 수비병의 몸싸움: 간격(초)과 거리, 서로의 확률과 피해 */
+  scuffle: { every: 1, reach: 6.5, odds: 0.22, hit: 26, foe: 0.3, foeHit: 34 },
+  /** 총성과 폭발이 들리는 거리(m) */
+  loud: { shot: 46, bang: 60 },
   /** 참호로 들어오는 보병과 곁을 지키는 아군 */
   foot: { count: 8, off: 44, post: 1.4, drain: 0.45, clear: 4,
     /** 두 조로 나뉘어 온다. 뒤 조는 이만큼 지나거나 앞 조가 거의 쓰러지면 움직인다. */
@@ -137,7 +160,20 @@ export interface WarTank {
   weak: number;
   /** 탄과 드론을 막는 차체. 전차와 함께 움직인다. */
   solid: Solid;
+  /** 궤도의 남은 내구도. 0이면 mobilityKill이 되어 다시 움직이지 못한다. */
+  trackHp: number;
+  mobilityKill: boolean;
+  /** 남은 연막과 다시 쓰기까지, 마지막으로 펼친 시각 */
+  screens: number;
+  screenT: number;
+  screenAt: number;
+  /** 호위와 지뢰가 보는 자리. still이면 멈춘 전차다. */
+  mark: { id: number; x: number; z: number; still: boolean; kind: 'tank' };
+  /** 부서진 뒤 뒤에 생기는 엄폐 */
+  wreck: Spot[];
 }
+/** 궤도가 끊겨 지금 움직이지 못하는지 */
+export const immobilized = (t: WarTank): boolean => t.stallT > 0 || t.mobilityKill;
 /** 침투 보병 하나의 전진: 지금 자리에서 살핀 시간 */
 interface Bound {
   wait: number;
@@ -176,6 +212,16 @@ export type WarEvent =
   | { t: 'atfire'; kind: AtKind; from: Vec3; dir: Vec3 }
   | { t: 'atready'; kind: AtKind }
   | { t: 'athit'; at: Vec3; kind: AtKind; spot: string | null; weak: boolean; track: boolean; n: number; down: boolean }
+  /** 궤도가 완전히 부서짐 / 전차의 연막 / 매복한 아군의 로켓 / 적 대전차병의 로켓 */
+  | { t: 'mobility'; at: Vec3 }
+  | { t: 'screen'; at: Vec3 }
+  | { t: 'ambush'; from: Vec3; to: Vec3; hit: boolean; spot: string | null; foe: boolean }
+  | { t: 'mine'; at: Vec3; state: 'laid' | 'armed' | 'blast' }
+  | { t: 'boom'; at: Vec3 }
+  /** 마지막 총공세를 꺾고 아군이 참호를 나선다 */
+  | { t: 'counter'; n: number }
+  | { t: 'guarddown'; at: Vec3; left: number }
+  | OpEvent
   | RushEvent;
 /** 글쇠 하나로 달려가는 중인 자리 */
 interface Errand {
@@ -194,7 +240,7 @@ export class TrenchWar extends TrenchDefense {
   readonly shells: Shell[] = [];
   readonly tanks: WarTank[] = [];
   readonly craters: { x: number; z: number; r: number; y: number }[] = [];
-  readonly allies = WAR.ally.posts.map(([x, z], i) => ({ x: x!, z: z!, gunT: 3 + i * 3.4, shotAt: -9, yaw: 0 }));
+  readonly allies = WAR.ally.posts.map(([x, z], i) => ({ x: x!, z: z!, gunT: 3 + i * 3.4, shotAt: -9, yaw: 0, hp: WAR.ally.hp as number }));
   /** 포격 요청: 남은 수, 다시 부르기까지, 떨어지는 중인 것 */
   readonly battery = { left: WAR.call.count as number, cooldown: 0, called: null as { at: Vec3; t: number; bearing: number; dist: number } | null };
   readonly war = { salvos: 0, impacts: 0, armor: 0, infantry: 0, calls: 0, shellHits: 0, breaches: 0, rounds: 0, rifleHits: 0, posts: 0, hurt: 0 };
@@ -247,12 +293,41 @@ export class TrenchWar extends TrenchDefense {
   private readonly luck: Rng;
   /** 내가 쏜 소총탄. 조준선이 아니라 날아간 탄이 드론에 닿아야 한다. */
   readonly rounds = new Rounds();
+  /** 보병들이 생각할 차례를 나누는 시계. 돌격병과 수비병, 침투조와 전우가 함께 쓴다. */
+  readonly turns = new Turns();
+  readonly garrison: Garrison;
+  readonly mines = new MineField();
+  readonly op: FeintOp | FlankOp | null;
+  /** 역공에 나섰는지 */
+  counter = false;
+  /** 플레이어가 마지막으로 선 자리 */
+  me: Vec3 = { x: WAR.start.x, y: 0, z: WAR.start.z };
+  /** 침투조와 전우의 마음과, 그들을 찾는 그리드 */
+  readonly minds = new Map<Soldier, Mind>();
+  private readonly folk = new Grid<Soldier>(6);
+  private readonly sense = makeSense();
+  /** 엄폐로 쓰는 구덩이 */
+  private readonly pits = new Map<object, Spot[]>();
+  /** 전우에게 내린 명령: 제자리를 지키거나 나를 따른다 */
+  matesOrder: 'hold' | 'follow' = 'hold';
+  /** 새 규칙의 주사위. 기존 주사위의 차례를 건드리지 않는다. */
+  private readonly grit: Rng;
+  private sim!: Sim;
+  private readonly boxes: Solid[] = [];
+  private readonly marks: WarTank['mark'][] = [];
+  private earT = 0;
+  private scuffleT = 0;
 
-  constructor(seed = 5) {
+  constructor(seed = 5, readonly tactic: Tactic = 'frontal') {
     super(seed);
+    this.grit = mulberry32(seed ^ 0x77e5);
+    this.garrison = new Garrison(mulberry32(seed ^ 0x1b9d), this.turns);
     this.dice = mulberry32(seed ^ 0x6b43);
     this.luck = mulberry32(seed ^ 0x2f19);
-    this.rush = new Rush(mulberry32(seed ^ 0x51c7));
+    this.rush = new Rush(mulberry32(seed ^ 0x51c7), this.turns, false);
+    this.rush.world = this.field;
+    this.garrison.world = this.trench;
+    this.op = makeOp(tactic, this, seed);
     this.scenic = false;
     this.waves = false;
     this.fpv.available = 4;
@@ -267,7 +342,49 @@ export class TrenchWar extends TrenchDefense {
   }
   /** 구덩이의 흙 테두리는 반지름보다 넓다. 참호 위로 뻗지 않게 줄인다. */
   private dig(x: number, z: number, r: number): void {
-    this.craters.push({ x, z, y: DEPTH, r: Math.max(0.05, Math.min(r, roomAt(x, z) / 1.25)) });
+    const c = { x, z, y: DEPTH, r: Math.max(0.05, Math.min(r, roomAt(x, z) / 1.25)) };
+    this.craters.push(c);
+    // 몸이 들어갈 만한 구덩이는 양쪽 보병의 엄폐가 된다
+    if (c.r < 0.9) return;
+    const q = clamp(c.r / 3, 0.35, 0.85);
+    this.pits.set(c, [this.rush.covers.add(x, z, q), this.garrison.covers.add(x, z, q)]);
+  }
+  private fill(): void {
+    const old = this.craters.shift()!;
+    const spots = this.pits.get(old);
+    if (!spots) return;
+    this.rush.covers.remove(spots[0]!);
+    this.garrison.covers.remove(spots[1]!);
+    this.pits.delete(old);
+  }
+  /** 들판에 선 물건의 앞뒤: 적은 북쪽에, 아군은 남쪽에 숨는다 */
+  private shade(s: Solid): Spot[] {
+    const x = (s.x0 + s.x1) / 2;
+    return [this.rush.covers.add(x, s.z0 - 0.9, 0.9), this.garrison.covers.add(x, s.z1 + 0.9, 0.9)];
+  }
+  private bare(spots: Spot[]): void {
+    if (!spots.length) return;
+    this.rush.covers.remove(spots[0]!);
+    this.garrison.covers.remove(spots[1]!);
+    spots.length = 0;
+  }
+  /** 돌격 보병이 보는 들판의 형편 */
+  private readonly field: RushWorld = {
+    danger: (x, z) => this.peril(x, z, false),
+    wards: () => this.marks,
+    prey: (x, z) => this.allies.some((a) => a.hp > 0 && Math.hypot(a.x - x, a.z - z) < RUSH.rocket.range),
+  };
+  private readonly targets: WarTank['mark'][] = [];
+  private readonly trench: GuardWorld = {
+    danger: (x, z) => this.peril(x, z, true),
+    prey: () => this.targets,
+    foe: (x, z, r) => this.rush.herd.nearest(x, z, r),
+  };
+  /** 떨어지는 포탄이 그 자리에 얼마나 위험한지 */
+  private peril(x: number, z: number, foe: boolean): number {
+    let n = 0;
+    for (const s of this.shells) if (s.foe === foe && s.eta < 2.6) n = Math.max(n, 1 - Math.hypot(s.x - x, s.z - z) / (foe ? 26 : 13));
+    return n;
   }
   private clearFoes(kind: Foe['kind']): void {
     const { foes } = this.fpv;
@@ -295,6 +412,23 @@ export class TrenchWar extends TrenchDefense {
   get stageNo(): number {
     return WAR_PHASES.indexOf(this.phase) + 1;
   }
+  /** 전술마다의 지금 단계 */
+  get stage(): StageInfo & { no: number; of: number } {
+    const { op } = this;
+    if (op) return { ...op.stage, no: op.at + 1, of: op.stages.length };
+    const no = { barrage: this.lifted ? 1 : 0, armor: 2, infiltrate: 3, swarm: 4, clear: this.counter ? 6 : 5 }[this.phase];
+    return { ...FRONTAL[no]!, no: no + 1, of: FRONTAL.length };
+  }
+  /** 지금 할 일 한 줄. 포격이 떨어지는 동안에는 숨는 것이 먼저다. */
+  get objective(): string {
+    if (!this.op && this.phase === 'clear' && !this.lifted) return FRONTAL[0]!.goal;
+    return this.stage.goal;
+  }
+  get score(): number {
+    if (this.op) return this.op.score;
+    const { armor, infantry, posts } = this.war;
+    return Math.max(0, Math.round(WAR_PHASES.indexOf(this.phase) * 120 + (this.done ? 400 : 0) + this.line * 3 + (armor + posts) * 40 + infantry * 10 + this.rush.stats.felled * 4 - this.war.hurt * 3));
+  }
   get resting(): boolean {
     return this.phaseT < 0;
   }
@@ -308,6 +442,7 @@ export class TrenchWar extends TrenchDefense {
   }
   /** 지금 국면에서 남은 일 한마디 */
   get status(): string {
+    if (this.op) return this.op.status;
     const { rake, swarm } = WAR;
     switch (this.phase) {
       case 'barrage':
@@ -326,6 +461,7 @@ export class TrenchWar extends TrenchDefense {
   }
   /** 이 국면을 얼마나 막아 냈는지 0..1 */
   get progress(): number {
+    if (this.op) return this.op.progress;
     const { rake, tank, foot, swarm } = WAR;
     if (this.resting) return 0;
     switch (this.phase) {
@@ -356,6 +492,14 @@ export class TrenchWar extends TrenchDefense {
     const mates = sim.soldiers.filter((s) => s.team === 'ally' && s.brain);
     this.mates = WAR.mates.flatMap(([x, z], i) => (mates[i] ? [{ s: mates[i]!, x: x!, z: z! }] : []));
     for (const q of this.mates) this.stand(q.s, q.x, q.z, 3);
+    this.sim = sim;
+    this.walls = sim.solids;
+    for (const q of this.props) this.shade(q);
+    this.mates.forEach((q, i) => this.minds.set(q.s, makeMind((['rifleman', 'mg', 'medic'] as const)[i % 3]!, this.turns.phase(i))));
+    if (!this.op) return;
+    this.entered = true;
+    this.op.setup(sim);
+    this.op.tell();
   }
   /** 아군은 본부에서 되살아나 떠돌지 않고, 다음 국면에 교대 병력이 제자리로 온다. 포격 중에는 가까운 덮개로 뛴다. */
   private relieve(fresh: boolean): void {
@@ -368,6 +512,7 @@ export class TrenchWar extends TrenchDefense {
     this.hiding = hide;
     for (const { s, x, z } of this.mates) {
       if (!s.alive) continue;
+      if (this.matesOrder === 'follow' && !hide) continue;
       const roof = ROOFS.map((d) => ({ x: (d.x0 + d.x1) / 2, z: (d.z0 + d.z1) / 2 })).reduce((a, b) => (Math.hypot(a.x - x, a.z - z) <= Math.hypot(b.x - x, b.z - z) ? a : b));
       s.brain!.post = hide ? { ...roof, y: 0, r: 1.6 } : { x, y: 0, z, r: 3 };
       s.brain!.repathT = 0;
@@ -385,6 +530,7 @@ export class TrenchWar extends TrenchDefense {
   /* ---------- 국면 ---------- */
   /** 국면 하나를 처음부터 연다. rest면 숨을 고른 뒤 시작한다. */
   enterPhase(phase: WarPhase, rest: number = 0): void {
+    this.counter = false;
     // 이어지는 국면이 아니라 바로 뛰어든 것이면 앞 국면의 적과 포탄을 남기지 않는다
     if (!rest) this.sweep();
     this.phase = phase;
@@ -402,11 +548,16 @@ export class TrenchWar extends TrenchDefense {
     this.wave = 0;
     this.sent = 0;
     this.rush.clear();
+    this.garrison.clear();
     this.frags.length = 0;
   }
   /** 살아 있는 보병과 드론을 전과로 세지 않고 치운다 */
   private disband(): void {
-    for (const s of this.raiders) if (s.alive) Object.assign(s, { alive: false, hp: 0, respawnT: Infinity, diedAt: -99 });
+    for (const s of this.raiders) {
+      if (s.alive) Object.assign(s, { alive: false, hp: 0, respawnT: Infinity, diedAt: -99 });
+      this.minds.delete(s);
+      this.folk.drop(s);
+    }
     this.raiders = [];
     this.queue = [];
     for (const d of this.raid) if (d.hot) Object.assign(d, { hot: false, mode: 'gone' });
@@ -414,6 +565,8 @@ export class TrenchWar extends TrenchDefense {
   private open(sim: Sim): void {
     this.entered = true;
     this.relieve(true);
+    // 교대한 전차가 다시 포를 겨눈다
+    for (const a of this.allies) a.hp = WAR.ally.hp;
     this.news.push({ t: 'phase', phase: this.phase, no: this.stageNo });
     const { phase } = this;
     // 첫 휘슬까지 덮개를 찾을 틈을 준다
@@ -424,7 +577,7 @@ export class TrenchWar extends TrenchDefense {
     }
     if (phase === 'armor') {
       [this.sent, this.strayT] = [0, 16];
-      this.rush.begin(RUSH.escort, 5);
+      this.rush.begin(RUSH.escort, 5, 'escort');
     }
     if (phase === 'infiltrate') this.storm(sim, WAR.foot.count);
     if (phase === 'swarm') {
@@ -473,6 +626,8 @@ export class TrenchWar extends TrenchDefense {
     this.battery.left++;
     this.hmg.refill();
     this.at.refill();
+    this.mines.left = Math.max(this.mines.left, WAR.mine.left);
+    this.garrison.recall();
     this.line = Math.min(WAR.line, this.line + WAR.mend);
     this.enterPhase(next, WAR.rest);
   }
@@ -482,6 +637,7 @@ export class TrenchWar extends TrenchDefense {
     for (const t of this.armor) [t.foe.hp, t.downAt] = [0, this.time];
     this.disband();
     this.rush.clear();
+    this.garrison.recall();
     this.frags.length = 0;
     this.shells.length = 0;
     if (this.entered) this.nextPhase();
@@ -503,10 +659,21 @@ export class TrenchWar extends TrenchDefense {
     }
     if (!over && this.failed) this.why ??= 'down';
   }
+  /** 작전의 끝: 단계를 모두 마쳤거나, 이어 갈 수 없게 됐다 */
+  win(): void {
+    if (!this.over) this.finish();
+  }
+  forfeit(): void {
+    if (this.over) return;
+    this.failed = true;
+    this.events.push({ t: 'fail' });
+  }
   private wage(sim: Sim, dt: number): void {
+    this.sim = sim;
     this.walls = sim.solids;
     super.step(sim, dt);
     const p = sim.player;
+    [this.me.x, this.me.y, this.me.z] = [p.x, p.y, p.z];
     this.nimble.step(dt, this.fpv.vx, this.fpv.vy, this.fpv.vz);
     this.fpv.dodge = dodgeOdds(this.nimble.level);
     for (const d of this.rounds.step(dt, this.hot, this.hides)) {
@@ -520,12 +687,23 @@ export class TrenchWar extends TrenchDefense {
     if (this.over) return;
     this.phaseT += dt;
     this.apart(sim);
+    this.turns.begin(dt, this.rush.count + this.garrison.count + this.afoot + this.mates.length);
+    this.sweepEars(p, dt);
     this.charge(sim, dt);
+    this.hold(sim, dt);
+    this.ponder(dt);
     this.snipe(sim, dt);
+    this.mineStep(dt);
+    if (this.op) {
+      this.drive(sim, dt);
+      this.press(sim, dt);
+      return this.op.step(sim, dt);
+    }
     if (this.phaseT < 0) return;
     if (!this.entered) this.open(sim);
     this.rakeOver(p, dt);
     this.liftFire();
+    this.strikeBack();
     this.drive(sim, dt);
     this.support(dt);
     this.press(sim, dt);
@@ -576,6 +754,7 @@ export class TrenchWar extends TrenchDefense {
       for (const at of e.impacts) {
         this.rounds.fire(eye, at);
         this.pierce(eye, at, (far) => damageAt(def, far, 'body'));
+        this.graze(eye, at);
       }
     }
   }
@@ -612,13 +791,13 @@ export class TrenchWar extends TrenchDefense {
     if (this.seenT < grace || this.snipeT > 0) return;
     this.snipeT = every * (0.7 + this.dice() * 0.7);
     const eye = sim.eye(p);
-    const foes = this.fpv.alive.filter((f) => (f.kind === 'squad' || f.kind === 'nest') && Math.hypot(f.x - p.x, f.z - p.z) < range && !blocked({ x: f.x, y: f.y + 1.3, z: f.z }, eye, sim.solids));
+    const foes = this.fpv.alive.filter((f) => (f.kind === 'squad' || f.kind === 'nest') && !this.op?.blind(f) && Math.hypot(f.x - p.x, f.z - p.z) < range && !blocked({ x: f.x, y: f.y + 1.3, z: f.z }, eye, sim.solids));
     const f = foes[Math.floor(this.dice() * foes.length)];
     if (!f) return;
     const from = { x: f.x, y: f.y + 1.3, z: f.z };
     f.yaw = yawTo(p.x - f.x, p.z - f.z);
     f.shotAt = this.time;
-    const on = this.dice() < odds * (Math.hypot(p.vx, p.vz) > 3 ? 0.6 : 1) * (this.hmg.mounted ? HMG.shield : 1);
+    const on = this.dice() < odds * (Math.hypot(p.vx, p.vz) > 3 ? 0.6 : 1) * (this.hmg.mounted ? HMG.shield : 1) * sim.smoke.aim(from, eye);
     const miss = on ? 0 : 1.2;
     const to = { x: eye.x + (this.dice() - 0.5) * miss * 2, y: eye.y + miss * (0.3 + this.dice() * 0.5), z: eye.z + (this.dice() - 0.5) * miss };
     this.news.push({ t: 'snipe', from, to, hit: on });
@@ -724,6 +903,7 @@ export class TrenchWar extends TrenchDefense {
     const shot = sim.cast(eye, d, 'ally', HMG.range);
     const to = { x: shot.impact.x, y: shot.impact.y, z: shot.impact.z };
     this.rounds.fire(eye, to);
+    this.graze(eye, to);
     let hit: 'man' | 'down' | 'metal' | 'dirt' | null = this.pierce(eye, to, () => HMG.damage);
     if (!hit && shot.victim) {
       sim.damage(shot.victim, HMG.damage, p, shot.head, 'rifle', eye);
@@ -777,10 +957,12 @@ export class TrenchWar extends TrenchDefense {
         t.weak++;
         this.at.weakHits++;
       }
-      if (spot.track) t.stallT = TRACK.sec;
+      if (spot.track) this.cutTrack(t, WAR.track.hit[kind]);
       this.batter(t.foe, n);
       if (t.foe.hp <= 0) this.at.kills++;
+      else this.threaten(t);
     }
+    this.op?.bang(at, blast, 130);
     for (const f of this.fpv.alive) if (f.kind !== 'tank') {
       const far = Math.hypot(f.x - at.x, f.z - at.z);
       if (far < blast) this.batter(f, 120 * (1.15 - far / blast));
@@ -810,13 +992,17 @@ export class TrenchWar extends TrenchDefense {
     for (const e of sim.events) if (e.t === 'explosion' && !this.banged.has(e)) {
       this.banged.add(e);
       this.rush.blast(e, WAR.bang.grenade.r, WAR.bang.grenade.n, this.time);
+      this.op?.bang(e, WAR.bang.grenade.r, WAR.bang.grenade.n);
+      this.rush.noise(e, WAR.loud.bang);
     }
-    this.wear(this.rush.step(dt, this.time, p, [...this.props, ...this.tanks.map((t) => t.solid)], this.hmg.mounted));
+    this.fence();
+    this.wear(this.rush.step(dt, this.time, p, this.boxes, this.hmg.mounted));
     this.coverFire(dt);
     for (const e of this.rush.events.splice(0)) {
       this.news.push(e);
       if (e.t === 'lob') this.frags.push({ from: e.from, to: e.to, t: RUSH.frag.sec });
       if (e.t === 'volley') this.volley(sim, e.from);
+      if (e.t === 'rocket') this.foeRocket(sim, e.from);
     }
     for (const f of this.frags) if ((f.t -= dt) <= 0) this.fragAt(sim, f.to);
     for (let i = this.frags.length - 1; i >= 0; i--) if (this.frags[i]!.t <= 0) this.frags.splice(i, 1);
@@ -825,15 +1011,25 @@ export class TrenchWar extends TrenchDefense {
   private coverFire(dt: number): void {
     const { every, reach, odds } = WAR.cover;
     if ((this.coverT -= dt) > 0) return;
-    const list = this.rush.alive.filter((c) => c.z > -reach && c.mode !== 'leap');
+    // 달리는 전차 뒤에 붙은 호위는 차체에 가려 보이지 않는다
+    const list = this.rush.alive.filter((c) => c.z > -reach && c.mode !== 'leap' && c.order !== 'guard' && c.order !== 'reserve' && c.order !== 'escort');
     if (!list.length) return;
-    this.coverT = every * (0.7 + this.luck() * 0.6);
+    // 기본보다 많은 수비병은 그만큼 더 자주 쏜다
+    this.coverT = (every * (0.7 + this.luck() * 0.6)) / (1 + Math.max(0, this.garrison.count - WAR.garrison.count) * 0.04);
     const c: Charger = list[Math.floor(this.luck() * list.length)]!;
     const alive = this.mates.filter((q) => q.s.alive);
     const by = alive.length ? alive.reduce((a, b) => (Math.abs(a.s.x - c.x) <= Math.abs(b.s.x - c.x) ? a : b)).s : null;
-    const from = by && Math.abs(by.x - c.x) < 14 ? { x: by.x, y: DEPTH + 0.3, z: by.z } : { x: clamp(c.x + (this.luck() - 0.5) * 16, -62, 62), y: DEPTH + 0.3, z: 0 };
+    let from = by && Math.abs(by.x - c.x) < 14 ? { x: by.x, y: DEPTH + 0.3, z: by.z } : { x: clamp(c.x + (this.luck() - 0.5) * 16, -62, 62), y: DEPTH + 0.3, z: 0 };
     if (by) by.shotAt = this.time;
-    const on = this.luck() < odds * (0.55 + 0.15 * alive.length);
+    // 발판에 선 수비병이 있으면 그가 쏜다. 기관총 사수의 점사는 둘레의 적까지 숙이게 한다.
+    const g = this.garrison.shooter(c.x, c.z);
+    if (g) {
+      from = { x: g.x, y: g.y + Garrison.height(g) - 0.25, z: g.z };
+      [g.shotAt, g.yaw] = [this.time, yawTo(c.x - g.x, c.z - g.z)];
+      if (g.mind.role === 'mg') this.rush.herd.near(c.x, c.z, 5, (o) => suppress(o.mind, 0.22));
+    }
+    const aim = this.sim.smoke.aim(from, { x: c.x, y: c.y + 1, z: c.z });
+    const on = this.luck() < odds * (0.55 + 0.15 * alive.length) * aim;
     this.news.push({ t: 'cover', from, to: { x: c.x + (on ? 0 : 1.2), y: c.y + 1, z: c.z } });
     if (on) this.rush.hurt(c, 999, 'mate', this.time);
   }
@@ -843,7 +1039,7 @@ export class TrenchWar extends TrenchDefense {
     const { odds, hit } = RUSH.fire;
     const open = p.alive && !this.fpv.watching && this.exposed(p);
     const eye = sim.eye(p);
-    const on = open && this.luck() < odds * (this.hmg.mounted ? HMG.shield : 1) * (Math.hypot(p.vx, p.vz) > 3 ? 0.6 : 1) && !blocked(from, eye, sim.solids);
+    const on = open && this.luck() < odds * (this.op?.wrath ?? 1) * (this.hmg.mounted ? HMG.shield : 1) * (Math.hypot(p.vx, p.vz) > 3 ? 0.6 : 1) * sim.smoke.aim(from, eye) && !blocked(from, eye, sim.solids);
     const miss = on ? 0 : 1.4;
     const to = { x: eye.x + (this.luck() - 0.5) * miss * 2, y: eye.y + miss * (0.2 + this.luck() * 0.5), z: eye.z + (this.luck() - 0.5) * miss };
     this.news.push({ t: 'volleyhit', from, to, hit: on });
@@ -853,6 +1049,7 @@ export class TrenchWar extends TrenchDefense {
     const { blast, hit, line } = RUSH.frag;
     const p = sim.player;
     this.news.push({ t: 'frag', at });
+    this.garrison.blast(at, blast, hit * 1.4, this.time);
     this.wear(line);
     const far = Math.hypot(p.x - at.x, p.z - at.z);
     if (!p.alive || far >= blast || this.shelter(p) === 'roof' || blocked({ x: at.x, y: at.y + 0.4, z: at.z }, sim.eye(p), sim.solids)) return;
@@ -952,11 +1149,14 @@ export class TrenchWar extends TrenchDefense {
     this.news.push({ t: 'shell', at, foe: s.foe, deep });
     if (!deep) {
       this.dig(s.x, s.z, 1.5 + this.roll());
-      if (this.craters.length > 48) this.craters.shift();
+      if (this.craters.length > 48) this.fill();
     }
     if (s.foe && deep && !this.over) this.wear(WAR.shell.line);
     this.caught(sim, at, s.foe ? 1 : WAR.friendly, 'shell');
+    this.garrison.blast(at, WAR.shell.blast * 0.8, s.foe ? 90 : 60, this.time);
     if (s.foe) return;
+    this.op?.bang(at, WAR.call.blast, WAR.call.damage);
+    this.rush.noise(at, WAR.loud.bang);
     this.rush.blast(at, WAR.call.blast, WAR.call.damage * 1.2, this.time);
     for (const f of this.fpv.alive) {
       const n = salvoDamage(Math.hypot(f.x - at.x, f.z - at.z));
@@ -1030,6 +1230,13 @@ export class TrenchWar extends TrenchDefense {
     const now = Math.ceil(c.t);
     if (now < was && now > 0 && now <= 3) this.news.push({ t: 'count', n: now });
     if (c.t > 0) return;
+    // 뒤로 돌아간 때에는 포 대신 연막탄이 온다. 소리가 적을 깨우지 않는다.
+    if (this.op?.kind === 'flank') {
+      this.screen(c.at.x, c.at.z, FLANK.veil.r, FLANK.veil.life);
+      [b.called, b.cooldown] = [null, FLANK.veil.cooldown];
+      this.news.push({ t: 'screen', at: { ...c.at, y: DEPTH } });
+      return;
+    }
     const { shells, beat, spread, cooldown } = WAR.call;
     this.news.push({ t: 'salvo', at: c.at });
     for (let i = 0; i < shells; i++) {
@@ -1050,7 +1257,10 @@ export class TrenchWar extends TrenchDefense {
       const lane = lanes.find((l) => !this.tanks.some((t) => t.lane === l)) ?? this.reopen();
       const foe = this.addFoe('tank', lane, from, hp);
       const solid: Solid = { x0: lane - 1.5, x1: lane + 1.5, y0: DEPTH, y1: DEPTH + 2.2, z0: from - 2.9, z1: from + 2.9, mat: 'metal' };
-      this.tanks.push({ foe, lane, gunT: gun * (0.7 + i * 0.4), aimT: 0, aim: null, breached: false, downAt: -1, turret: Math.PI, stallT: 0, weak: 0, solid });
+      this.tanks.push({
+        foe, lane, gunT: gun * (0.7 + i * 0.4), aimT: 0, aim: null, breached: false, downAt: -1, turret: Math.PI, stallT: 0, weak: 0, solid,
+        trackHp: WAR.track.hp, mobilityKill: false, screens: WAR.screen.count, screenT: 0, screenAt: -99, mark: { id: foe.id, x: lane, z: from, still: false, kind: 'tank' }, wreck: [],
+      });
       this.walls.push(solid);
     }
     this.news.push({ t: 'armor', n });
@@ -1076,11 +1286,16 @@ export class TrenchWar extends TrenchDefense {
   private scrap(t: WarTank): void {
     const i = this.walls.indexOf(t.solid);
     if (i >= 0) this.walls.splice(i, 1);
+    this.bare(t.wreck);
   }
   private drive(sim: Sim, dt: number): void {
     const { tank } = WAR;
-    if (this.phase === 'armor' && this.sent < tank.waves.length && (!this.sent || this.armor.length <= 1) && (!this.sent || this.phaseT > 14)) this.muster(tank.waves[this.sent++]!);
+    if (!this.op && this.phase === 'armor' && this.sent < tank.waves.length && (!this.sent || this.armor.length <= 1) && (!this.sent || this.phaseT > 14)) {
+      this.muster(tank.waves[this.sent++]!);
+      if (this.sent > 1) this.rush.escort(WAR.guard.second, this.tanks.at(-1)!.mark);
+    }
     const p = sim.player;
+    this.marks.length = this.targets.length = 0;
     for (const t of this.tanks) {
       const { foe } = t;
       if (foe.hp <= 0) {
@@ -1088,9 +1303,17 @@ export class TrenchWar extends TrenchDefense {
         t.downAt = this.time;
         this.war.armor++;
         this.news.push({ t: 'tankdown', at: { x: foe.x, y: foe.y + 1.6, z: foe.z }, left: this.armor.length });
+        t.wreck = this.shade(t.solid);
         continue;
       }
       t.stallT = Math.max(0, t.stallT - dt);
+      t.screenT = Math.max(0, t.screenT - dt);
+      const halt = TrenchWar.stopAt(t.lane);
+      Object.assign(t.mark, { x: foe.x, z: foe.z, still: t.breached || immobilized(t) });
+      this.marks.push(t.mark);
+      // 매복한 대전차병은 참호 앞까지 온 전차만 노린다. 정면으로 오는 동안에는 옆이 보이지 않는다.
+      if (t.breached || t.mobilityKill) this.targets.push(t.mark);
+      if (foe.z > halt - WAR.screen.near && Math.hypot(foe.x - p.x, foe.z - p.z) < WAR.screen.near && this.at.weapon) this.threaten(t);
       // 포탑은 겨눈 쪽으로 천천히 돌고, 쏠 일이 없으면 가는 쪽을 본다
       t.turret = turnTo(t.turret, t.aim || this.time - foe.shotAt < 1.5 ? foe.yaw : Math.PI, tank.slew * dt);
       if (t.aim) {
@@ -1113,10 +1336,10 @@ export class TrenchWar extends TrenchDefense {
         }
         continue;
       }
-      const stop = TrenchWar.stopAt(t.lane);
+      const stop = halt;
       if (foe.z < stop) {
         // 궤도가 끊기면 그 자리에 선다. 포탑은 그대로 돈다.
-        if (t.stallT <= 0) {
+        if (!immobilized(t)) {
           foe.z = Math.min(stop, foe.z + tank.speed * dt);
           [t.solid.z0, t.solid.z1] = [foe.z - 2.9, foe.z + 2.9];
         }
@@ -1139,6 +1362,7 @@ export class TrenchWar extends TrenchDefense {
   /** 뒤의 아군 전차가 가까운 적 전차를 쏜다 */
   private support(dt: number): void {
     for (const a of this.allies) {
+      if (a.hp <= 0) continue;
       const t = this.armor.reduce<WarTank | null>((x, y) => (x && Math.hypot(x.foe.x - a.x, x.foe.z - a.z) <= Math.hypot(y.foe.x - a.x, y.foe.z - a.z) ? x : y), null);
       if (!t) continue;
       a.yaw = yawTo(t.foe.x - a.x, t.foe.z - a.z);
@@ -1146,11 +1370,302 @@ export class TrenchWar extends TrenchDefense {
       a.gunT = WAR.ally.gun * (0.8 + this.roll() * 0.5);
       a.shotAt = this.time;
       const far = Math.hypot(t.foe.x - a.x, t.foe.z - a.z);
-      const hit = this.roll() < clamp(1.05 - far / 85, 0.2, 0.7);
+      const hit = this.roll() < clamp(1.05 - far / 85, 0.2, 0.7) * this.sim.smoke.aim({ x: a.x, y: DEPTH + 1.75, z: a.z - 3 }, { x: t.foe.x, y: DEPTH + 1.5, z: t.foe.z });
       const to = { x: t.foe.x + (hit ? 0 : 3.5), y: DEPTH + (hit ? 1.5 : 0.1), z: t.foe.z + (hit ? 0 : 3) };
       this.news.push({ t: 'cannon', from: { x: a.x, y: DEPTH + 1.75, z: a.z - 3 }, to, foe: false, hit });
       if (hit) this.batter(t.foe, WAR.ally.damage);
     }
+  }
+
+  /* ---------- 전차 저지 ---------- */
+  /** 궤도를 깎는다. 맞을 때마다 잠시 멈추고, 내구도가 다하면 다시 움직이지 못한다. */
+  cutTrack(t: WarTank, n: number): void {
+    if (t.foe.hp <= 0) return;
+    t.stallT = TRACK.sec;
+    t.trackHp = Math.max(0, t.trackHp - n);
+    if (t.trackHp > 0 || t.mobilityKill) return;
+    t.mobilityKill = true;
+    this.news.push({ t: 'mobility', at: { x: t.foe.x, y: DEPTH + 0.5, z: t.foe.z } });
+  }
+  /** 위협받은 전차가 앞에 연막을 펼치고, 호위의 반이 옆으로 흩어져 사수를 찾는다 */
+  threaten(t: WarTank): boolean {
+    const { every, r, life } = WAR.screen;
+    if (t.foe.hp <= 0 || !t.screens || t.screenT > 0) return false;
+    t.screens--;
+    [t.screenT, t.screenAt] = [every, this.time];
+    const at = { x: t.foe.x, y: DEPTH, z: t.foe.z + 4.2 };
+    this.sim.smoke.add(at, r, life);
+    this.news.push({ t: 'screen', at });
+    this.rush.scatter(t.foe.id, this.me);
+    return true;
+  }
+  /** 매복한 아군 대전차병의 로켓. 옆과 궤도를 노리고, 연막 너머로는 빗나간다. */
+  private ambush(from: Vec3, id: number): void {
+    const t = this.armor.find((q) => q.foe.id === id);
+    if (!t) return;
+    const { odds, damage } = WAR.ambush;
+    const to = { x: t.foe.x, y: DEPTH + 0.6, z: t.foe.z };
+    const hit = this.grit() < odds * this.sim.smoke.aim(from, to);
+    let spot: string | null = null;
+    if (hit) {
+      const far = gap(to, from) || 1;
+      const q = spotOf({ x: (to.x - from.x) / far, y: 0, z: (to.z - from.z) / far }, Math.PI, 0.6);
+      spot = SPOT_NAME[q.zone] + (q.track ? ' · 궤도 파손' : '');
+      if (q.weak) t.weak++;
+      if (q.track) this.cutTrack(t, WAR.track.ambush);
+      this.batter(t.foe, damage * q.k);
+    } else to.z += 2.6;
+    this.news.push({ t: 'ambush', from, to, hit, spot, foe: false });
+    if (t.foe.hp > 0) this.threaten(t);
+  }
+  /** 적 대전차병도 같은 규칙으로 아군 전차의 약한 곳을 노린다 */
+  private foeRocket(sim: Sim, from: Vec3): void {
+    const a = this.allies.filter((q) => q.hp > 0).sort((x, y) => Math.hypot(x.x - from.x, x.z - from.z) - Math.hypot(y.x - from.x, y.z - from.z))[0];
+    if (!a) return;
+    const to = { x: a.x, y: DEPTH + 1, z: a.z };
+    const far = gap(to, from) || 1;
+    const hit = this.grit() < WAR.ambush.foe * sim.smoke.aim(from, to);
+    const q = spotOf({ x: (to.x - from.x) / far, y: 0, z: (to.z - from.z) / far }, a.yaw, 1);
+    if (hit) a.hp = Math.max(0, a.hp - WAR.ambush.foeDamage * q.k);
+    else to.x += 3;
+    this.news.push({ t: 'ambush', from, to, hit, spot: hit ? SPOT_NAME[q.zone] : null, foe: true });
+  }
+  /** 지뢰를 묻는다. 참호 안에서는 흙둑 너머 들판으로 밀어 놓는다. */
+  layMine(sim: Sim): Mine | null {
+    const p = sim.player;
+    if (!p.alive || this.over || !this.mines.left || this.mines.placing) return null;
+    let at: Vec3 | null = p.y > DEPTH - 0.2 ? reachSpot(p, sim.solids) : null;
+    if (!at) {
+      const d = forwardOf(p.yaw);
+      for (const far of WAR.mine.toss) {
+        const [x, z] = [p.x + d.x * far, p.z + d.z * far];
+        if (Math.abs(x) > 76 || Math.abs(z) > 53 || roomAt(x, z) < 0.6 || sim.solids.some((s) => x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1 && s.y1 > DEPTH + 0.1 && s.y0 < DEPTH + 1)) continue;
+        at = { x, y: DEPTH, z };
+        break;
+      }
+    }
+    const m = at && this.mines.place(at);
+    if (m) this.news.push({ t: 'mine', at: m, state: 'laid' });
+    return m;
+  }
+  private mineStep(dt: number): void {
+    if (!this.mines.mines.length) return;
+    for (const { t, mine } of this.mines.step(dt, this.marks)) {
+      this.news.push({ t: 'mine', at: { x: mine.x, y: mine.y, z: mine.z }, state: t });
+      if (t !== 'blast') continue;
+      const tank = this.armor.find((q) => Math.hypot(q.foe.x - mine.x, q.foe.z - mine.z) < MINE.trigger.tank);
+      if (tank) {
+        this.cutTrack(tank, WAR.track.hp);
+        this.batter(tank.foe, WAR.mine.damage);
+      }
+      this.rush.blast(mine, 3.4, 90, this.time);
+      this.rush.noise(mine, WAR.loud.bang);
+      this.caught(this.sim, mine, 0.6, 'shell');
+    }
+    for (let i = this.mines.mines.length - 1; i >= 0; i--) if (this.mines.mines[i]!.state === 'gone') this.mines.mines.splice(i, 1);
+  }
+
+  /* ---------- 수비병과 병사들의 판단 ---------- */
+  /** 들판에서 비켜 가야 할 것들. 배열 하나를 다시 쓴다. */
+  private fence(): void {
+    const { boxes, props, tanks } = this;
+    boxes.length = 0;
+    for (const s of props) boxes.push(s);
+    for (const t of tanks) boxes.push(t.solid);
+  }
+  /** 내 총성을 적이 듣고, 들판의 총성을 아군이 듣는다 */
+  private sweepEars(p: Soldier, dt: number): void {
+    if ((this.earT -= dt) > 0) return;
+    this.earT = 0.35;
+    if (this.time - p.shotAt < 0.4 || this.time - this.hmg.shotAt < 0.4) {
+      this.rush.noise(p, WAR.loud.shot);
+      for (const s of this.raiders) if (s.alive) hear(this.minds.get(s)!, s, p, WAR.loud.shot);
+    }
+    for (const c of this.rush.men) if (c.hp > 0 && this.time - c.shotAt < 0.4) {
+      this.garrison.noise(c, WAR.loud.shot);
+      for (const q of this.mates) if (q.s.alive) hear(this.minds.get(q.s)!, q.s, c, WAR.loud.shot);
+      break;
+    }
+  }
+  /** 내 탄이 스친 침투조는 숙인다 */
+  private graze(eye: Vec3, at: Vec3): void {
+    this.op?.shot(eye, at);
+    for (const s of this.raiders) {
+      if (!s.alive) continue;
+      const [dx, dz] = [at.x - eye.x, at.z - eye.z];
+      const k = clamp(((s.x - eye.x) * dx + (s.z - eye.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      if (Math.hypot(eye.x + dx * k - s.x, eye.z + dz * k - s.z) < 2) suppress(this.minds.get(s)!, 0.07);
+    }
+  }
+  /** 수비병: 포격이 걷히면 나와 막고, 총공세가 꺾이면 들판으로 나선다 */
+  private hold(sim: Sim, dt: number): void {
+    const { garrison, rush } = this;
+    const calm = this.op || this.phase === 'barrage' || this.phase === 'clear' ? this.lifted : this.entered;
+    if (!this.op && calm && this.phaseT > 0 && this.phase !== 'infiltrate' && garrison.count < 4 && !garrison.men.length) garrison.call(WAR.garrison.count, sim.player);
+    garrison.step(dt, this.time, sim.player, this.boxes);
+    for (const e of garrison.events) {
+      if (e.t === 'rocket') this.ambush(e.from, e.target);
+      else if (e.t === 'down') this.news.push({ t: 'guarddown', at: e.at, left: e.left });
+      else this.news.push(e);
+    }
+    garrison.events.length = 0;
+    if ((this.scuffleT -= dt) > 0) return;
+    const { every, reach, odds, hit, foe, foeHit } = WAR.scuffle;
+    this.scuffleT = every;
+    // 들판의 적은 몸을 내민 수비병도 쏜다
+    if (rush.count) {
+      const g = garrison.men[Math.floor(this.grit() * garrison.men.length)];
+      const c = g && Garrison.open(g) ? rush.herd.nearest(g.x, g.z, RUSH.fire.range, (q) => q.order !== 'guard' && q.order !== 'reserve' && q.mode !== 'leap') : null;
+      if (c) this.trade(sim, c, g!, WAR.garrison.trade * (1 + Math.min(1, rush.count / 20)), WAR.garrison.hit);
+    }
+    // 들판으로 나간 아군은 저마다 가장 가까운 적과 총격을 주고받는다
+    for (const g of garrison.men) {
+      if (g.hp <= 0 || g.order !== 'sortie' || g.y < DEPTH - 0.1 || this.grit() > WAR.sortie.rate) continue;
+      const c = rush.herd.nearest(g.x, g.z, WAR.sortie.reach);
+      if (c) this.reply(sim, g, c);
+    }
+    for (const s of this.raiders) {
+      if (!s.alive) continue;
+      const g = garrison.herd.nearest(s.x, s.z, reach, (q) => q.y < DEPTH - 0.3 && q.mode !== 'hide');
+      if (!g) continue;
+      if (this.grit() < odds) {
+        g.shotAt = this.time;
+        sim.damage(s, hit, this.mates.find((q) => q.s.alive)?.s ?? sim.player, false, 'rifle', g);
+      }
+      if (this.grit() < foe) garrison.hurt(g, foeHit, this.time);
+    }
+  }
+  /** 들판의 적 c가 아군 g를 쏜다. 연막 너머로는 잘 맞지 않는다. */
+  trade(sim: Sim, c: Charger, g: Guard, odds: number, n: number): boolean {
+    const from = { x: c.x, y: c.y + Rush.height(c) - 0.35, z: c.z };
+    const to = { x: g.x, y: g.y + Garrison.height(g) * 0.75, z: g.z };
+    c.shotAt = this.time;
+    const on = this.grit() < odds * sim.smoke.aim(from, to) * (g.mind.state === 'cover' ? 0.5 : 1);
+    suppress(g.mind, 0.16);
+    this.news.push({ t: 'snipe', from, to: on ? to : { ...to, x: to.x + 1 }, hit: false });
+    return on && this.garrison.hurt(g, n, this.time);
+  }
+  /** 들판의 아군 g가 적 c를 쏜다 */
+  private reply(sim: Sim, g: Guard, c: Charger): void {
+    const from = { x: g.x, y: g.y + Garrison.height(g) - 0.3, z: g.z };
+    const to = { x: c.x, y: c.y + 1, z: c.z };
+    [g.shotAt, g.yaw] = [this.time, yawTo(c.x - g.x, c.z - g.z)];
+    const on = this.grit() < WAR.sortie.odds * sim.smoke.aim(from, to) * (g.mode === 'field' ? 0.6 : 1);
+    this.news.push({ t: 'cover', from, to: on ? to : { ...to, x: to.x + 1.2 } });
+    if (on) this.rush.hurt(c, WAR.sortie.hit, 'rifle', this.time);
+    else suppress(c.mind, 0.14);
+    this.rush.noise(g, WAR.loud.shot);
+  }
+  /** 침투조와 전우도 같은 판단을 쓴다. 몸은 Sim이 움직이고, 여기서는 맡길 자리만 고른다. */
+  private ponder(dt: number): void {
+    for (const s of this.raiders) this.muse(s, dt, true);
+    for (const q of this.mates) this.muse(q.s, dt, false);
+    if (this.matesOrder === 'follow' && !this.hiding) for (const { s } of this.mates) {
+      if (!s.alive) continue;
+      const post = s.brain!.post!;
+      if (Math.hypot(post.x - this.me.x, post.z - this.me.z) > 3.5 && dugAt(this.me.x, this.me.z) && this.me.y > -0.5) s.brain!.post = { x: this.me.x, y: 0, z: this.me.z, r: 4 };
+    }
+  }
+  private muse(s: Soldier, dt: number, foe: boolean): void {
+    const m = this.minds.get(s);
+    if (!m) return;
+    if (!s.alive) {
+      if (m.state !== 'dead') {
+        m.state = 'dead';
+        this.folk.drop(s);
+      }
+      return;
+    }
+    if (m.state === 'dead') Object.assign(m, { state: 'advance', morale: 1, supp: 0, t: 0 });
+    this.folk.put(s);
+    const q = this.sense;
+    q.shielded = !astray(s.brain!.post!, s);
+    if (this.time - s.hurtAt < dt * 1.5) suppress(m, 0.3);
+    settle(m, dt, q.shielded);
+    if (!this.turns.take(m)) return;
+    q.hp = s.hp / 100;
+    q.cover = 0.6;
+    q.allies = q.firing = q.flank = 0;
+    q.seen = !!s.brain!.target && s.brain!.visible;
+    q.danger = this.peril(s.x, s.z, !foe);
+    this.folk.near(s.x, s.z, 9, (o) => {
+      if (o === s || o.team !== s.team) return;
+      q.allies++;
+      const st = this.minds.get(o)?.state;
+      if (st === 'cover' || st === 'suppress') q.firing++;
+    });
+    enter(m, !foe && this.hiding ? 'retreat' : decide(m, q));
+  }
+  /** 총공세의 마지막 파도까지 나왔으면 아군이 참호를 나서 되받아친다 */
+  private strikeBack(): void {
+    if (this.counter || this.phase !== 'clear' || !this.lifted || !this.rush.on || this.rush.wave.no < this.rush.wave.of || this.rush.count > 12) return;
+    this.counter = true;
+    const n = this.garrison.sortie(WAR.garrison.sortie, clamp(this.me.x, -58, 58), -36);
+    this.news.push({ t: 'counter', n });
+  }
+  /** 적 enemies명과 아군 allies명을 한꺼번에 들판과 참호에 세운다 (성능 실측용) */
+  stress(sim: Sim, enemies = 30, allies = 20): { enemies: number; allies: number } {
+    if (this.phaseT < 0) this.phaseT = 0;
+    if (!this.op && !this.entered) this.open(sim);
+    this.disband();
+    this.rush.clear();
+    this.garrison.clear();
+    const inside = Math.min(WAR.foot.count, Math.floor(enemies / 4));
+    if (inside) this.storm(sim, inside);
+    const n = enemies - this.raiders.length;
+    for (let i = 0; i < n; i++) this.rush.spawn(clamp(-58 + ((i + 0.5) / n) * 116, -62, 62), -32 - (i % 5) * 4.5, 'assault');
+    this.garrison.call(Math.max(0, allies - this.mates.filter((q) => q.s.alive).length), { x: 999, z: 999 });
+    return { enemies: this.crowd.raidersAlive, allies: this.crowd.alliesAlive };
+  }
+  private *heads(): Generator<Mind> {
+    for (const c of this.rush.men) yield c.mind;
+    for (const g of this.garrison.men) yield g.mind;
+    yield* this.minds.values();
+  }
+  /** 살아 있는 보병의 수와 이번 프레임에 생각한 수, 역할·상태의 요약 */
+  get crowd() {
+    return {
+      raidersAlive: this.rush.count + this.afoot, alliesAlive: this.garrison.count + this.mates.filter((q) => q.s.alive).length,
+      aiThinking: this.turns.thinking, aiTotal: this.turns.total, gridCompared: this.rush.herd.compared + this.garrison.herd.compared + this.folk.compared + this.rush.covers.grid.compared + this.garrison.covers.grid.compared, ai: aiReport(this.heads()),
+    };
+  }
+  /** 병사마다의 한 줄 요약 */
+  roster(): { id: string; side: 'ally' | 'enemy'; kind: string; role: string; state: string; order: string; morale: number; suppression: number; hp: number; x: number; z: number; alert: boolean }[] {
+    const r1 = (n: number): number => Math.round(n * 10) / 10;
+    const row = (id: string, side: 'ally' | 'enemy', kind: string, m: Mind, order: string, b: { hp: number; x: number; z: number }) => ({ id, side, kind, role: m.role, state: m.state, order, morale: Math.round(m.morale * 100) / 100, suppression: Math.round(m.supp * 100) / 100, hp: r1(b.hp), x: r1(b.x), z: r1(b.z), alert: m.alertT > 0 });
+    return [
+      ...this.rush.men.map((c) => row(`rush-${c.id}`, 'enemy', 'charger', c.mind, c.order, c)),
+      ...this.garrison.men.map((g) => row(`guard-${g.id}`, 'ally', 'garrison', g.mind, g.order, g)),
+      ...[...this.minds].map(([s, m]) => row(`sim-${s.id}`, s.team as 'ally' | 'enemy', s.team === 'ally' ? 'mate' : 'raider', m, s.team === 'ally' ? this.matesOrder : 'assault', s)),
+    ];
+  }
+  /* ---------- 작전이 쓰는 손 ---------- */
+  /** 그 자리에 연막을 깐다 */
+  screen(x: number, z: number, r: number, life: number): void {
+    this.sim.smoke.add({ x, y: DEPTH, z }, r, life);
+  }
+  /** 들판의 붙박이 보병을 치운다. 오가는 보초가 그 몫을 한다. */
+  thin(): void {
+    this.clearFoes('squad');
+  }
+  raise(s: Solid): void {
+    this.walls.push(s);
+    this.props.push(s);
+  }
+  /** 그 자리의 포진지를 잠재운다 */
+  silence(at: { x: number; z: number }): void {
+    for (const f of this.fpv.foes) if (f.kind === 'battery' && Math.hypot(f.x - at.x, f.z - at.z) < 4) this.batter(f, 999);
+  }
+  /** 폭약이 터진다 */
+  boom(sim: Sim, at: Vec3, r: number, n: number): void {
+    this.news.push({ t: 'boom', at });
+    this.rush.blast(at, r, n, this.time);
+    for (const f of this.fpv.alive) {
+      const far = Math.hypot(f.x - at.x, f.z - at.z);
+      if (far < r) this.batter(f, n * (1.1 - far / r));
+    }
+    this.op?.bang(at, r, n);
+    this.caught(sim, at, 0.8, 'shell');
   }
 
   /* ---------- 침투 보병 ---------- */
@@ -1171,6 +1686,7 @@ export class TrenchWar extends TrenchDefense {
       this.stand(b, at.x, at.z, 3, Math.min(b.brain!.skill, WAR.foot.skill));
       b.yaw = yawTo(sim.player.x - at.x, sim.player.z - at.z);
       this.bounds.set(b, { wait: 0, held: i >= n / 2 });
+      this.minds.set(b, makeMind(roleOf(i), this.turns.phase(i)));
     });
     this.postT = 0;
     this.news.push({ t: 'raiders', n: bodies.length });
@@ -1203,9 +1719,18 @@ export class TrenchWar extends TrenchDefense {
       const at = pathOf(s.x, s.z).s;
       const left = me - at;
       // 닿으면 멈춰 살핀 뒤 다음 자리로 뛴다. 못 닿고 끼어도 넷 가운데 하나의 빠르기로 시계가 가서 끝내 움직인다.
-      b.wait += (astray(s.brain!.post!, s) ? 0.25 : 1) * (foot.post / 4);
+      // 제압된 이는 더 오래 엎드려 있고, 동료가 쏘아 주면 먼저 뛴다
+      const mind = this.minds.get(s)!.state;
+      const pace = mind === 'retreat' ? 0.5 : mind === 'suppress' ? 0.8 : mind === 'bound' ? 1.25 : 1;
+      b.wait += (astray(s.brain!.post!, s) ? 0.25 : pace) * (foot.post / 4);
       if (b.wait < foot.halt * (0.7 + (s.id % 4) * 0.2)) continue;
       b.wait = 0;
+      if (mind === 'retreat') {
+        // 크게 다친 이는 한 모퉁이 물러나 숨을 고른다
+        s.brain!.post = { ...pathAt(clamp(at - Math.sign(left) * foot.bound, 2, PATH - 2)), y: 0, r: 1.8 };
+        s.brain!.repathT = 0;
+        continue;
+      }
       // 코앞까지 왔는데 보이지 않으면 숨은 엄폐호 안까지 들이친다
       const near = Math.abs(left) <= foot.close + 2.5;
       s.brain!.post = near ? { x: sim.player.x, y: 0, z: sim.player.z, r: 3.2 } : { ...pathAt(at + Math.sign(left) * Math.min(foot.bound, Math.abs(left) - foot.close)), y: 0, r: 1.8 };
@@ -1227,6 +1752,9 @@ export class TrenchWar extends TrenchDefense {
   }
   /** 결과 카드에 적을 까닭 */
   get reason(): string {
+    if (this.op && this.done) return this.op.won;
+    if (this.op?.why) return this.op.why;
+    if (this.op && this.why === 'down') return this.op.kind === 'flank' ? '적 뒤에서 쓰러졌습니다. 보초의 시야를 피해 몸을 낮추세요.' : '쓰러졌습니다. 연막과 구덩이를 따라 움직이세요.';
     return this.done ? '다섯 국면을 모두 막고 참호선을 지켰습니다.' : this.why === 'line' ? '참호선이 무너졌습니다. 돌격은 기관총으로, 전차는 대전차 무기로 막으세요.' : '쓰러졌습니다. 휘슬이 들리면 덮개 밑으로 숨으세요.';
   }
   /** 대피와 기관총, 대전차 무기, 돌격의 지금 모습 */
@@ -1252,8 +1780,11 @@ export class TrenchWar extends TrenchDefense {
       mates: this.mates.filter((q) => q.s.alive).length,
       shells: this.shells.length, foeShells: this.shells.filter((s) => s.foe).length, craters: this.craters.length,
       strike: { left, cooldown: r1(cooldown), called: called && { x: r1(called.at.x), z: r1(called.at.z), eta: r1(called.t), bearing: Math.round(called.bearing), dist: r1(called.dist) } },
-      tanks: this.tanks.map((t) => ({ id: t.foe.id, x: r1(t.foe.x), z: r1(t.foe.z), hp: r1(t.foe.hp), breached: t.breached, aiming: !!t.aim, allegiance: 'enemy' as const, turret: Math.round(t.turret * 100) / 100, weakHits: t.weak, stalled: t.stallT > 0 })),
-      allyTanks: [{ x: PARKED[0].x, z: PARKED[0].z, hp: r1(Math.max(0, this.tank.hp)), allegiance: 'ally' as const }, ...this.allies.map((a) => ({ x: a.x, z: a.z, hp: 100, allegiance: 'ally' as const }))],
+      tactic: this.tactic, stage: this.stage.id, stageNo: this.stage.no, stages: this.stage.of, stageName: this.stage.name, objective: this.objective, score: this.score, counter: this.counter,
+      ...this.crowd, mines: { left: this.mines.left, laid: this.mines.mines.filter((q) => q.state === 'placing' || q.state === 'armed').length }, matesOrder: this.matesOrder,
+      ...this.op?.report(),
+      tanks: this.tanks.map((t) => ({ immobilized: t.foe.hp > 0 && immobilized(t), mobilityKill: t.mobilityKill, trackHp: r1(t.trackHp), smoke: this.time - t.screenAt < WAR.screen.life, smokeLeft: t.screens, escort: this.rush.escorts(t.foe.id), id: t.foe.id, x: r1(t.foe.x), z: r1(t.foe.z), hp: r1(t.foe.hp), breached: t.breached, aiming: !!t.aim, allegiance: 'enemy' as const, turret: Math.round(t.turret * 100) / 100, weakHits: t.weak, stalled: t.stallT > 0 })),
+      allyTanks: [{ x: PARKED[0].x, z: PARKED[0].z, hp: r1(Math.max(0, this.tank.hp)), allegiance: 'ally' as const }, ...this.allies.map((a) => ({ x: a.x, z: a.z, hp: r1(a.hp), allegiance: 'ally' as const }))],
       ...this.armsReport(p),
       raiders: this.raiders.map((s) => ({ id: s.id, x: r1(s.x), z: r1(s.z), hp: r1(s.hp), alive: s.alive, dist: r1(gap(s, p)) })), batteries: this.guns, ...this.war,
     };

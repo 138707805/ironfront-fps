@@ -128,7 +128,7 @@ export class Room {
     const rate = countRate(who, now);
     if (rate === 'close') return this.drop(ws, CLOSE.rate, 'rate');
     if (rate === 'drop') return who.n === RULES.rateDrop + 1 ? this.say(ws, encode({ t: 'error', code: 'rate' })) : undefined;
-    if (typeof message !== 'string' || new TextEncoder().encode(message).length > RULES.maxBytes) return;
+    if (typeof message !== 'string' || new TextEncoder().encode(message).length > (message.startsWith('{"t":"world"') ? RULES.worldBytes : RULES.maxBytes)) return;
     const msg = validateMsg(message);
     if (!msg) return this.say(ws, encode({ t: 'error', code: 'bad_msg' }));
     const was = who.id;

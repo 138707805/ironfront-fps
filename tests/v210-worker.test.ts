@@ -157,7 +157,7 @@ async function battle(n = 2): Promise<{ code: string; s: Sock[]; h: House }> {
 describe('HTTP', () => {
   it.each(['/', '/health'])('GET %s는 살아 있음을 알린다', async (p) => {
     const r = await hit(p);
-    expect([r.status, r.body]).toEqual([200, { ok: true, service: 'ironfront-mp', v: '0.21.0' }]);
+    expect([r.status, r.body]).toEqual([200, { ok: true, service: 'ironfront-mp', v: '0.31.0' }]);
     expect(r.headers.get('Access-Control-Allow-Origin')).toBe('*');
     expect(r.headers.get('Content-Type')).toContain('application/json');
   });

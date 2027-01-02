@@ -1,3 +1,4 @@
+import type { ArcId, Blow, Camp, Mark, World } from './camp';
 import type { CoopId } from './coop';
 import type { GunId } from './loadout';
 import type { MapId } from './maps2';
@@ -39,6 +40,8 @@ export interface PlayerInfo {
   /** 협동 캠페인에만 있다: 살려 낸 횟수와 부순 전차의 수 */
   revives?: number;
   wrecks?: number;
+  /** 실제 캠페인을 함께 깨는 방에만 있다: 포탑·전차·조종석에 앉아 있는지 */
+  v?: boolean;
 }
 export interface RoomInfo {
   code: string;
@@ -59,10 +62,12 @@ export interface RoomInfo {
   op?: OpId;
   /** 방장이 고른 협동 작전. op과는 함께 있지 않고, 있으면 모두 0번 팀이다. */
   coop?: CoopId;
+  /** 방장이 고른 실제 캠페인의 막. 있으면 모두 0번 팀이다. */
+  camp?: Camp;
 }
 /** [id, x, z, yaw, pitch, hp, alive, kills] */
 export type SnapRow = [id: string, x: number, z: number, yaw: number, pitch: number, hp: number, alive: 0 | 1, kills: number];
-/** 스냅샷의 players와 같은 차례로 붙는 줄. flags: 1 앉음, 2 조준, 4 질주. gun: GUN_IDS의 번호. */
+/** 스냅샷의 players와 같은 차례로 붙는 줄. flags: 1 앉음, 2 조준, 4 질주, 8 자리에 앉음. gun: GUN_IDS의 번호. */
 export type MoreRow = [y: number, flags: number, gun: number];
 /** 아래 셋은 전술 모드 방의 스냅샷에만 붙는다. state: 0 쓰러짐, 1 살아 있음, 2 낙하산 */
 export type BotRow = [id: string, x: number, z: number, yaw: number, hp: number, state: 0 | 1 | 2, y: number];
@@ -89,6 +94,12 @@ export interface GoalInfo {
   revive?: number[];
   gone?: number[];
 }
+/** 실제 캠페인 방의 스냅샷에 붙는다: 지금 국면, 살려 낸 횟수, 살릴 수 있는 사람과 때를 놓친 사람의 id */
+export interface CampSnap extends Omit<Mark, 'act'> {
+  revives: number;
+  revive: string[];
+  gone: string[];
+}
 /** 쏘거나 던진 순간의 발 자리와 겨눈 쪽 */
 export interface Aim {
   x: number;
@@ -109,7 +120,7 @@ export interface AmmoInfo {
 
 export type ClientMsg =
   | { t: 'join'; name: string; token?: string }
-  | { t: 'state'; x: number; z: number; yaw: number; pitch: number; y?: number; c?: boolean; a?: boolean; s?: boolean }
+  | { t: 'state'; x: number; z: number; yaw: number; pitch: number; y?: number; c?: boolean; a?: boolean; s?: boolean; life?: number; v?: boolean }
   | { t: 'fire'; dx: number; dy: number; dz: number }
   | { t: 'hit'; to: string; dmg: number }
   | { t: 'respawn' }
@@ -140,10 +151,20 @@ export type ClientMsg =
   /** 곁에 쓰러진 동료를 살린다 */
   | { t: 'revive'; to: string }
   /** 끝난 작전에서 다음 작전으로 */
-  | { t: 'next' };
+  | { t: 'next' }
+  /** 아래는 실제 캠페인 방의 것이다. 방장이 로비에서 전역과 막을 고르고, none이면 맵 방으로 돌아간다. */
+  | { t: 'camp'; arc: ArcId | 'none'; act: number }
+  /** 앞장선 사람의 전장 */
+  | ({ t: 'world'; w: World } & Mark)
+  /** 동료가 앞장선 사람의 적을 맞혔다 */
+  | { t: 'foe'; hits: Blow[] }
+  /** 내가 쓰러졌다 */
+  | { t: 'fell' }
+  /** 앞장선 사람의 막이 끝났다 */
+  | { t: 'verdict'; win: boolean };
 export type ServerMsg =
   | { t: 'welcome'; you: { id: string; token: string; name: string; team: TeamNo; slot: number }; room: RoomInfo; players: PlayerInfo[]; seq: number; ammo?: AmmoInfo }
-  | { t: 'snap'; seq: number; ts: number; players: SnapRow[]; more?: MoreRow[]; bots?: BotRow[]; tanks?: TankRow[]; obj?: GoalInfo }
+  | { t: 'snap'; seq: number; ts: number; players: SnapRow[]; more?: MoreRow[]; bots?: BotRow[]; tanks?: TankRow[]; obj?: GoalInfo; camp?: CampSnap }
   /** 새로 온 사람이거나, 이미 있던 사람의 연결·팀이 바뀐 것이다 */
   | { t: 'joined'; player: PlayerInfo }
   | { t: 'left'; id: string }
@@ -152,7 +173,7 @@ export type ServerMsg =
   | { t: 'hit'; by: string; to: string; dmg: number; hp: number; w?: WarCause; hs?: true }
   | { t: 'down'; id: string; by: string; w?: WarCause; hs?: true }
   | { t: 'respawn'; id: string; x: number; z: number }
-  | ({ t: 'phase' } & Pick<RoomInfo, 'phase' | 'scores' | 'countdown' | 'roundEnd' | 'ts' | 'map' | 'op' | 'coop'>)
+  | ({ t: 'phase' } & Pick<RoomInfo, 'phase' | 'scores' | 'countdown' | 'roundEnd' | 'ts' | 'map' | 'op' | 'coop' | 'camp'>)
   | { t: 'end'; scores: [number, number]; winner: TeamNo | null }
   | { t: 'pong'; c: number; pings: [id: string, ms: number][] }
   | { t: 'error'; code: ErrorCode }
@@ -173,7 +194,10 @@ export type ServerMsg =
   | { t: 'order'; team: TeamNo; by: string; order: Order }
   /** 아래는 협동 캠페인에만 온다: 동료가 일어났다, 다음 단계가 시작됐다(stage는 0부터) */
   | { t: 'revived'; id: string; by: string; hp: number; x: number; z: number }
-  | { t: 'coopstage'; stage: number; name: string; total: number };
+  | { t: 'coopstage'; stage: number; name: string; total: number }
+  /** 아래는 실제 캠페인 방에만 온다 */
+  | ({ t: 'world'; by: string; w: World } & Mark)
+  | { t: 'foe'; by: string; hits: Blow[] };
 
 export const encode = (m: ClientMsg | ServerMsg): string => JSON.stringify(m);
 /** 서버의 글을 푼다. 서버를 믿으므로 꼴만 본다. */

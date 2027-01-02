@@ -110,7 +110,7 @@ describe('손가락 크기', () => {
 });
 
 describe('이어 붙인 곳', () => {
-  it('멀티플레이가 열려 있으면 혼자 하는 루프가 쉰다', () => expect(game).toContain('if (raw <= 0 || this.mp.active) return;'));
+  it('멀티플레이가 열려 있으면 혼자 하는 루프가 쉰다', () => expect(game).toContain('if (raw <= 0 || (this.mp.active && !this.mp.field)) return;'));
   it('커서 잠금은 자기 캔버스의 것만 푼다', () => expect(game).toContain("this.phase !== 'playing' && document.pointerLockElement === canvas"));
   it('getState에 mp가 있고 예전 것도 있다', () => {
     expect(game).toMatch(/\n {6}mp: this\.mp\.state\(\),/);
@@ -207,7 +207,7 @@ describe('쓰지 않는 말과 바깥 주소', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면과 서버의 판 번호가 0.21.0이다', () => expect([APP_VERSION, VERSION]).toEqual(['0.30.0', '0.21.0']));
+  it('화면과 서버의 판 번호가 맞다', () => expect([APP_VERSION, VERSION]).toEqual(['0.31.0', '0.31.0']));
   it('새 절은 하나고 맨 끝에 있다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);
     expect(section.length).toBeGreaterThan(3000);

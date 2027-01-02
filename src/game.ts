@@ -50,7 +50,7 @@ import { CampaignUi, JOURNAL_TABS, type JournalTab } from './ui/campaign';
 import type { CampaignTab } from './ui/campaign12';
 import { Hud } from './ui/hud';
 import { Panels } from './ui/panels';
-import { hudLayout, hudReport, RotateTip } from './ui/hudsafe';
+import { hudLayout, hudReport, RotateTip, Solids } from './ui/hudsafe';
 import { tap } from './ui/tap';
 import { StoryUi } from './ui/story';
 import { TitleUi } from './ui/title';
@@ -66,7 +66,9 @@ import { isSky, STAGES10 } from './core/campaign10';
 import { buildBunker, type DoorDir } from './core/cqb';
 import { CARRIER_OP, PHASES, type ModernPhase, type Threat } from './core/modern';
 import { isOp } from './core/special';
+import { Perf } from './core/perf';
 import type { Reaction } from './core/trench';
+import { isTactic } from './core/trenchops';
 import { buildCrossroads, type ArmorZone } from './core/antitank';
 import type { SlatPart, SlatState } from './core/atslat';
 import { buildDepot } from './core/depotmap';
@@ -87,7 +89,9 @@ import { inView, markersOf, scan, toScreen, type Dot, type Marker, type Pip } fr
 import { cycleThrowable, isThrowable, THROWABLES, WHEEL_SEC, type ThrowableId } from './core/throwables';
 import { r2 } from './missions/base';
 import type { CqbFront } from './missions/cqb';
-import { COOP_IDS } from './mp/coop';
+import { CampaignField } from './campaignfield';
+import { fullscreen } from './fullscreen';
+import type { ArcId } from './mp/camp';
 import { MpSession } from './mp/session';
 import { JammerView, LAMP_Y } from './view/jammers';
 import { gearColors, SoldierView } from './view/soldiers';
@@ -107,6 +111,8 @@ const HARD: readonly Mode[] = ['city', 'bunker', 'crossroads', 'depot'];
 const MAX_DPR = 1.5;
 /** 해상도를 되돌려 올리는 횟수 제한: 올림↔내림이 반복되며 출렁이는 것을 막는다 */
 const MAX_RAISES = 3;
+/** 많이 밀릴 때 내려갈 수 있는 가장 낮은 해상도 배율 */
+const DEEP_DPR = 0.6;
 /** 이 간격(초) 안에 이어 쏘면 같은 연사로 보고 반동 패턴을 이어 간다 */
 const BURST_GAP = 0.35;
 /** 장비 설정을 만지는 동안 부활을 붙잡아 두는 남은 시간(초) */
@@ -149,6 +155,7 @@ const v2 = new THREE.Vector3();
 const sunUv = new THREE.Vector2();
 const right = new THREE.Vector3();
 const q1 = new THREE.Quaternion();
+const m1 = new THREE.Matrix4();
 const tint = new THREE.Color();
 const SMOKE_CAN = 0xdfe6ea;
 const eul = new THREE.Euler();
@@ -263,6 +270,7 @@ export class Game {
   private wheelT = 0;
   /** 그림자 패스까지 포함한 프레임의 렌더 통계 */
   private stats = { drawCalls: 0, triangles: 0 };
+  private readonly perfLog = new Perf();
   private readonly gl: GlGuard;
   readonly post: Post;
   /** 막이 정하는 화면 톤. null이면 하늘의 것. */
@@ -347,7 +355,8 @@ export class Game {
     this.input = new Input(canvas, {
       playing: () => this.phase === 'playing' && !this.panels.equipping && !this.cinema && !this.cut,
       fighting: () => this.phase === 'playing',
-      grab: () => void (this.phase === 'playing' && this.keylock.hold()),
+      // 동료가 시작한 판은 손으로 누른 때가 아니다: 거절될 것을 묻지 않는다
+      grab: () => void (this.phase === 'playing' && navigator.userActivation?.isActive !== false && this.keylock.hold()),
       seated: () => this.manned || this.six.airdrop.mounted || this.six.ops.trench.piloting,
       zoom: () => Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((fitFov(BASE_FOV, this.camera.aspect) * Math.PI) / 360),
       pause: () => this.pause(),
@@ -385,6 +394,8 @@ export class Game {
         // 마당이 바꿔 둔 하늘을 되돌린다
         if (!on) this.light();
       },
+      field: new CampaignField(this),
+      title: () => this.toTitle(),
     });
     this.back = new BackGuard({
       kind: () => this.backKind(),
@@ -403,7 +414,7 @@ export class Game {
       },
       guard: () => this.campaign.guard(),
       lobby: () => this.mp.open(),
-      coop: () => this.mp.state()?.map != null && (this.mp.state()!.coop !== null || this.mp.debug.coop(COOP_IDS[0]!)),
+      coop: () => this.mp.offer(),
     });
     this.bindButtons();
     this.back.install();
@@ -526,7 +537,7 @@ export class Game {
     on('play', () => this.startMatch());
     on('again', () => {
       const { act } = this.sim;
-      if (this.six.active) return void this.six.retry();
+      if (this.six.active) return void (this.mp.proceed() || this.six.retry());
       if (!act) return this.startMatch();
       if (!this.report!.win) return this.startAct(act, true);
       this.toTitle();
@@ -978,14 +989,15 @@ export class Game {
   }
   /** 일시정지에서: 지금 판을 처음부터 다시 연다 */
   private restart(): void {
-    if (this.phase !== 'paused' || this.six.restart()) return;
+    // 함께 깨는 판은 혼자 되돌릴 수 없다
+    if (this.phase !== 'paused' || this.mp.field || this.six.restart()) return;
     if (this.tide.active) this.tide.start();
     else this.startMatch(this.mode, this.sim.act);
   }
   /* ---------- 뒤로가기 가드(back.ts) ---------- */
   /** 지금 뒤로가기가 왔을 때 어느 화면인지 */
   private backKind(): BackKind {
-    if (this.mp.active) {
+    if (this.mp.active && !this.mp.field) {
       const s = this.mp.state();
       if (s?.battle) return (document.getElementById('mp-pause') as HTMLDialogElement | null)?.open ? 'mp-paused' : 'mp-battle';
       return 'mp-lobby';
@@ -1026,6 +1038,9 @@ export class Game {
   }
   toTitle(): void {
     void this.keylock.free();
+    // 함께 깨던 전장에서 나가면 방에서도 나간다. close가 전장을 접은 뒤 여기로 다시 온다.
+    if (this.mp.field) return this.mp.close();
+    this.mp.solo = null;
     this.six.leave();
     this.tide.leave();
     this.landing.reset();
@@ -1098,13 +1113,16 @@ export class Game {
   private adapt(dt: number): void {
     this.fps = lerp(this.fps, 1 / Math.max(dt, 1e-3), 0.06);
     const max = Math.min(devicePixelRatio, MAX_DPR);
-    this.slow = dt > 1 / 48 ? this.slow + 1 : Math.max(0, this.slow - 1);
+    // 느린 프레임은 그 길이만큼 센다. 많이 밀릴수록 빨리 낮춘다.
+    this.slow = dt > 1 / 48 ? this.slow + Math.min(6, dt * 60) : Math.max(0, this.slow - 1);
     this.fast = dt < 1 / 57 ? this.fast + 1 : 0;
     let next = this.dpr;
-    if (this.slow > 30) next = Math.max(Math.min(1, max * 0.7), this.dpr - 0.15);
-    else if (this.fast > 420 && this.dpr < max && this.raises < MAX_RAISES) {
+    const floor = Math.min(1, max * 0.7);
+    // 초당 스물네 장도 못 그리면 선명함보다 부드러움이 먼저다. 그렇게 내린 몫은 횟수를 세지 않고 되돌린다.
+    if (this.slow > 30) next = Math.max(this.fps < 24 ? Math.min(floor, DEEP_DPR) : Math.min(floor, this.dpr), this.dpr - 0.15);
+    else if (this.fast > 420 && this.dpr < max && (this.raises < MAX_RAISES || this.dpr < floor)) {
+      if (this.dpr >= floor) this.raises++;
       next = Math.min(max, this.dpr + 0.15);
-      this.raises++;
     }
     else return;
     this.slow = this.fast = 0;
@@ -1127,11 +1145,14 @@ export class Game {
     const raw = (t - this.last) / 1000;
     this.last = t;
     // 멀티플레이가 열려 있는 동안에는 뒤의 전장을 그리지 않는다
-    if (raw <= 0 || this.mp.active) return;
+    if (raw <= 0 || (this.mp.active && !this.mp.field)) return;
+    Solids.beat++;
     this.adapt(raw);
+    const began = performance.now();
     const paused = this.phase === 'paused';
     const step = Math.min(raw, 0.25);
-    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) * this.bunker.tempo * this.landing.tempo : step;
+    // 동료가 있으면 내가 멈춰도 전장은 흐른다
+    const dt = paused ? (this.mp.link.company ? step : 0) : this.phase === 'playing' ? this.hitstop.step(step) * this.bunker.tempo * this.landing.tempo : step;
     this.frameNo++;
     if (this.phase === 'briefing') {
       this.briefing.step(dt);
@@ -1147,6 +1168,7 @@ export class Game {
       if (this.ropefront.step(step)) this.beginRopeAssault();
     }
     if (dt) this.airlift.step(dt);
+    if (this.mp.field) this.mp.link.before(dt);
     if (dt) tide.step(dt);
     if (dt) this.six.step(dt);
     this.input.taps.clear();
@@ -1177,6 +1199,7 @@ export class Game {
       sim.events.length = 0;
       this.landfall.tell();
     }
+    if (this.mp.field) this.mp.link.after(dt);
     if (dt) this.beach.step(dt);
     if (dt && !this.cinema && this.phase === 'playing') this.transmit();
     if (landing.active) this.landfall.camera(dt);
@@ -1188,6 +1211,7 @@ export class Game {
     else if (this.phase === 'briefing') this.flyover();
     else this.cinematic(dt);
     this.camera.updateMatrixWorld();
+    this.mp.draw();
     tide.draw(dt);
     (six.seat ?? six.sky)?.draw(dt, this.phase === 'playing' && !six.cut);
     this.tip.update(dt, this.phase === 'playing' && !six.cut);
@@ -1220,7 +1244,11 @@ export class Game {
     if (!this.onFoot) this.showArms(false);
     this.fx.landings(sim.demo ? [] : sim.grenades, sim.time);
     if (dt) this.fx.flames(sim.fire.zones, dt);
-    if (this.phase === 'playing') this.sound.burning(manned ? this.six.air.front.blaze : Math.max(0, ...sim.fire.zones.map((q) => 1 - Math.hypot(q.x - this.camera.position.x, q.z - this.camera.position.z) / 45)));
+    if (this.phase === 'playing') {
+      let near = 0;
+      for (const q of sim.fire.zones) near = Math.max(near, 1 - Math.hypot(q.x - this.camera.position.x, q.z - this.camera.position.z) / 45);
+      this.sound.burning(manned ? this.six.air.front.blaze : near);
+    }
     this.fx.update(dt, this.camera, h);
     // 함포와 대공포에 앉은 동안에는 멈춰 선 보병들을 그리지 않는다
     this.troops.group.visible = this.tactics.mesh.visible = !manned;
@@ -1229,14 +1257,11 @@ export class Game {
     this.tactics.update(sim);
     this.relays.update(sim.jammers);
     // 던진 것은 모두 한 묶음으로 그리고 색만 다르다. 바닥에 닿은 연막탄에서는 가스가 새기 시작한다.
-    const paint = (list: readonly (Vec3 & { landed?: boolean })[], hex: number) => list.map((g) => [g, hex] as const);
-    const thrown = [...paint(sim.grenades, 0x55703a), ...paint(sim.smoke.cans, SMOKE_CAN), ...paint(sim.flash.cans, 0x3f7fd0), ...paint(sim.fire.cans, 0xd0561e)].slice(-16);
-    thrown.forEach(([g, hex], i) => {
-      this.nades.setMatrixAt(i, new THREE.Matrix4().makeTranslation(g.x, g.y, g.z));
-      this.nades.setColorAt(i, tint.setHex(hex));
-      if (hex === SMOKE_CAN && g.landed && dt) this.fx.emit({ x: g.x, y: g.y + 0.1, z: g.z, vx: Math.random() - 0.5, vy: 1.2, vz: Math.random() - 0.5, life: 0.7, size: 0.18, grow: 1.6, color: 0xe4e6e8, alpha: 0.4, drag: 2 });
-    });
-    this.nades.count = thrown.length;
+    this.nades.count = 0;
+    this.lob(sim.fire.cans, 0xd0561e, dt);
+    this.lob(sim.flash.cans, 0x3f7fd0, dt);
+    this.lob(sim.smoke.cans, SMOKE_CAN, dt);
+    this.lob(sim.grenades, 0x55703a, dt);
     this.nades.visible = this.nades.count > 0;
     this.nades.instanceMatrix.needsUpdate = this.nades.instanceColor!.needsUpdate = true;
     this.smoke.update(sim.smoke, sim.solids, this.camera, this.world.time.value, dt);
@@ -1277,6 +1302,30 @@ export class Game {
     if (this.frameNo % 2 === 1) this.stats = { drawCalls: r.info.render.calls, triangles: r.info.render.triangles };
     // 후처리의 셰이더가 깨졌으면 장면을 그린 그대로 내보낸다
     if (this.gl.mend(this.world.scene, this.vm.scene)) this.post.enabled = false;
+    this.perfLog.add(raw * 1000, performance.now() - began);
+  }
+  /** 날아가는 것들을 한 묶음의 뒤에 잇는다. 자리가 차면 그만둔다. */
+  private lob(list: readonly (Vec3 & { landed?: boolean })[], hex: number, dt: number): void {
+    const { nades } = this;
+    for (const g of list) {
+      if (nades.count >= nades.instanceMatrix.count) return;
+      nades.setMatrixAt(nades.count, m1.makeTranslation(g.x, g.y, g.z));
+      nades.setColorAt(nades.count++, tint.setHex(hex));
+      if (hex === SMOKE_CAN && g.landed && dt) this.fx.emit({ x: g.x, y: g.y + 0.1, z: g.z, vx: Math.random() - 0.5, vy: 1.2, vz: Math.random() - 0.5, life: 0.7, size: 0.18, grow: 1.6, color: 0xe4e6e8, alpha: 0.4, drag: 2 });
+    }
+  }
+  /** 최근 2초의 프레임 시간과 그리기 수, 그리고 지금 생각하는 병사와 인스턴스의 수 */
+  perf() {
+    let [instances, pooled] = [0, 0];
+    this.world.scene.traverseVisible((o) => {
+      if (o instanceof THREE.InstancedMesh) instances += o.count;
+    });
+    this.world.scene.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) pooled += o.instanceMatrix.count;
+    });
+    const war = this.six.ops.trench.live?.crowd;
+    const bots = this.sim.soldiers.filter((s) => s.brain && s.alive).length;
+    return { ...this.perfLog.read(), ...this.stats, aiThinkingThisFrame: war?.aiThinking ?? bots, aiTotal: war?.aiTotal ?? bots, pooled, instances };
   }
 
   /** 조준 보조: 원뿔 안의 적 쪽으로 시점을 아주 조금 당긴다. 감속은 입력 쪽에서 적용된다. */
@@ -1951,6 +2000,7 @@ export class Game {
       title: this.title.state(),
       /** 방 코드 멀티플레이. 창이 닫혀 있으면 null. */
       mp: this.mp.state(),
+      fullscreen: fullscreen.state(),
       landing: { ...this.landing.state(), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT, rush: this.boat.rushState() },
       landingAct: this.boat.act.state(),
       /** 접안 시네마틱(cinema)과 해변 돌파 임무(op). 임무는 자유 모드의 해안에서만 있다. */
@@ -2022,6 +2072,8 @@ export class Game {
         threat: nade && { angleDeg: Math.round(nade.angleDeg), ttl: nade.ttl, dist: nade.dist },
       },
       render: { ...this.stats },
+      /** 최근 2초의 성능 (README 참고) */
+      perf: this.perf(),
       layout: hudLayout(),
       weapons: p.loadout.slots.map((s) => s.def.id),
       tickets: { ally: Math.ceil(tickets.ally), enemy: Math.ceil(tickets.enemy) },
@@ -2137,6 +2189,12 @@ export class Game {
     /** 멀티플레이의 상태와 훅. __IRONFRONT__.mpDebug와 같은 것이다. */
     mpState: () => this.mp.state(),
     mpDebug: () => this.mp.debug,
+    /** 협동 캠페인의 한 막을 방 없이 혼자 연다. 제2전역은 제 페이지로 옮겨 간다. */
+    coopSoloStart: (arc: ArcId, act: number): boolean => this.mp.startSolo(arc, act, (n) => {
+      if (arc === 'lastlight') return this.six.start(n - 1, false);
+      location.assign(`normandy/#coop=${n}`);
+      return true;
+    }),
     /** 연막탄을 보는 쪽으로 던진다 */
     throwSmoke: (): boolean => this.onFoot && this.sim.throwSmoke(),
     /** 가장 최근에 던진 연막탄을 바로 터뜨린다 */
@@ -2280,7 +2338,7 @@ export class Game {
       this.skipLanding();
       const d = dirFromAngles(p.yaw - (angleDeg * Math.PI) / 180, 0);
       p.spawnAt = -99; // 부활 직후 무적 시간을 건너뛴다
-      sim.damage(p, dmg / BOT_VS_PLAYER, sim.soldiers.find((s) => s.team === 'enemy')!, false, 'rifle', { x: p.x + d.x * 10, y: p.y + 1.2, z: p.z + d.z * 10 });
+      this.mp.link.aloud(() => sim.damage(p, dmg / BOT_VS_PLAYER, sim.soldiers.find((s) => s.team === 'enemy')!, false, 'rifle', { x: p.x + d.x * 10, y: p.y + 1.2, z: p.z + d.z * 10 }));
       return true;
     },
     /** 플레이어가 일으킨 환경 폭발: 파괴물·봇·플레이어 모두에게 피해 */
@@ -2796,10 +2854,24 @@ export class Game {
     /** 공격 드론을 그 자리(기본은 가장 가까운 적 진지의 6m 앞)로 옮긴다 */
     fpvJump: (x?: number, y?: number, z?: number) => this.six.ops.trench.jumpDrone(x, y, z),
     /* 제병협동 참호 방어전 (v0.20.0). 국면: barrage, armor, infiltrate, swarm, clear */
-    trenchWarStart: (phase?: string): boolean => {
-      this.six.special('special-op-trench');
-      return phase === undefined ? this.six.ops.trench.on : this.six.ops.trench.jump(phase);
+    /** 전술(frontal, feint, flank)로 시작한다. 국면의 이름을 주면 전면전을 그 국면에서 시작한다. */
+    trenchWarStart: (mode = 'frontal'): boolean => {
+      const tactic = isTactic(mode) ? mode : 'frontal';
+      this.six.special('special-op-trench', tactic);
+      return tactic === mode ? this.six.ops.trench.on : this.six.ops.trench.jump(mode);
     },
+    /** 전술을 바꿔 처음부터 다시 연다 */
+    trenchWarTactic: (mode: string): boolean => {
+      if (!isTactic(mode)) return false;
+      this.six.special('special-op-trench', mode);
+      return this.six.ops.trench.live?.tactic === mode;
+    },
+    /** 적 보병과 아군 보병을 한꺼번에 들인다 (성능 실측용) */
+    trenchWarStress: (enemies = 30, allies = 20) => this.six.ops.trench.stress(enemies, allies),
+    /** i번째(비우면 첫 성한) 전차의 궤도를 부순다 */
+    trenchWarTrackHit: (i?: number): boolean => this.six.ops.trench.trackHit(i),
+    /** 병사마다의 역할·상태·사기·제압 */
+    trenchAiReport: () => this.six.ops.trench.roster(),
     trenchWarState: () => this.six.ops.trench.war(),
     /** 이름을 주면 그 국면으로, 비우면 지금 국면을 치우고 다음으로 */
     trenchWarPhase: (phase?: string): boolean => phase === undefined ? this.six.ops.trench.advance() : this.six.ops.trench.jump(phase),

@@ -705,9 +705,13 @@ export class AtkUi extends SkyUi {
 }
 
 type Tag = { at: Vec3; label: string };
+const NONE: readonly Tag[] = [];
 /** 특수작전 여덟 판의 HUD에 적을 것. 비워 둔 칸은 뜨지 않는다. */
 export interface SpecialHud {
   time: number;
+  /** 참호전의 전술 이름표와, 교란에서 양동 쪽을 고르는 단추를 띄울지 */
+  tactic?: string;
+  choose?: boolean;
   stage: string;
   count: string;
   goal: string;
@@ -736,6 +740,14 @@ export class SpecialUi extends SkyUi {
   private readonly goals = this.marks('goal');
   private readonly foes = this.marks('foe');
   private readonly keys = (['a', 'b'] as const).map((k) => document.getElementById(`t-special-${k}`)!);
+  private readonly chip = document.getElementById('trench-tactic')!;
+  private readonly task = document.getElementById('trench-objective')!;
+  private readonly sides = document.getElementById('trench-sides')!;
+  /** 이름표가 피할 문구의 칸들과, 지금 떠 있는 것의 묶음 */
+  private readonly lines = [...['msg', 'warn', 'hint'].map((k) => this.q(k)), ...['banner', 'dialogue', 'timing-tip', 'trench-incoming'].map((id) => document.getElementById(id)!)];
+  private lit = -1;
+  private litAt = 0;
+  private last: SpecialHud | null = null;
   constructor() {
     super('special');
   }
@@ -743,7 +755,7 @@ export class SpecialUi extends SkyUi {
     return [...this.hud.querySelectorAll<HTMLElement>(`[data-testid="special-${kind}"]`)];
   }
   protected override keepClear(): (Element | null)[] {
-    return [...document.querySelectorAll('#touch > :not(#look), #special-hud :is(.shield, .cuas, #raid-goals), [data-mountain] :is(#special-hud > .aim, #way-chip), #minimap')];
+    return [...document.querySelectorAll('#touch > :not(#look), #special-hud :is(.shield, .cuas, #raid-goals, #trench-sides), [data-mountain] :is(#special-hud > .aim, #way-chip), #minimap')];
   }
   protected override keepTags(): (Element | null)[] {
     return [this.q('panel'), document.querySelector('#hud .sys')];
@@ -752,7 +764,21 @@ export class SpecialUi extends SkyUi {
   private readonly notes = new Solids(() => [this.q('msg'), this.q('warn'), this.q('hint'), document.getElementById('banner'), ...['dialogue', 'timing-tip', 'trench-incoming'].map((id) => document.getElementById(id))].filter((el) => {
     const { opacity, visibility } = getComputedStyle(el!);
     return el!.classList.contains('show') || (visibility !== 'hidden' && +opacity > 0.05);
-  }), 0);
+  }));
+  /** 문구가 뜨거나 걷힌 프레임에는 기다리지 않고 다시 잰다 */
+  private heed(): void {
+    let now = 0;
+    for (let i = 0; i < this.lines.length; i++) if (this.lines[i]!.classList.contains('show')) now |= 1 << i;
+    // 문구가 그대로면 드물게 재고, 바뀌면 바로 잰 뒤 흐려지는 동안 자주 잰다
+    if (now === this.lit) {
+      if (performance.now() > this.litAt + 900) this.notes.every = 900;
+      return;
+    }
+    this.lit = now;
+    this.litAt = performance.now();
+    this.notes.every = 150;
+    this.notes.stale();
+  }
   hurt(): void {
     this.blink('hp');
   }
@@ -768,7 +794,8 @@ export class SpecialUi extends SkyUi {
       const x = Math.max(2, Math.min(innerWidth - w - 2, this.pinX - w / 2));
       (el.lastElementChild as HTMLElement).style.marginLeft = `${x + w / 2 - this.pinX}px`;
       const box = { x, y: this.pinY + 17, w, h: 28 };
-      const clash = [...this.labels, ...this.solids.get()].some((b) => meets(box, b));
+      const hits = (b: Box): boolean => meets(box, b);
+      const clash = this.labels.some(hits) || this.solids.get().some(hits);
       el.classList.toggle('mute', clash);
       if (!clash) this.labels.push(box);
     });
@@ -778,7 +805,10 @@ export class SpecialUi extends SkyUi {
   update(h: SpecialHud, cam: THREE.PerspectiveCamera): void {
     text(this.q('stage'), h.stage);
     text(this.q('count'), h.count);
-    text(this.q('objective'), h.goal);
+    text(this.task, h.goal);
+    this.chip.hidden = !h.tactic;
+    if (h.tactic) text(this.chip, h.tactic);
+    this.sides.hidden = !h.choose;
     const cover = this.q('cover');
     cover.hidden = !h.cover;
     if (h.cover) {
@@ -819,15 +849,23 @@ export class SpecialUi extends SkyUi {
     this.q('hp').hidden = h.hp === undefined;
     if (h.hp !== undefined) this.vital(h.hp);
     this.clock(h.time);
-    this.labels = [...this.notes.get()];
-    this.pins(this.goals, h.goals ?? [], cam);
-    this.pins(this.foes, h.foes ?? [], cam);
-    this.pin(this.q('lead'), h.lead ?? null, cam, false);
     this.q('reticle').classList.toggle('show', !!h.reticle);
     this.keys.forEach((el, i) => {
       const label = (i ? h.b : h.a) ?? '';
       el.hidden = !label;
       text(el, label);
     });
+    this.last = h;
+    this.follow(cam);
+  }
+  /** 글은 그대로 두고 표식만 시선을 따라 옮긴다 */
+  follow(cam: THREE.PerspectiveCamera): void {
+    const h = this.last;
+    if (!h) return;
+    this.heed();
+    this.labels = [...this.notes.get()];
+    this.pins(this.goals, h.goals ?? NONE, cam);
+    this.pins(this.foes, h.foes ?? NONE, cam);
+    this.pin(this.q('lead'), h.lead ?? null, cam, false);
   }
 }

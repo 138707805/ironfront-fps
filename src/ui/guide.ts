@@ -14,6 +14,13 @@ export class GuideUi {
   private static up(el: HTMLElement): boolean {
     return el.classList.contains('warn') ? el.classList.contains('show') : !el.hidden;
   }
+  /** 배너가 아직 보이는지. 흐려지는 데 몇 분의 일 초가 걸리므로 여섯 번에 한 번만 읽는다. */
+  private reads = 0;
+  private seenBanner = false;
+  private faint(): boolean {
+    if (this.reads++ % 6 === 0) this.seenBanner = +getComputedStyle(this.banner).opacity > 0.05;
+    return this.seenBanner;
+  }
   id: GuideId | null = null;
   /** 지금 떠 있는 팁 */
   private showing: GuideId | null = null;
@@ -34,8 +41,9 @@ export class GuideUi {
       this.paused.hidden = !id;
     }
     this.line.hidden = !live || !id;
-    const css = getComputedStyle(this.banner);
-    const busy = !live || classList.contains('dead') || +css.opacity > 0.05 || this.urgent.some(GuideUi.up);
+    // 배너의 흐린 정도를 읽으면 화면을 통째로 다시 재므로, 띄울 팁이 남았을 때만 읽는다
+    const due = this.clock.id !== null || (!!id && !this.clock.seen.has(id));
+    const busy = !due || !live || classList.contains('dead') || this.urgent.some(GuideUi.up) || this.faint();
     const on = this.clock.step(dt, live ? id : this.clock.id, busy);
     if (on && this.showing !== this.clock.id) {
       // 배너가 비워 둔 자리를 물려받는다. 그 자리는 어느 막에서도 다른 것과 겹치지 않는다.

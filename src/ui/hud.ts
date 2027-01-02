@@ -88,6 +88,8 @@ type Speaker = Pick<Soldier, 'team' | 'x' | 'y' | 'z' | 'alive'>;
 
 export class Hud {
   private readonly mini = $<HTMLCanvasElement>('minimap').getContext('2d')!;
+  private mapT = 0;
+  private mapOdd = false;
   private map!: HTMLCanvasElement;
   private readonly points = [...document.querySelectorAll<HTMLElement>('.point')];
   private readonly markers: HTMLElement[];
@@ -428,7 +430,12 @@ export class Hud {
 
     this.placeMarkers(sim, cam, W, H);
     this.placeFoes(threat.markers, lens ? H * 0.39 : Infinity, W, H);
-    this.minimap(sim, threat.dots, threat.pips ?? []);
+    // 지도는 1초에 스무 번이면 넉넉하다. 느린 기기에서도 두 프레임에 한 번만 그린다.
+    this.mapT -= dt;
+    if ((this.mapOdd = !this.mapOdd) && this.mapT <= 0) {
+      this.mapT = 0.05;
+      this.minimap(sim, threat.dots, threat.pips ?? []);
+    }
   }
 
   killedBy(by: Soldier, cause: Cause): void {

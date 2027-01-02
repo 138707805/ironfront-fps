@@ -1,0 +1,236 @@
+/* ---------- 실제 캠페인 협동: 로비에서 전역과 막 고르기 ---------- */
+#mp-camp:not([hidden]) {
+  display: grid;
+  gap: 10px;
+}
+#mp-camp h3 small {
+  margin-left: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--amber);
+}
+#mp-camp .tabs button {
+  flex: 1;
+  min-height: 48px;
+  padding: 6px 8px;
+}
+#mp-camp .tabs button:disabled:not([aria-selected="true"]) {
+  opacity: 0.5;
+}
+.mp-picks.acts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 0;
+}
+.mp-picks.acts[hidden] {
+  display: none;
+}
+.mp-picks.acts .mp-pick[data-done="true"] b::after {
+  content: " ✓";
+  color: #6fdc8c;
+}
+.mp-picks.acts .mp-pick[data-done="true"][aria-pressed="true"] b::after {
+  color: inherit;
+}
+#mp-map-note {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--dim);
+}
+/* 방에서는 코드와 사람이 먼저고, 막은 그다음이다 */
+#mp-lobby:is([data-camp="on"], [data-focus="coop"]) #mp-room:not([hidden]) {
+  display: contents;
+}
+.pages:has(> #mp-room:not([hidden])) > #mp-camp {
+  order: 1;
+}
+#mp-room > :is(#mp-setup, #mp-hint) {
+  order: 2;
+}
+/* 캠페인 방에서는 막마다 제 무기와 땅이 정해져 있다 */
+#mp-lobby[data-camp="on"] #mp-setup > [role="group"]:not([aria-labelledby="mp-coop-title"]) {
+  display: none;
+}
+#mp-lobby header:has(#mp-fullscreen) {
+  grid-template-columns: 1fr auto auto;
+}
+.icon-btn[aria-pressed="true"]:is(#mp-fullscreen, #mp-fullscreen-pause, #mp-fullscreen-battle) {
+  color: var(--ink);
+  background: var(--amber);
+}
+@media (max-width: 760px) {
+  .mp-picks.acts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #mp-lobby .acts .btn.mp-pick {
+    min-height: 54px;
+    padding: 5px 8px;
+  }
+  .acts .mp-pick b {
+    font-size: 15px;
+  }
+  #mp-camp h3 small {
+    display: block;
+    margin: 2px 0 0;
+  }
+}
+
+/* ---------- 전체 화면 단추 ---------- */
+#mp-hud > #mp-fullscreen-battle {
+  top: calc(10px + var(--st));
+  right: calc(68px + var(--sr));
+  width: 48px;
+  height: 48px;
+  pointer-events: auto;
+}
+/* 좁은 화면에서는 점수판이 조금 비켜 단추 자리를 낸다. 두 자리 점수에도 닿지 않는다. */
+@media (max-width: 480px) {
+  #mp-hud > .mp-top {
+    left: calc(50% - 14px);
+  }
+  #mp-hud > #mp-fullscreen-battle {
+    right: calc(64px + var(--sr));
+  }
+}
+/* 진짜 전체 화면이 막힌 브라우저: 화면이 딸려 움직이지 않게 묶어 둔다 */
+.full-mimic,
+.full-mimic body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* ---------- 실제 캠페인 협동: 전투 중에 얹는 칸 ---------- */
+#camp-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* 시점이 넘어가는 컷신은 HUD를 모두 걷는다 */
+:is(.landing, .rope, [data-view="transition"], [data-view="aa-intro"], [data-view="tank-intro"]) #camp-hud,
+#camp-hud[hidden],
+#camp-hud [hidden] {
+  display: none;
+}
+/* PC는 커서를 잡고 싸우므로 멈췄을 때 비로소 누를 수 있다: 그때는 이 단추만 메뉴 위에 남긴다 */
+[data-phase="paused"]:not(.touch) #camp-hud {
+  z-index: 60;
+}
+[data-phase="paused"] #camp-hud > :not(#mp-fullscreen-battle) {
+  display: none;
+}
+#camp-hud > .part {
+  position: absolute;
+  margin: 0;
+}
+#camp-hud #mp-fullscreen-battle {
+  width: 44px;
+  height: 44px;
+  pointer-events: auto;
+}
+#camp-team {
+  display: grid;
+  gap: 3px;
+  width: 112px;
+  padding: 5px 9px 6px;
+  list-style: none;
+  background: var(--panel);
+}
+#camp-team li {
+  display: grid;
+  gap: 2px;
+}
+#camp-team b {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#camp-team i {
+  height: 4px;
+  background: rgba(246, 236, 216, 0.2);
+}
+#camp-team u {
+  display: block;
+  height: 100%;
+  background: #6fdc8c;
+}
+#camp-team [data-down="true"] b {
+  color: #ff8d7a;
+}
+#camp-names b {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1px 7px 2px;
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: #bfe3ff;
+  background: rgba(10, 14, 22, 0.5);
+}
+#camp-names [data-down="true"] {
+  color: #ffd3ca;
+  background: rgba(150, 30, 20, 0.72);
+}
+#camp-down {
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: min(340px, calc(100vw - 32px));
+  padding: 10px 18px 12px;
+  text-align: center;
+  background: rgba(70, 12, 8, 0.82);
+}
+#camp-down b {
+  font-size: 20px;
+  font-weight: 900;
+}
+#camp-down span {
+  font-size: 15px;
+}
+#camp-hud #camp-revive {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 16px;
+  font-size: 16px;
+  white-space: nowrap;
+  pointer-events: auto;
+  touch-action: none;
+}
+#camp-hud #camp-revive[hidden] {
+  display: none;
+}
+#camp-revive:not([data-near="true"]) {
+  opacity: 0.72;
+  filter: grayscale(0.7);
+}
+#camp-revive span {
+  font-size: 14px;
+  font-weight: 700;
+}
+.touch #camp-revive kbd {
+  display: none;
+}
+#camp-note {
+  position: fixed;
+  inset: auto auto calc(24px + var(--sb)) 50%;
+  margin: 0;
+  padding: 10px 18px;
+  border: 0;
+  font-weight: 700;
+  color: var(--cream);
+  background: #2a2f45;
+  transform: translateX(-50%);
+}
+#camp-note:not(:popover-open) {
+  display: none;
+}
+/* 함께 깨는 판은 혼자 처음으로 되돌릴 수 없다 */
+.camp-coop #restart {
+  display: none;
+}
