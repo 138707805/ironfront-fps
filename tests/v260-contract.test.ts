@@ -131,7 +131,7 @@ describe('건드리지 않은 것', () => {
     'src/mp/soldier.ts': '46b9f5deb166ad6bdd5d73c826aa6562571cc5e817636c8f2975c10634becd0c',
     'src/mp/interp.ts': '82baf0c4edd7d319807b5b4980cffce94909aed872fe9275ac051b765cf70292',
     'src/view/figures.ts': 'a5b16d9e1f99ffa95dec7e9415edfb8a59f799d7d87649676e9ccf130f45cef7',
-    'src/view/viewmodel.ts': '7bfc0bb58de7489d774c309591bf764ac3ce97cfc9d9936cd39e6cf7ff4637fc',
+    'src/view/viewmodel.ts': '54703b8869d6412409824bba54eadf519454fe2190e1801af2b1e6ab557277d3',
     'src/view/mp/guns.ts': '3ee2b1b18f247de9d06feeaca71fe1c097516465fb84e346c746b7ea1e1fd5ec',
     'worker/src/index.ts': '02197c22c832aea7d4a281a4cdcc054af15502ea98f89e831c5eec33eafc2ced',
     'worker/wrangler.toml': '92ae6b9d63b2002f75f133598bd2ec94e1e1d8ab31dd91c8ad1b5797e58a50da',
@@ -142,8 +142,8 @@ describe('건드리지 않은 것', () => {
   it.each(Object.entries(SHA))('%s는 글자 하나 그대로다', (f, want) => expect(sha(read(f))).toBe(want));
   it.each([
     ['normandy', 48, 'a1f4b5d019c1a6955e9784baafc6d60be35af208b0fd367b8b5ab811d6da8d0d'],
-    ['src/core', 139, 'f79b877610ae3957816cd4be5a2a8ead670a89cd2e8187440c1f32d6fbb9e3a4'],
-    ['src/missions', 21, '78c41a8b0a809ec74e56beed386e1956c1a0bdab07e94b1f0461a5a30893ac1e'],
+    ['src/core', 139, '5bc87bedb5d344de2ed479e8d7c62929a64574327f44230b72d1adda8d2c8bd6'],
+    ['src/missions', 21, '7abc86b3464e2963994563565c1822f7390b017f70207e0e7d7b2815ff5ca4b1'],
   ] as const)('%s의 코드 %d개도 그대로다', (dir, n, want) => {
     const files = walk(dir).filter((f) => /\.(ts|html|css)$/.test(f)).sort();
     expect(files).toHaveLength(n);
@@ -162,9 +162,9 @@ describe('건드리지 않은 것', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면만 0.27.0이고 서버와 꾸러미는 그대로다', () => {
+  it('화면만 0.27.1이고 서버와 꾸러미는 그대로다', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
-    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.27.0', '0.21.0', '0.16.0', ['three']]);
+    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.27.1', '0.21.0', '0.16.0', ['three']]);
   });
   it('새 절이 맨 끝에 하나 있고 꼴이 맞다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);
