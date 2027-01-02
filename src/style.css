@@ -153,39 +153,79 @@ svg {
 .play:active {
   transform: translateY(2px);
 }
-.launch {
+/* 네 개의 큰 단추: 윗줄은 캠페인, 아랫줄은 대전. 왼쪽은 혼자, 오른쪽은 함께. */
+.menu4 {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+  width: min(100%, 560px);
 }
-.camp {
-  position: relative;
+.menu4 > div {
   display: grid;
 }
-.launch .play {
-  width: 100%;
-}
-.camp .play {
+.menu4 .play {
   align-content: center;
-  padding: 12px 46px 12px 20px;
+  width: 100%;
+  min-height: 92px;
+  padding: 14px 44px 15px 22px;
+}
+.menu4 .play span {
+  font: inherit;
+  font-size: 27px;
+  font-weight: 900;
+  line-height: 1.25;
+}
+.menu4 .play::after {
+  right: 20px;
+  width: 16px;
+  height: 20px;
+}
+.menu4 .play:not(#btn-single-campaign) {
   color: var(--cream);
   background: linear-gradient(100deg, rgba(34, 88, 140, 0.92), rgba(20, 44, 74, 0.9));
 }
-.camp .play::after {
-  right: 18px;
-  width: 16px;
-  height: 20px;
+.menu4 .play:not(#btn-single-campaign)::after {
   background: var(--cream);
 }
-.camp .play span {
-  font: inherit;
-  font-size: 18px;
-  font-weight: 900;
-  line-height: 1.3;
-  text-wrap: balance;
+/* 타이틀에서 여는 창: 배경 전장이 둘레로 보이게 작게 편다 */
+dialog.title-sheet {
+  width: min(660px, calc(100vw - 24px));
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+  background: rgba(22, 25, 36, 0.94);
 }
-.camp .play small {
-  color: var(--amber);
+.title-sheet::backdrop {
+  background: rgba(8, 9, 14, 0.36);
+}
+.title-sheet:not(#keys-help) header {
+  grid-template-columns: auto 1fr;
+  gap: 16px;
+}
+.title-sheet h2 small {
+  font-size: 15px;
+  color: var(--dim);
+}
+.arcs {
+  display: grid;
+  gap: 12px;
+}
+.arcs .play {
+  width: 100%;
+  margin: 0;
+}
+#single-battle .modes {
+  max-width: none;
+}
+#single-battle .brief {
+  margin: 0 0 16px;
+  max-width: none;
+}
+/* 브리핑과 일지는 작전 기록 안에 있고, 전장에서 펼친 기록에는 나오지 않는다 */
+body:not([data-phase="title"]) .title-only,
+/* 네 단추 중 어느 쪽으로 들어왔는지에 따라 고를 것을 줄인다. 이미 고른 것은 늘 보인다. */
+#mp-lobby[data-focus="battle"] [aria-labelledby="mp-coop-title"]:not(:has([aria-pressed="true"])),
+#mp-lobby[data-focus="coop"] :is([aria-labelledby="mp-map-title"], [aria-labelledby="mp-op-title"]):not(:has([aria-pressed="true"])) {
+  display: none;
 }
 .title-more {
   display: flex;
@@ -2414,16 +2454,26 @@ body:has(#debrief[open]) #end {
   height: 17px;
 }
 @media (max-width: 760px) {
-  .launch {
-    grid-template-columns: minmax(0, 1fr);
+  .menu4 {
     gap: 10px;
   }
-  .camp .play {
-    padding-block: 10px;
+  .menu4 .play {
+    min-height: 84px;
+    padding: 11px 30px 12px 15px;
+  }
+  .menu4 .play span {
+    font-size: 20px;
+  }
+  .menu4 .play small {
+    font-size: 13px;
+    letter-spacing: -0.02em;
+  }
+  .menu4 .play::after {
+    right: 12px;
+    width: 12px;
+    height: 16px;
   }
   .title-more {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
   .sheet header,
@@ -2750,7 +2800,7 @@ body:has(#debrief[open]) #end {
   --x: 126px;
   --y: 162px;
 }
-#t-jump {
+:is(#t-jump, #t-vault) {
   --x: 32px;
   --y: 194px;
 }
@@ -4083,6 +4133,25 @@ body:not([data-view="tank-intro"]) #dialogue.show {
   }
   .play span {
     font-size: 32px;
+  }
+  .menu4 {
+    gap: 8px;
+  }
+  .menu4 .play {
+    min-height: 56px;
+    padding: 6px 40px 7px 18px;
+  }
+  .menu4 .play span {
+    font-size: 21px;
+  }
+  .menu4 .play small {
+    font-size: 12.5px;
+  }
+  .title-more {
+    margin-top: 6px;
+  }
+  #title .logo {
+    width: min(100%, 320px);
   }
   .play {
     padding: 10px 24px 11px;
@@ -5619,11 +5688,11 @@ body:not([data-sky="airdrop"]) :is(#t-aa-mount, .keys .aagun),
 [data-view="drone"] #touch > :not(#look, #stick, #t-atk-fire, #t-atk-drone),
 :is([data-view="bomber"], [data-view="drop"], [data-view="dogfight"], [data-view="modern"]) #pause .js-score,
 [data-view="drop"] #pause .js-assist,
-[data-view="bomber"] #touch > :not(#look, #t-bomber-fire),
+[data-view="bomber"] #touch > :not(#look, #t-bomber-fire, #t-bomb-drop),
 [data-view="drop"] #touch > :not(#look, #stick, #t-drop-jump),
 [data-view="dogfight"] #touch > :not(#stick, #t-dogfight-fire, #t-dogfight-boost),
 [data-view="modern"] #touch > :not(#stick, #t-modern-gun, #t-modern-missile, #t-modern-flare, #t-modern-boost),
-body:not([data-view="bomber"]) :is(#t-bomber-fire, .keys.bomber, .touch-help.bomber),
+body:not([data-view="bomber"]) :is(#t-bomber-fire, #t-bomb-drop, .keys.bomber, .touch-help.bomber),
 body:not([data-view="drop"]) :is(#t-drop-jump, .keys.drop, .touch-help.drop),
 body:not([data-view="dogfight"]) :is(#t-dogfight-fire, #t-dogfight-boost, .keys.dogfight, .touch-help.dogfight),
 body:not([data-view="modern"]) :is(#t-modern-gun, #t-modern-missile, #t-modern-flare, #t-modern-boost, .keys.modern, .touch-help.modern),
@@ -7594,7 +7663,7 @@ body:has(#drop-hud:not([data-phase="plane"])) #t-drop-jump {
     --x: 196px;
     --y: 66px;
   }
-  .touch #touch #t-jump {
+  .touch #touch :is(#t-jump, #t-vault) {
     --x: 24px;
     --y: 174px;
   }
@@ -8925,7 +8994,7 @@ body:not([data-sub^="strike"]) :is(#strike-counter, .guide) {
 }
 /* ---------- v0.18.0: 참호의 안티드론 방어망 ----------
    미니맵 아래로 왼쪽에 계기판 하나가 서고, 장비 단추는 그 곁의 빈 가장자리에 줄을 선다 */
-body:not([data-sub="trench"]) :is(#trench-legend, #cuas-hud, #trench-incoming, #trench-edge, .cuas-key),
+body:not([data-sub="trench"]) :is(#trench-legend, #cuas-hud, #trench-incoming, #trench-edge, .cuas-key, .trench-key),
 body:not([data-view="fpv"]) :is(#drone-crosshair, #fpv-feed, #t-fpv-detonate),
 [data-view="fpv"] #hud > :not(#special-hud, #drone-hud, .sys, #banner, #dialogue),
 [data-view="fpv"] #special-hud > :not(.aim, .msg, .warn, #drone-crosshair, #fpv-feed, .foe, #trench-edge),
@@ -12319,4 +12388,305 @@ body:not(.rope) #rope :is(.dawn, #rope-skip, #rope-alt) {
   min-height: 44px;
   padding: 8px 16px;
   font-size: 14px;
+}
+
+/* ---------- v0.30.0: 참호전의 세 단추 ----------
+   기관총·대피·대전차는 발사 단추를 도는 엄지의 호 바깥에 선다. 드물게 쓰는 드론 장비는 그 위로 물러난다. */
+#touch .trench-key {
+  width: 64px;
+  height: 64px;
+}
+#touch .trench-key span {
+  bottom: 7px;
+  font-size: 12px;
+}
+#touch .trench-key svg {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 16px;
+}
+#touch .trench-key em {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  font: 800 12px/1.3 var(--num);
+  font-style: normal;
+  color: var(--amber);
+}
+#touch .trench-key.ready em {
+  color: var(--ink);
+}
+#touch .trench-key.spent {
+  opacity: 0.55;
+}
+#touch .trench-key.call {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 4px rgba(255, 190, 70, 0.4);
+  animation: trench-call 0.9s ease-in-out infinite alternate;
+}
+@keyframes trench-call {
+  to {
+    box-shadow: 0 0 0 9px rgba(255, 190, 70, 0.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #touch .trench-key.call {
+    animation: none;
+  }
+}
+/* 발사 단추 바로 위가 기관총, 그 둘레가 대전차와 대피. 점프와 투척은 작게 줄여 안쪽으로 물러난다. */
+#touch #t-hmg {
+  --x: 24px;
+  --y: 192px;
+}
+#touch #t-at {
+  --x: 96px;
+  --y: 222px;
+}
+#touch #t-shelter {
+  --x: 168px;
+  --y: 222px;
+}
+[data-sub="trench"] #touch :is(#t-jump, #t-vault, #t-grenade) {
+  --x: 192px;
+  --y: 158px;
+  width: 48px;
+  height: 48px;
+}
+[data-sub="trench"] #touch #t-grenade {
+  --y: 92px;
+}
+@media (max-width: 760px) {
+  /* 조준점과 무전 사이, 장비 단추의 왼쪽 */
+  body[data-sub="trench"] #special-hud .hint {
+    top: calc(50% + 50px);
+    left: calc((100vw - 126px) / 2);
+    padding: 2px 10px 4px;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  body[data-sub="trench"]:has(#banner.show) #special-hud .hint {
+    visibility: hidden;
+  }
+}
+@media (max-height: 480px) {
+  /* 누운 화면은 낮고 넓다. 세 단추를 한 줄로 눕히고 점프와 투척은 그 왼쪽으로 보낸다. */
+  #touch #t-hmg {
+    --y: 168px;
+  }
+  #touch #t-at {
+    --x: 112px;
+    --y: 136px;
+  }
+  #touch #t-shelter {
+    --x: 186px;
+    --y: 136px;
+  }
+  [data-sub="trench"] #touch :is(#t-jump, #t-vault) {
+    --x: 224px;
+    --y: 206px;
+  }
+  [data-sub="trench"] #touch #t-grenade {
+    --x: 264px;
+    --y: 124px;
+  }
+  body[data-sub="trench"] #special-hud .hint {
+    top: calc(50% + 94px);
+    padding: 1px 10px 4px;
+    font-size: 14px;
+    line-height: 18px;
+  }
+}
+[data-sub="trench"] #special-hud .hint .bar {
+  height: 5px;
+  margin: 2px 0 1px;
+}
+/* 강하 제한: 신호등 바로 아래에서 초를 센다 */
+#drop-hud:has(#drop-count:not([hidden])) #drop-light {
+  display: none;
+}
+#drop-count {
+  top: calc(12px + var(--st));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 2px 16px 7px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #ffe2b0;
+  background: rgba(40, 14, 8, 0.82);
+}
+#drop-count[hidden] {
+  display: none;
+}
+#drop-count b {
+  min-width: 54px;
+  font: 900 28px/1.1 var(--num);
+  text-align: right;
+}
+#drop-count i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 5px;
+  background: var(--amber);
+  transform: scaleX(var(--k, 1));
+  transform-origin: left;
+}
+#drop-count.last {
+  color: #fff;
+  background: rgba(178, 24, 10, 0.94);
+}
+#drop-count.last i {
+  background: #fff;
+}
+@media (max-width: 760px) {
+  #drop-count {
+    top: calc(66px + var(--st));
+    padding: 0 12px 5px;
+  }
+  #drop-count b {
+    min-width: 44px;
+    font-size: 23px;
+  }
+}
+/* 폭격 조준기: 표적이 가운데 금에 왔을 때 누르면 가장 정확하다 */
+#bomber-sight {
+  top: calc(50% - 134px);
+  left: 50%;
+  translate: -50% 0;
+  width: 340px;
+  padding: 6px 14px 10px;
+  background: var(--panel);
+  border-top: 3px solid var(--amber);
+}
+#bomber-sight[hidden],
+#touch #t-bomb-drop[hidden] {
+  display: none;
+}
+#bomber-sight p {
+  display: flex;
+  justify-content: space-between;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+#bomber-sight .track {
+  position: relative;
+  height: 16px;
+  margin-top: 5px;
+  background: linear-gradient(90deg, rgba(255, 176, 74, 0.25), rgba(255, 176, 74, 0.25) 34%, rgba(109, 255, 160, 0.55) 34% 66%, rgba(255, 176, 74, 0.25) 66%);
+}
+#bomber-sight .track::after {
+  content: "";
+  position: absolute;
+  inset: -3px auto -3px calc(50% - 1px);
+  width: 2px;
+  background: #fff;
+}
+#bomber-sight .track i {
+  position: absolute;
+  top: -2px;
+  left: var(--p, 0%);
+  width: 10px;
+  height: 20px;
+  margin-left: -5px;
+  background: #ff5a3c;
+}
+#bomber-sight[data-stage="open"] {
+  border-color: #6dffa0;
+}
+#bomber-sight[data-stage="open"] b {
+  color: #6dffa0;
+}
+#touch #t-bomb-drop {
+  --x: 12px;
+  --y: 186px;
+  color: #2a0d04;
+  background: rgba(255, 176, 74, 0.94);
+  border-color: #fff;
+}
+#touch #t-bomb-drop:disabled {
+  opacity: 0.45;
+}
+#t-bomb-drop svg {
+  margin-bottom: -14px;
+}
+#t-bomb-drop span {
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+}
+/* 배 밑을 내려다보는 동안에는 조준경과 과열 눈금을 걷는다 */
+#bomber-hud.bay :is(#bomber-reticle, #bomber-lead, #bomber-focus, #bomber-heat, #bomber-sight) {
+  visibility: hidden !important;
+}
+@media (max-width: 760px) {
+  #bomber-sight {
+    width: min(300px, calc(100vw - 40px));
+  }
+}
+@media (max-height: 480px) {
+  #bomber-sight {
+    top: calc(50% - 20px);
+    left: calc(12px + var(--sl));
+    translate: 0 0;
+    width: 250px;
+  }
+  .touch #touch #t-bomb-drop {
+    --x: 120px;
+    --y: 66px;
+  }
+}
+/* 넘을 것이 정면에 있으면 점프 단추가 뛰어넘기로 바뀐다 */
+#touch #t-vault {
+  display: none;
+  color: var(--ink, #1b1e22);
+  background: rgba(255, 196, 92, 0.94);
+  border-color: #fff;
+}
+.vaultable #touch #t-vault {
+  display: grid;
+}
+.vaultable #touch #t-jump {
+  visibility: hidden;
+}
+#vault-tip {
+  position: fixed;
+  z-index: 6;
+  top: calc(50% + 74px);
+  left: 50%;
+  display: none;
+  translate: -50% 0;
+  padding: 4px 12px;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(16, 20, 26, 0.78);
+  border-bottom: 2px solid #ffc45c;
+  pointer-events: none;
+}
+#vault-tip kbd {
+  margin-right: 4px;
+  padding: 1px 7px;
+  font: inherit;
+  color: #1b1e22;
+  background: #ffc45c;
+}
+.vaultable[data-phase="playing"]:not(.touch) #vault-tip {
+  display: block;
+}
+/* 참호전의 무전 자막은 체력과 탄약 사이로 내려앉아 국면 안내와 재머 칸을 가리지 않는다 */
+body[data-sub="trench"]:not(.touch) #dialogue {
+  bottom: 30px;
+  max-width: min(560px, calc(100vw - 632px));
+  width: auto;
+}
+/* 투하를 앞두고는 처음 한 번 뜨는 요령보다 조준기가 급하다 */
+body:has(#bomber-sight:not([hidden])) #timing-tip {
+  visibility: hidden;
 }

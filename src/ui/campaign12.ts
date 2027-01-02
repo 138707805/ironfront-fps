@@ -1,7 +1,7 @@
 import { isSky } from '../core/campaign10';
 import { canBrief12, continueLabel12, isFresh12, isGround, recordRows12, stageName12, stageScore12, stageStatus12, STAGES12, type Phase12, type Progress12, type Record12, type Stage12No } from '../core/campaign12';
 import type { Final, StageStatus } from '../core/campaign6';
-import { CAMPAIGN10, CAMPAIGN12, CAMPAIGN6, type Line } from '../story';
+import { CAMPAIGN10, CAMPAIGN12, CAMPAIGN6, CRASHED, type Line } from '../story';
 import type { SpecialId } from '../core/special';
 import { LOCK, openedList, said } from './campaign';
 import { CARRIER_OP } from '../core/modern';
@@ -160,7 +160,7 @@ export class Campaign12Ui {
   openFailed(stage: Stage12No, r: object): void {
     const base = isGround(stage) ? CAMPAIGN12.fails[stage] : isSky(stage) ? CAMPAIGN10.fails[stage] : { ...CAMPAIGN6.fail, again: '다시 전차로' };
     const { again } = base;
-    const { title, text: plain } = 'friendlyFire' in r && r.friendlyFire ? CAMPAIGN10.friendlyFail : base;
+    const { title, text: plain } = 'friendlyFire' in r && r.friendlyFire ? CAMPAIGN10.friendlyFail : 'crashed' in r && r.crashed ? CRASHED : base;
     // 막이 까닭을 적어 보냈으면 그것을 읽어 준다
     const text = 'why' in r && typeof r.why === 'string' ? ([plain[0], r.why] as const) : plain;
     this.failed.querySelector('.kicker')!.textContent = `${STAGES12[stage]!.no} · ${STAGES12[stage]!.title}`;

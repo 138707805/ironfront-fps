@@ -230,6 +230,7 @@ export class Input {
       document.getElementById('t-ads')!.setAttribute('aria-pressed', String(s.ads));
     });
     button('t-jump', () => (s.jump = true));
+    button('t-vault', () => (s.jump = true));
     button('t-slide', () => (s.slide = true));
     button('t-reload', () => (s.reload = true));
     button('t-grenade', () => (s.grenade = true));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Bomber, BOMBER, BOMBER_TOTAL, BOMBER_WAVES, BOMB_RUN, MATES, type BomberEvent } from '../src/core/bomber';
+import { Bomber, BOMBER, BOMBER_TOTAL, BOMBER_WAVES, BOMB_RUN, MATES, SIGHT, type BomberEvent } from '../src/core/bomber';
 import { bomberScene } from '../src/core/campaign10';
 import { Dialogue } from '../src/core/dialogue';
 import { angleOf, anglesTo, clockAt, flyRound, gap, len, turnToward } from '../src/core/flight';
@@ -185,6 +185,11 @@ describe('편대와 승패', () => {
       b.shootDown(9);
       if (i < BOMB_RUN - 1) run(b, BOMBER.rest + 0.2);
     }
+    // v0.30.0: 저절로 떨어지지 않는다. 투하 지점이 열리면 직접 누른다.
+    expect([b.events.some((e) => e.t === 'approach'), b.bombed, b.drop()]).toEqual([true, false, false]);
+    run(b, SIGHT.lead + 0.1);
+    b.events.length = 0;
+    expect(b.drop()).toBe(true);
     expect(b.events.some((e) => e.t === 'bombs')).toBe(true);
     expect(b.bombed).toBe(true);
     b.events.length = 0;

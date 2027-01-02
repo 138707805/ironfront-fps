@@ -53,6 +53,7 @@ import { Panels } from './ui/panels';
 import { hudLayout, hudReport, RotateTip } from './ui/hudsafe';
 import { tap } from './ui/tap';
 import { StoryUi } from './ui/story';
+import { TitleUi } from './ui/title';
 import { Beach } from './beach';
 import { LandfallFront } from './landfallfront';
 import { RopeFront } from './ropefront';
@@ -86,11 +87,13 @@ import { inView, markersOf, scan, toScreen, type Dot, type Marker, type Pip } fr
 import { cycleThrowable, isThrowable, THROWABLES, WHEEL_SEC, type ThrowableId } from './core/throwables';
 import { r2 } from './missions/base';
 import type { CqbFront } from './missions/cqb';
+import { COOP_IDS } from './mp/coop';
 import { MpSession } from './mp/session';
 import { JammerView, LAMP_Y } from './view/jammers';
 import { gearColors, SoldierView } from './view/soldiers';
 import { Tactics } from './view/tactics';
-import { ViewModel } from './view/viewmodel';
+import { VaultHands } from './view/vaulthands';
+import { arm, ViewModel } from './view/viewmodel';
 import { World } from './view/world';
 
 export type Phase = 'title' | 'briefing' | 'playing' | 'paused' | 'ended';
@@ -168,6 +171,7 @@ export class Game {
   readonly fx = new Fx();
   readonly troops = new SoldierView();
   readonly vm = new ViewModel();
+  private readonly hands = new VaultHands(this.vm.camera, arm(false, 0.18, -0.3), arm(true, 0.18, 0.3));
   readonly hud: Hud;
   readonly input: Input;
   readonly sound = new Sound();
@@ -177,6 +181,7 @@ export class Game {
   readonly tide: Tide;
   readonly beach = new Beach(this);
   readonly mp: MpSession;
+  readonly title: TitleUi;
   /** 옛 접안 대본(90초). 검증용 상태와 훅만 남기고, 미션 흐름에서는 시작하지 않는다. */
   readonly boat = new LandingFront(this);
   readonly landfall = new LandfallFront(this);
@@ -390,6 +395,15 @@ export class Game {
       onMpPause: () => this.clickIn('mp-pause-open'),
       onMpQuit: () => this.clickIn('mp-pause-quit'),
       onToast: (msg) => this.showBackToast(msg),
+    });
+    this.title = new TitleUi({
+      tap: () => {
+        this.sound.start();
+        this.sound.ui();
+      },
+      guard: () => this.campaign.guard(),
+      lobby: () => this.mp.open(),
+      coop: () => this.mp.state()?.map != null && (this.mp.state()!.coop !== null || this.mp.debug.coop(COOP_IDS[0]!)),
     });
     this.bindButtons();
     this.back.install();
@@ -764,6 +778,7 @@ export class Game {
     document.body.dataset.phase = p;
     this.story.closeCodex();
     this.campaign.close();
+    this.title.close();
     this.panels.closeLoadout();
     this.showOrders(false);
     this.showBoard(false);
@@ -1148,7 +1163,7 @@ export class Game {
       const held = s.fire;
       // 반자동 총은 손을 뗐다 다시 눌러야 나간다
       if (this.shooting) s.fire = me.loadout.def.auto || this.frameNo % 2 > 0;
-      sim.step(dt, this.phase !== 'playing' ? idleInput() : this.six.eyes ? { ...idleInput(), ...this.six.eyes.body } : this.six.ops.peak?.hands(s) ?? s);
+      sim.step(dt, this.phase !== 'playing' ? idleInput() : this.six.eyes ? { ...idleInput(), ...this.six.eyes.body } : this.six.ops.trench.on ? this.six.ops.trench.hands(s) : this.six.ops.peak?.hands(s) ?? s);
       s.fire = held;
       for (const e of sim.events) {
         if (!sim.demo) {
@@ -1233,6 +1248,8 @@ export class Game {
     if (this.phase === 'playing' || paused) {
       const s = this.input.state;
       this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && (s.mz > 0.3 || !!s.dash) && !s.fire && !s.ads && !this.shooting);
+      this.hands.update(sim.vault, this.camera);
+      this.vaultTip(dt, !paused && !this.cinema && !manned && !this.piloting && !six.ops.trench.holding);
       this.input.look.x = this.input.look.y = 0;
       if (!this.cinema && (!manned || six.ops.peak?.shouldered) && !this.piloting && !six.ops.trench.holding) {
         r.clearDepth();
@@ -1359,6 +1376,19 @@ export class Game {
     this.setFov(58);
   }
 
+  /** 뛰어넘기: 넘을 수 있는지, 넘는 중이면 어디까지 왔는지 */
+  vaultState() {
+    const { vault, vaultable: plan } = this.sim;
+    const live = vault?.plan ?? plan;
+    return { available: !!plan, active: !!vault, progress: vault?.progress ?? 0, retreating: !!vault?.back, kind: live?.kind ?? null, height: live ? live.edge.y - live.from.y : 0, to: live && { ...live.to } };
+  }
+  private vaultT = 0;
+  /** 정면에 넘을 것이 있으면 안내를 띄우고, 손가락에는 점프 단추 자리에 뛰어넘기를 내준다 */
+  private vaultTip(dt: number, free: boolean): void {
+    if ((this.vaultT -= dt) > 0) return;
+    this.vaultT = 0.1;
+    document.body.classList.toggle('vaultable', free && !!this.sim.vaultable);
+  }
   /** 폭약을 놓느라 낮아진 눈높이(m) */
   private kneel = 0;
   private playerCamera(dt: number): void {
@@ -1404,6 +1434,11 @@ export class Game {
       this.roll + this.tilt + Math.sin(t * 1.27 + 4) * sh * 0.06 + step * 0.006,
       'YXZ',
     );
+
+    // 창틀을 짚을 때 내려다보며 한쪽 어깨를 기울인다
+    const grip = (this.sim.vault?.grip ?? 0) * (this.still.matches ? 0.4 : 1);
+    c.rotation.x -= grip * 0.3;
+    c.rotation.z += grip * 0.07;
 
     const g = p.loadout.def;
     const k = smooth(0, 1, p.ads);
@@ -1732,6 +1767,9 @@ export class Game {
         this.puff(me, Math.min(22, Math.round(e.speed * (e.leapt ? 3 : 1.6))), e.leapt ? 2.6 : 1.5);
         sound.land(e.speed * (e.leapt ? 1.25 : 1));
         break;
+      case 'vault':
+        sound.slide();
+        return sound.thud(3, 0);
       case 'slidejump':
         if (!this.still.matches) this.trauma = Math.max(this.trauma, 0.34);
         this.puff(me, 14, 2);
@@ -1909,6 +1947,8 @@ export class Game {
     return {
       phase: this.phase,
       mode: this.mode,
+      /** 타이틀의 네 단추와 그 아래에 펼친 화면 */
+      title: this.title.state(),
       /** 방 코드 멀티플레이. 창이 닫혀 있으면 null. */
       mp: this.mp.state(),
       landing: { ...this.landing.state(), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT, rush: this.boat.rushState() },
@@ -1921,6 +1961,7 @@ export class Game {
       airlift: this.airlift.state(),
       /** 화면 아래의 키 안내와 첫 진입 팁 */
       guide: this.guide.state(),
+      vault: this.vaultState(),
       // campaign12 아래의 것과 같다. 하늘 막의 상태를 바로 읽는 검증 도구를 위한 지름길이다.
       airdrop: this.six.airdrop.state(),
       bomber: this.six.bomber.state(),
@@ -2330,6 +2371,12 @@ export class Game {
       this.eyeY = y + 1.6;
       if (yaw !== undefined) Object.assign(this.input.state, { yaw, pitch: 0 });
       return true;
+    },
+    vaultState: () => this.vaultState(),
+    /** 정면의 창문이나 담장을 넘는다 (Space와 같다). 넘을 것이 없으면 false. */
+    vault: (): boolean => {
+      if (this.phase !== 'playing' || !this.sim.vaultable) return false;
+      return (this.input.state.jump = true);
     },
     /** team 소속 봇이 던진 것으로 치는 수류탄을 그 자리에서 떨어뜨린다 */
     spawnGrenadeAt: (x: number, y: number, z: number, team: Team = 'enemy'): boolean => {
@@ -2759,6 +2806,17 @@ export class Game {
     trenchWarStrike: (x?: number, z?: number): boolean => this.six.ops.trench.strike(x === undefined || z === undefined ? undefined : { x, z }),
     /** 이기거나(기본), 참호선을 무너뜨린다 */
     trenchWarComplete: (won = true): boolean => won ? this.six.ops.complete() : this.six.ops.trench.complete(false),
+    /** 그 자리(0~3, 비우면 가장 가까운)의 기관총을 바로 잡는다 */
+    trenchWarMountHmg: (post?: number): boolean => this.six.ops.trench.mountGun(post),
+    trenchWarLeaveHmg: (): boolean => !!this.six.ops.trench.live?.hmg.leave(),
+    /** 잡은 기관총의 방아쇠를 당긴 채로 두거나(true) 놓는다(false) */
+    trenchWarTrigger: (on: boolean): boolean => this.six.ops.trench.gunTrigger(on),
+    /** 가장 가까운 덮개나 대피굴로 달려가게 한다 */
+    trenchWarShelter: (): boolean => this.six.ops.trench.shelter(),
+    /** 대전차 무기를 꺼낸다: rocket, recoilless, grenade. 비우면 다음 것, null이면 소총. 손에 든 것을 돌려준다. */
+    trenchWarAt: (kind?: string | null) => this.six.ops.trench.takeAt(kind),
+    /** 든 대전차 무기를 그 점(비우면 가장 가까운 적 전차)으로 쏜다 */
+    trenchWarFireAt: (x?: number, y?: number, z?: number): boolean => this.six.ops.trench.fireAt(x, y, z),
     cuasState: () => this.six.ops.trench.cuasState(),
     cuasSpawn: (kind: 'wireless' | 'fiber' = 'wireless') => this.six.ops.trench.spawnDrone(kind),
     /** 재머 건의 방아쇠를 당긴 채로 두거나 놓는다 */
@@ -2772,6 +2830,11 @@ export class Game {
     /** 제6막. 터렛을 그 각(라디안)으로 바로 돌린다. 비우면 가까운 적기의 예측 조준점이다. */
     bomberAim: (yaw?: number, pitch?: number): boolean => this.six.bomber.aim(yaw, pitch),
     bomberFire: (on: boolean): boolean => this.six.bomber.fire(on),
+    /** 폭탄을 떨어뜨린다. 투하 지점 위(bomberState의 dropWindow.open)가 아니면 false. */
+    bomberDrop: (): boolean => this.six.bomber.drop(),
+    /** 바깥 편대의 다음 기체를 지금 맞힌다. 곧 메이데이가 들린다. 맞은 번호를 돌려준다. */
+    bomberMayday: (): number | null => this.six.bomber.maydayHit(),
+    bomberState: () => this.six.bomber.state(),
     /** 과열 정도를 0..100으로 정한다. 비우면 바로 과열이다. */
     bomberHeat: (n?: number): boolean => this.six.bomber.heat(n),
     bomberKill: (n?: number): number => this.six.bomber.kill(n),
@@ -2787,6 +2850,9 @@ export class Game {
     completeBomber: (): boolean => this.six.bomber.complete(),
     /** 제7막. 초록 불을 기다리지 않고 문에서 뛴다. */
     dropJump: (): boolean => this.six.drop.jump(),
+    dropState: () => this.six.drop.state(),
+    /** 강하 제한 시각을 지금 넘긴다. 수송기가 나를 태운 채 추락해 실패한다. */
+    dropCrash: (): boolean => this.six.drop.doom(),
     /** 다른 수송기 n대를 지금 맞힌다. 맞힌 수를 돌려준다. */
     dropPlaneHit: (n?: number): number => this.six.drop.planeHit(n),
     /** 내가 탄 수송기가 지금 맞는다. 이미 지났으면 false. */

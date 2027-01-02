@@ -22,8 +22,26 @@ export interface Land {
   /** 걸어 오를 수 없는 암벽인지 */
   steep(x: number, z: number): boolean;
 }
-/** land가 없으면 땅은 y=0이다 */
-export type Solids = readonly Solid[] & { land?: Land | undefined };
+/** 땅(y=0)보다 낮게 파낸 네모. y는 그 바닥의 높이다. */
+export interface Pit {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  y: number;
+}
+/** land가 없으면 땅은 y=0이고, 파낸 자리에서만 그 아래다 */
+export type Solids = readonly Solid[] & { land?: Land | undefined; pits?: readonly Pit[] | undefined };
+export const floorAt = (x: number, z: number, pits: readonly Pit[] = []): number => pits.find((p) => x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1)?.y ?? 0;
+/** 내려가는 광선이 땅에 닿는 거리. 파낸 자리로 들어간 것은 그 바닥까지 간다. */
+function rayFloor(o: Vec3, d: Vec3, pits: readonly Pit[] | undefined): number | null {
+  if (d.y >= -1e-9) return null;
+  const t = -o.y / d.y;
+  if (!pits) return t > 0 ? t : null;
+  const y = t > 0 ? floorAt(o.x + d.x * t, o.z + d.z * t, pits) : floorAt(o.x, o.z, pits);
+  const deep = (y - o.y) / d.y;
+  return deep > 0 ? deep : null;
+}
 
 export function topAt(s: Solid, x: number, z: number): number {
   let u: number;
@@ -161,9 +179,9 @@ export function rayLand(o: Vec3, d: Vec3, maxT: number, land: Land): RayHit | nu
 export function rayWorld(o: Vec3, d: Vec3, maxT: number, solids: Solids): RayHit | null {
   let best: RayHit | null = solids.land ? rayLand(o, d, maxT, solids.land) : null;
   let t = best?.t ?? maxT;
-  if (!solids.land && d.y < -1e-9 && o.y > 0) {
-    const g = -o.y / d.y;
-    if (g < t) {
+  if (!solids.land) {
+    const g = rayFloor(o, d, solids.pits);
+    if (g !== null && g < t) {
       t = g;
       best = { t: g, nx: 0, ny: 1, nz: 0, mat: 'dirt' };
     }

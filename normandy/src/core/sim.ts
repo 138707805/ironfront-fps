@@ -15,6 +15,7 @@ import { clamp, dirFromAngles, mulberry32, other, yawTo, type Rng, type Team, ty
 import { Nav } from './nav';
 import { makeBody, PHYS, stepBody, type Body } from './physics';
 import { blocked, rayWorld, type Material, type Solid } from './solids';
+import { Vault, vaultPlan, type VaultPlan } from '../../../src/core/vault';
 import { targetPoint, type Order, type OrderType } from './squad';
 import { damageAt, Loadout, scatter, spreadOf, WEAPON_ORDER, type WeaponId } from './weapons';
 import { SQUADS } from '../story';
@@ -126,7 +127,7 @@ export type GameEvent =
   | { t: 'spawn'; who: Soldier }
   | { t: 'land'; speed: number }
   | { t: 'end'; winner: Team }
-  | { t: 'dry' | 'reload' | 'reloaded' | 'switch' | 'throw' | 'jump' | 'slide' | 'bounce' };
+  | { t: 'dry' | 'reload' | 'reloaded' | 'switch' | 'throw' | 'jump' | 'slide' | 'vault' | 'bounce' };
 
 export interface LiveGrenade extends Grenade {
   by: Soldier;
@@ -162,6 +163,8 @@ export class Sim {
   frozen = false;
   /** 이어지는 임무. 거점전이면 null이다. */
   readonly mission: Mission | null = null;
+  /** 창문이나 담장을 넘고 있는 중. 아니면 null. */
+  vault: Vault | null = null;
   meleeAt = -9;
   private nextId = 0;
   /** 팀별 다음 수류탄까지 남은 시간: 한꺼번에 쏟아지지 않게 */
@@ -370,9 +373,29 @@ export class Sim {
     if (this.winner) this.events.push({ t: 'end', winner: this.winner });
   }
 
+  /** 지금 정면의 창문·담장을 넘을 수 있으면 그 길. Space와 뛰어넘기 단추가 점프 대신 이 길을 탄다. */
+  get vaultable(): VaultPlan | null {
+    const p = this.player;
+    return p.alive && p.grounded && p.slideT <= 0 && !this.vault && !this.mission?.riding ? vaultPlan(p, p.yaw, this.solids) : null;
+  }
+  /** 뛰어넘기를 시작하거나 잇는다. 그동안은 걷지도 쏘지도 못한다. */
+  private vaulting(p: Soldier, i: PlayerInput, dt: number): boolean {
+    if (!this.vault) {
+      const plan = i.jump ? this.vaultable : null;
+      if (!plan) return false;
+      this.vault = new Vault(plan);
+      this.events.push({ t: 'vault' });
+    }
+    // 맞았거나 뒤로 당기면 물러선다
+    if (i.mz < -0.5 || (this.vault.t > 0.05 && this.time - p.hurtAt < 0.05)) this.vault.retreat();
+    p.ads = Math.max(0, p.ads - dt * 6);
+    if (this.vault.step(p, dt, this.solids)) this.vault = null;
+    return true;
+  }
   private stepPlayer(dt: number, i: PlayerInput): void {
     const p = this.player;
     if (!p.alive) {
+      this.vault = null;
       // 임무에서는 부활하지 않고 저장 지점부터 다시 한다
       if (this.mission) return;
       // 기다리는 사이 거점을 빼앗기면 본부로 되돌린다
@@ -385,6 +408,7 @@ export class Sim {
     if (this.mission?.riding) return;
     const g = p.loadout;
     if (g.update(dt) === 'reloaded') this.events.push({ t: 'reloaded' });
+    if (this.vaulting(p, i, dt)) return;
 
     const sprint = i.sprint && i.mz > 0.3 && !i.fire && !i.ads;
     const cos = Math.cos(i.yaw);

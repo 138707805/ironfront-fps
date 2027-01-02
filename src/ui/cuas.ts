@@ -36,7 +36,7 @@ export class CuasUi {
   private readonly drone = document.getElementById('drone-hud')!;
   private readonly cross = el<SVGElement>('drone-crosshair');
   private readonly noise = document.getElementById('fpv-feed')!;
-  private readonly keys = new Map(['jammer-gun', 'netgun', 'adshotgun', 'interceptor', 'cdef', 'fpv-drone', 'fpv-detonate', 'artillery'].map((k) => [k, document.getElementById(`t-${k}`)!]));
+  private readonly keys = new Map(['jammer-gun', 'netgun', 'adshotgun', 'interceptor', 'cdef', 'fpv-drone', 'fpv-detonate', 'artillery', 'hmg', 'shelter', 'at'].map((k) => [k, document.getElementById(`t-${k}`)!]));
 
   close(): void {
     this.warn.classList.remove('show');
@@ -90,6 +90,14 @@ export class CuasUi {
     this.key('fpv-drone', fpv.cooldown > 0 ? `${Math.ceil(fpv.cooldown)}초` : String(fpv.available), false, fpv.state !== 'ready' || !fpv.available);
     const { battery: b } = m;
     this.key('artillery', b.called ? `${Math.ceil(b.called.t)}초` : b.cooldown > 0 ? `${Math.ceil(b.cooldown)}초` : String(b.left), plotting, !!b.called || b.cooldown > 0 || !b.left);
+    const { hmg, at } = m;
+    this.key('hmg', null, hmg.mounted, !hmg.belts && !hmg.ammo);
+    this.key('shelter', null, m.errand?.to === 'shelter', false);
+    this.key('at', at.weapon ? at.reloadT > 0 ? '장전' : String(at.ammo[at.weapon]) : '', !!at.weapon, !Object.values(at.ammo).some(Boolean));
+    // 지금 눌러야 할 단추가 숨 쉬듯 빛난다
+    this.keys.get('hmg')!.classList.toggle('call', m.lifted && m.rush.on && !hmg.mounted);
+    this.keys.get('shelter')!.classList.toggle('call', m.phase === 'barrage' && !m.resting && !m.lifted && m.cover !== 'roof');
+    this.keys.get('at')!.classList.toggle('call', m.phase === 'armor' && m.armor.length > 0 && !at.weapon);
     this.incoming(near, m, p);
     this.pilot(fpv);
   }

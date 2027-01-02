@@ -1,3 +1,4 @@
+import { CRISIS } from '../core/crisis';
 import { BREACH, DAMAGE_TEXT, type BreachPrompt, type DoorWear } from '../core/breach';
 import type * as THREE from 'three';
 import { compassText, farText, FAR_SLOTS, hullMax, PLANE_TEXT, rangeText, type AaLead, type FarContact } from '../core/aafar';
@@ -15,6 +16,7 @@ import { DUEL, DUEL_MATES, type Dogfight } from '../core/dogfight';
 import { DROP, type Drop } from '../core/drop';
 import type { PlaneHit } from '../core/drophit';
 import { gap } from '../core/flight';
+import type { Mayday } from '../core/mayday';
 import { dodge, edgeAt, fitMark, isPortrait, laneOf, meets, tagSide, type Box, type Lane } from '../core/hudsafe';
 import { clamp, type Vec3 } from '../core/math';
 import { Solids } from './hudsafe';
@@ -266,11 +268,30 @@ export class BomberUi extends SkyUi {
       (li.lastElementChild as HTMLElement).style.setProperty('--k', String(1 - damage[id]! / 100));
     });
   }
-  /** lost: 떨어져 나간 동료 수 */
-  update(b: Bomber, cam: THREE.PerspectiveCamera, alt: number, lost = 0): void {
+  /** 폭격 조준기: 다가가는 동안 초를 세고, 투하 지점에서는 표적이 가운데로 흘러온다 */
+  private sight(b: Bomber): void {
+    const el = this.q('sight');
+    const { open, left, lead, mark } = b.dropWindow;
+    const near = b.sight?.stage === 'approach';
+    el.hidden = b.over || !(open || near);
+    const key = document.getElementById('t-bomb-drop') as HTMLButtonElement;
+    key.hidden = el.hidden;
+    key.disabled = !open;
+    if (el.hidden) return;
+    el.dataset.stage = open ? 'open' : 'approach';
+    text(el.querySelector('b')!, open ? '투하 지점' : '폭탄창 열림 · 투하 준비');
+    text(el.querySelector('span')!, open ? (document.body.classList.contains('touch') ? `「폭탄 투하」 · ${left.toFixed(1)}초` : `Space · F 투하 · ${left.toFixed(1)}초`) : `${lead.toFixed(1)}초`);
+    el.style.setProperty('--p', `${((mark + 1) * 50).toFixed(1)}%`);
+  }
+  /** lost: 떨어져 나간 동료 수, box: 고도를 잃는 바깥 편대, bay: 배 밑을 내려다보는 중 */
+  update(b: Bomber, cam: THREE.PerspectiveCamera, alt: number, lost = 0, box: Mayday, bay: boolean): void {
+    this.hud.classList.toggle('bay', bay);
+    this.sight(b);
+    const sinking = box.sinking.length;
+    lost += box.plan.filter(({ id }) => box.down(id)).length;
     const hp = Math.ceil(b.formation);
     const form = this.q('formation');
-    text(form.firstElementChild!, `편대 ${hp}${lost ? ` · ${lost}기 상실` : ''}`);
+    text(form.firstElementChild!, `편대 ${hp}${lost ? ` · ${lost}기 상실` : ''}${sinking ? ` · ${sinking}기 강하 중` : ''}`);
     form.classList.toggle('low', hp <= 35);
     bar(form, hp / BOMBER.formation);
     text(this.q('wave'), `${b.wave}/${b.waves}파`);
@@ -336,14 +357,23 @@ export class DropUi extends SkyUi {
   update(drop: Drop, { hit, light, alarm }: PlaneHit, lost: number, cam: THREE.PerspectiveCamera, foes: number | null, manned: boolean): void {
     const { zone } = DROP;
     const plane = drop.phase === 'plane';
+    const { left } = drop;
+    const count = this.q('count');
+    count.hidden = left === null;
+    if (left !== null) {
+      count.classList.toggle('last', left < 3);
+      text(count.children[1]!, left.toFixed(1));
+      (count.lastElementChild as HTMLElement).style.setProperty('--k', (left / (CRISIS.drop.shove - CRISIS.drop.green)).toFixed(3));
+    }
     this.q('result').classList.toggle('show', performance.now() < this.resultEnd);
     this.hud.dataset.phase = drop.phase;
     text(this.q('objective'), foes === null ? '' : foes ? `마을의 적 소대를 몰아내세요 · 남은 적 ${foes}명` : '마을 확보');
     this.clock(drop.time);
-    if (!manned || drop.phase === 'ground') {
+    if (!manned || drop.phase === 'ground' || drop.phase === 'crash') {
       this.q('mark').classList.remove('show');
-      this.q('warn').classList.remove('show');
-      if (drop.phase === 'ground') text(this.q('hint'), '');
+      if (drop.phase !== 'crash') this.q('warn').classList.remove('show');
+      if (drop.phase !== 'plane') text(this.q('hint'), '');
+      text(this.q('alt').lastElementChild!, `${Math.round(drop.alt)}m`);
       return;
     }
     const lamp = this.q('light');

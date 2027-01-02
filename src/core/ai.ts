@@ -89,6 +89,10 @@ export interface Brain {
   alertT: number;
   /** 임무가 맡긴 자리. 분대 명령처럼 그 안에서만 움직인다. */
   post?: Area | null;
+  /** 벗어나면 안 되는 자리. 참호의 병사는 뛰어올라 흙둑을 넘지 않고, 막히면 길을 다시 찾는다. */
+  pen?: (x: number, z: number) => boolean;
+  /** pen 안에서 잇따라 막힌 횟수 */
+  jams?: number;
 }
 
 export function makeBrain(skill: number): Brain {
@@ -141,6 +145,9 @@ function look(sim: Sim, s: Soldier, b: Brain): void {
   }
 }
 
+/** pen에 묶인 병사가 갈 수 있는 길목인지: 흙둑 위가 아니라 파낸 자리의 바닥이다 */
+const roomy = (sim: Sim, b: Brain, n: number): boolean => ((p) => !b.pen || (p.y < 0.9 && b.pen(p.x, p.z)))(sim.nav.nodes[n]!);
+
 /** 위협에게서 시야가 막히는 가까운 지점. hold가 있으면 그 자리를 벗어나지 않는다. */
 function coverSpot(sim: Sim, s: Soldier, threat: Vec3, hold: Area | null): number {
   const eye = { x: threat.x, y: threat.y + 1.6, z: threat.z };
@@ -149,7 +156,7 @@ function coverSpot(sim: Sim, s: Soldier, threat: Vec3, hold: Area | null): numbe
   for (let i = 0; i < 12; i++) {
     const n = sim.nav.randomNear(s, 10, sim.rng);
     const p = sim.nav.nodes[n]!;
-    if ((hold && astray(hold, p)) || !blocked(eye, { x: p.x, y: p.y + 0.85, z: p.z }, sim.solids)) continue;
+    if ((hold && astray(hold, p)) || !roomy(sim, s.brain!, n) || !blocked(eye, { x: p.x, y: p.y + 0.85, z: p.z }, sim.solids)) continue;
     const c = Math.hypot(p.x - s.x, p.z - s.z) + Math.abs(p.y - s.y) * 3;
     if (c < bs) {
       bs = c;
@@ -167,10 +174,15 @@ function plan(sim: Sim, s: Soldier, b: Brain, area: Area | null): void {
     b.objective = sim.points.find((p) => p.id === sim.order?.point) ?? null;
     if (!b.objective && !away) {
       // 집결해 있는 동안에는 제자리에서 기다린다
+      // 자리가 옮겨 온 뒤에 예전 길을 마저 걸어 나가지 않게 지운다
+      if (b.pen) b.path = [];
       b.repathT = 0.6;
       return;
     }
     goal = sim.nav.randomNear(area, area.r * 0.6, sim.rng);
+    // 여러 층 가운데 덮개 위나 들판이 뽑히면 참호 끝의 비탈로 돌아 나가 버린다
+    for (let i = 0; i < 6 && !roomy(sim, b, goal); i++) goal = sim.nav.randomNear(area, area.r * 0.6, sim.rng);
+    if (!roomy(sim, b, goal)) goal = sim.nav.nearest(area);
   } else if (goal < 0) {
     let top = -Infinity;
     for (const p of sim.live) {
@@ -219,6 +231,17 @@ function useGrenade(sim: Sim, s: Soldier, b: Brain, dist: number, dt: number): v
   b.nadeT = BOT_NADE.cooldownMin + sim.rng() * (BOT_NADE.cooldownMax - BOT_NADE.cooldownMin);
   sim.nadeGap[s.team] = 4 + sim.rng() * 5;
   sim.events.push({ t: 'shout', who: s });
+}
+
+/** 좁은 참호에서 막혔다: 옆걸음의 방향을 바꾸고, 거듭 막히면 가장 가까운 길목으로 옮겨 선다 */
+function unjam(sim: Sim, s: Soldier, b: Brain): void {
+  b.strafe = -b.strafe;
+  b.path = [];
+  b.jams = (b.jams ?? 0) + 1;
+  if (b.jams < 3) return;
+  b.jams = 0;
+  const at = sim.nav.nodes[sim.nav.nearest(s)]!;
+  if (b.pen!(at.x, at.z) && Math.hypot(at.x - s.x, at.z - s.z) < 1.2) Object.assign(s, { x: at.x, y: at.y, z: at.z, vx: 0, vz: 0 });
 }
 
 export function updateBot(sim: Sim, s: Soldier, dt: number): void {
@@ -307,17 +330,23 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
   }
   const running = !fighting && wl > 0.4 && b.path.length > 0;
   const covered = fighting && b.tactic === 'cover' && !b.path.length;
+  const was = { x: s.x, z: s.z };
   stepBody(s, { dirX: wx, dirZ: wz, sprint: running, ads: fighting, jump: b.jump, slide: false, pace: sim.paceOf(s) }, dt, sim.solids);
   if (covered || (s.hp < 35 && !b.path.length)) s.height = PHYS.height * 0.72;
   b.jump = false;
+  if (b.pen && !b.pen(s.x, s.z) && b.pen(was.x, was.z)) Object.assign(s, was, { vx: 0, vz: 0 });
+
+  // 벽에 대고 옆걸음을 계속하지 않는다
+  if (b.pen && strafing && b.tacticT < 0.6 && Math.hypot(s.vx, s.vz) < 0.4) [b.strafe, b.tacticT] = [-b.strafe, 1];
 
   // 끼임 감지
   b.stuckT += dt;
   if (b.stuckT > 1) {
     if (wl > 0.3 && Math.hypot(s.x - b.px, s.z - b.pz) < 0.35 && !strafing) {
-      b.jump = true;
+      if (b.pen) unjam(sim, s, b);
+      else b.jump = true;
       b.repathT = 0;
-    }
+    } else b.jams = 0;
     b.stuckT = 0;
     b.px = s.x;
     b.pz = s.z;
@@ -336,7 +365,8 @@ export function updateBot(sim: Sim, s: Soldier, dt: number): void {
     yaw = yawTo(wx, wz);
   } else {
     // 거점에서 대기할 때는 적 기지 방향을 훑어본다
-    yaw = (s.team === 'ally' ? -Math.PI / 2 : Math.PI / 2) + Math.sin(sim.time * 0.7 + s.id) * 0.9;
+    // 참호에서는 벽이 아니라 적이 오는 들판 쪽이다
+    yaw = (b.pen && s.team === 'ally' ? 0 : s.team === 'ally' ? -Math.PI / 2 : Math.PI / 2) + Math.sin(sim.time * 0.7 + s.id) * 0.9;
   }
   const turn = damp(t ? 9 : 6, dt);
   s.yaw = wrapAngle(s.yaw + wrapAngle(yaw - s.yaw) * turn);

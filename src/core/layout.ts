@@ -3,7 +3,7 @@ import type { Bases } from './frontline';
 import { mulberry32, noise2, type Vec3 } from './math';
 import type { Mode } from './mode';
 import type { PillboxDef } from './pillbox';
-import type { Land, Material, RampDir, Solid } from './solids';
+import type { Land, Material, Pit, RampDir, Solid } from './solids';
 
 /**
  * 맵의 유일한 원본. 같은 데이터에서 충돌 입체와 렌더용 박스/실린더/소품을 함께 만든다.
@@ -90,6 +90,8 @@ export interface Layout {
   terraces?: readonly (Rect & { y: number })[];
   /** 평평하지 않은 땅 (산악) */
   land?: Land;
+  /** 땅보다 낮게 파낸 자리 (참호의 대피굴) */
+  pits?: readonly Pit[];
   solids: Solid[];
   boxes: VBox[];
   cyls: VCyl[];

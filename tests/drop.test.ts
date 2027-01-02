@@ -37,10 +37,10 @@ describe('수송기', () => {
     expect(run(d, 0.6).map((e) => e.t)).toEqual(['green']);
     expect([d.jump(), d.phase, d.jump()]).toEqual([true, 'fall', false]);
   });
-  it('끝까지 망설이면 떠밀려 뛴다', () => {
+  it('끝까지 망설이면 떠밀지 않고 기체와 함께 떨어진다', () => {
     const d = fresh();
     run(d, DROP.shove + 0.1);
-    expect(d.phase).toBe('fall');
+    expect(d.phase).toBe('crash');
   });
   it('수송기는 동쪽으로 날아, 늦게 뛸수록 동쪽에서 떨어진다', () => {
     const d = fresh();
@@ -86,7 +86,7 @@ describe('낙하산', () => {
   });
   it('바람에 맡기면 멀리 떨어지고, 조종하면 원 안에 내린다', () => {
     const idle = fresh(2);
-    run(idle, 90);
+    run(idle, 90, () => idle.t >= DROP.shove - 0.1 && idle.jump());
     expect([idle.phase, idle.inside]).toEqual(['ground', false]);
     expect(idle.error).toBeGreaterThan(30);
     const d = fresh(2);

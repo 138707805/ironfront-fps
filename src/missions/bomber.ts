@@ -8,7 +8,9 @@ import { DAWNLIGHT } from '../core/environment';
 import { angleOf, anglesTo, clockAt, gap, sub } from '../core/flight';
 import { WingGunners, type WingEvent } from '../core/gunners';
 import { Losses, type LossEvent } from '../core/losses';
+import { BOX, FORMATION, MAYDAY, Mayday, type MaydayEvent } from '../core/mayday';
 import { clamp, damp, dirFromAngles, mulberry32, wrapAngle, type Vec3 } from '../core/math';
+import { BOMB_KEY } from '../input';
 import { CAMPAIGN10, type Scene } from '../story';
 import { BomberUi } from '../ui/missions';
 import { setAir } from '../view/atmosphere';
@@ -26,6 +28,13 @@ const up = (p: Vec3): Vec3 => ({ x: p.x, y: p.y + ALT, z: p.z });
 /** 내 총에 떨어지는 동료: 때가 정해져 있지 않고, 잠깐 버티다 곧장 기운다 */
 const FELLED = MATES.map(({ x }, id) => ({ id, at: Infinity, side: x < 0 ? 1 : -1, burn: 0.7, depth: 62 }) as const);
 
+/** 떨어뜨린 폭탄이 땅에 닿기까지(초) */
+const HIT_AT = 3.1;
+/** 폭탄을 떨어뜨린 뒤 배 밑에서 내려다보는 시간(초) */
+const BAY = 5;
+/** 바깥 편대의 번호는 MATES 다음부터다 */
+const ids = Array.from({ length: FORMATION - 1 }, (_, id) => id);
+
 /** 제6막 폭격기 엄호 사수 */
 export class BomberFront extends SkyMission<BomberView> {
   readonly env = DAWNLIGHT;
@@ -34,7 +43,12 @@ export class BomberFront extends SkyMission<BomberView> {
   private losses = new Losses(WING_LOSS);
   /** 내가 쏘아 떨어뜨린 동료 */
   private felled = new Losses(FELLED);
-  private fates: Fates = join(this.losses, this.felled);
+  /** 바깥 편대의 피격과 구조 요청 */
+  private box = new Mayday();
+  private fates: Fates = join(join(this.losses, this.felled), this.box);
+  /** 바깥 편대가 쏘는 예광탄을 다시 그릴 때, 투하 뒤 아래를 내려다보는 남은 시간 */
+  private volleyT = 0;
+  private bayT = 0;
   private scoldT = 0;
   private readonly ui = new BomberUi();
   private was = false;
@@ -64,7 +78,9 @@ export class BomberFront extends SkyMission<BomberView> {
     this.chatterT = 0;
     this.losses = new Losses(WING_LOSS);
     this.felled = new Losses(FELLED);
-    this.fates = join(this.losses, this.felled);
+    this.box = new Mayday();
+    this.fates = join(join(this.losses, this.felled), this.box);
+    [this.volleyT, this.bayT] = [0, 0];
     this.scoldT = 0;
     this.was = false;
     this.bombT = -1;
@@ -90,12 +106,15 @@ export class BomberFront extends SkyMission<BomberView> {
     for (const e of b.events.splice(0)) this.on6(e, b);
     for (const e of b.gunners!.events.splice(0)) this.wing(e, b);
     if (b.wave || this.losses.lost) for (const e of this.losses.step(dt)) this.wingman(e, b);
+    if (b.wave) for (const e of this.box.step(b.over ? 0 : dt)) this.mayday(e, b);
     for (const e of this.felled.step(dt)) if (e.t !== 'hit') this.wingman(e, b);
     this.trails(b, dt);
+    this.volley(b, dt);
+    this.bayT = Math.max(0, this.bayT - dt);
     // 불길은 안쪽 엔진에서 시작해 몸통으로 번지고, 연기는 떨어지는 길을 따라 길게 남는다
     this.burn(dt, this.fates, (id) => {
       const at = up(this.view!.mate(id, b, this.fates, game.world.time.value));
-      return this.fates.tumble(id)!.stage === 'burning' ? { ...at, x: at.x - Math.sign(MATES[id]!.x) * 5.2 } : at;
+      return this.fates.tumble(id)!.stage === 'burning' ? { ...at, x: at.x - Math.sign(at.x) * 5.2 } : at;
     }, DRIFT);
     if (this.bombT >= 0) this.bombs(dt);
     if (game.phase !== 'playing') return;
@@ -114,7 +133,14 @@ export class BomberFront extends SkyMission<BomberView> {
       b.aim(b.want.yaw + wrapAngle(to.yaw - b.want.yaw) * k, b.want.pitch + (to.pitch - b.want.pitch) * k);
     }
     this.look();
-    const fire = state.fire || input.held('Space');
+    // 투하 지점 위에서는 Space가 방아쇠가 아니라 투하 단추다
+    const drop = input.taps.has('Space') || input.taps.has(BOMB_KEY);
+    if (drop && b.drop()) this.was = b.trigger = false;
+    else if (input.taps.has(BOMB_KEY)) {
+      this.game.sound.dry();
+      this.ui.say(b.bombed ? '폭탄창이 비었습니다' : b.sight?.stage === 'missed' ? '투하 지점을 지나쳤습니다' : '아직 투하 지점이 아닙니다', b.time, 1.6);
+    }
+    const fire = state.fire || (input.held('Space') && b.sight?.stage !== 'approach' && !b.dropWindow.open && !this.bayT);
     // 바뀔 때만 옮겨야 자동 검증의 값이 남는다
     if (fire !== this.was) b.trigger = this.was = fire;
     if (input.pressed.fire && b.overheated) this.game.sound.dry();
@@ -149,13 +175,60 @@ export class BomberFront extends SkyMission<BomberView> {
   private bombs(dt: number): void {
     const was = this.bombT;
     this.bombT += dt;
-    if (this.bombT > 4 && Math.floor(this.bombT * 5) !== Math.floor(was * 5)) {
-      const at = { x: rnd(120), y: ALT - 240, z: -60 + (this.bombT - 4) * 45 + rnd(40) };
+    if (was < HIT_AT && this.bombT >= HIT_AT) {
+      const n = Math.round(this.rules!.precision * 100);
+      this.jolt(0.7);
+      this.game.hud.banner(`${n >= 60 ? '활주로 명중' : '활주로 끝에 명중'} · 정확도 ${n}%`, 'ally');
+      this.game.sound.collapse(90, 0);
+    }
+    if (this.bombT > HIT_AT && Math.floor(this.bombT * 7) !== Math.floor(was * 7)) {
+      // 정확할수록 한곳에 몰려 터진다
+      const loose = 1.5 - this.rules!.precision;
+      const at = { x: rnd(70 * loose), y: ALT - 232, z: 10 + (this.bombT - HIT_AT) * 26 + rnd(34 * loose) };
       this.game.fx.muzzle(this.view!.point(at), 60, 0);
       for (let i = 0; i < 4; i++) this.puff({ x: at.x + rnd(10), y: at.y, z: at.z + rnd(10) }, 13, true, true, DRIFT, 3.4);
       this.game.sound.shell(150, rnd(0.5));
     }
     if (this.bombT > 8) this.bombT = -1;
+  }
+  /** 바깥 편대의 사수들도 쏜다. 적기를 깎지는 않고 하늘에 예광탄만 긋는다. */
+  private volley(b: Bomber, dt: number): void {
+    if ((this.volleyT -= dt) > 0) return;
+    this.volleyT = 0.07;
+    const foe = b.alive[Math.floor(Math.random() * b.alive.length)];
+    const id = MATES.length + Math.floor(Math.random() * BOX.length);
+    if (!foe || this.fates.hit(id)) return;
+    const from = this.view!.point(up(this.view!.mate(id, b, this.fates, this.game.world.time.value)));
+    if (Math.hypot(foe.x - from.x, foe.z - from.z) > 330) return;
+    this.game.fx.tracerLine(from, { x: foe.x + rnd(14), y: foe.y + ALT + rnd(10), z: foe.z + rnd(14) }, 0xffb04a, 1.4);
+  }
+  /** 바깥 편대의 한 대가 맞고, 구조를 부르며 고도를 잃고, 더러는 끝내 떨어진다 */
+  private mayday({ t, id }: MaydayEvent, b: Bomber): void {
+    const { game, ui } = this;
+    const p = this.view!.mate(id, b, this.fates, game.world.time.value);
+    const at = up(p);
+    const [d, pan] = game.distPan(at.x, at.y, at.z);
+    const no = id + 2;
+    if (t === 'mayday') {
+      game.sound.squelch();
+      game.sound.alarm();
+      ui.warn(`메이데이 — ${no}번기 고도 하락 ${clockAt(Math.atan2(-p.x, -p.z))}시`, b.time, 4.6);
+      return game.talk.force({ id: `c30-mayday-${id}`, title: '메이데이', major: true, lines: [[`${no}번기`, MAYDAY.text]] }, b.time);
+    }
+    if (t === 'hit') {
+      for (const [x, k] of [[5.2, 1.5], [9, 1.1]] as const) this.blast({ x: at.x - Math.sign(at.x) * x, y: at.y + 0.3, z: at.z - 3 }, k, DRIFT);
+      this.flak({ x: at.x + rnd(6), y: at.y - 5, z: at.z + rnd(6) }, 1.4, DRIFT);
+      game.sound.airburst(d * 0.6, pan, true);
+      this.jolt(0.3);
+      if (!b.over) b.damageFormation(Math.min(MAYDAY.cost, b.formation - 1));
+      return ui.pulse();
+    }
+    this.blast(at, t === 'fall' ? 1.4 : 3, t === 'fall' ? DRIFT * 0.5 : 0);
+    if (t === 'fall') {
+      ui.say(`${no}번기가 떨어진다 — 낙하산을 세라`, b.time, 3);
+      return game.sound.strafe(d, pan);
+    }
+    game.sound.explosion(Math.min(d, 90), pan, true);
   }
 
   /** 동료 폭격기가 맞고, 줄을 벗어나고, 구름 속에서 터진다 */
@@ -262,11 +335,25 @@ export class BomberFront extends SkyMission<BomberView> {
         return this.jolt(0.6);
       case 'flak':
         return this.flak(up(e.at), e.at.size, DRIFT) < 46 ? this.jolt(0.3) : undefined;
+      case 'approach':
+        return sound.ramp();
+      case 'open':
+        sound.countTick(true);
+        return sound.bell();
+      case 'missed':
+        hud.banner('투하 기회 상실', 'enemy');
+        ui.warn('활주로의 대공포가 살아남았다', b.time, 3.4);
+        this.jolt(0.5);
+        return sound.lost();
       case 'bombs':
         this.bombT = 0;
+        // 적기가 남아 있으면 눈을 떼지 않는다
+        this.bayT = b.alive.length ? 0 : BAY;
         this.view?.release();
-        hud.banner('폭격 지점 통과', 'ally');
-        return sound.ramp();
+        hud.banner('폭탄 투하', 'ally');
+        sound.chargeDrop(4);
+        sound.whistle(2.4, 20, 0);
+        return this.jolt(0.45);
       case 'done':
         hud.banner('편대 귀환', 'ally');
         sound.captured();
@@ -296,6 +383,13 @@ export class BomberFront extends SkyMission<BomberView> {
     const t = b.time;
     // 편대가 기류에 천천히 오르내린다
     const calm = game.still.matches ? 0 : 1;
+    if (this.bayT) {
+      // 배 밑에서 떨어지는 폭탄과 활주로를 내려다본다
+      c.position.set(5 + rnd(0.06) * s, ALT - 4.5, -13);
+      c.lookAt(0, ALT - 60, 12 + Math.min(1, (BAY - this.bayT) * 0.3) * 10);
+      c.rotateZ(Math.sin(t * 0.5) * 0.02 * calm + rnd(0.012) * s);
+      return game.setFov(66);
+    }
     c.position.set(BOMBER.eye.x + rnd(0.05) * s, BOMBER.eye.y + ALT + rnd(0.05) * s, BOMBER.eye.z);
     c.rotation.set(b.pitch + rnd(0.012) * s, b.yaw + rnd(0.012) * s, Math.sin(t * 0.5) * 0.012 * calm, 'YXZ');
     game.setFov(72);
@@ -308,7 +402,7 @@ export class BomberFront extends SkyMission<BomberView> {
     const b = this.rules!;
     setAir({ ...this.env, fog: this.mist((this.view?.clouds.density(game.camera.position) ?? 0) * 0.6, 0.6, 0.00036), lowFog: 0 }, 'all');
     this.view?.update(b, dt, game.world.time.value, ALT, this.fates);
-    if (playing) this.ui.update(b, game.camera, ALT, this.losses.lost + this.felled.lost);
+    if (playing) this.ui.update(b, game.camera, ALT, this.losses.lost + this.felled.lost, this.box, !!this.bayT);
   }
 
   record() {
@@ -359,6 +453,14 @@ export class BomberFront extends SkyMission<BomberView> {
     this.rules!.damageFormation(n);
     return this.drain(true);
   }
+  /** 투하 단추를 누른다. 투하 지점 위가 아니면 false. */
+  drop(): boolean {
+    return this.on && this.drain(this.rules!.drop());
+  }
+  /** 바깥 편대의 다음 기체를 지금 맞힌다. 곧 구조 요청이 들린다. 번호나 null. */
+  maydayHit(): number | null {
+    return this.on && !this.rules!.over ? this.box.strike() : null;
+  }
   /** 다음 동료를 지금 맞힌다. 맞은 동료의 차례나 null. */
   wingmanHit(): number | null {
     if (!this.on || this.rules!.over) return null;
@@ -389,13 +491,15 @@ export class BomberFront extends SkyMission<BomberView> {
   }
   state() {
     const b = this.on ? this.rules! : null;
-    if (!b) return { active: false, yaw: 0, pitch: 0, heat: 0, overheated: false, firing: false, status: '', formation: 0, wave: 0, waves: 0, kills: 0, total: 0, shots: 0, hits: 0, accuracy: 0, done: false, failed: false, sec: 0, targets: [], gunners: this.gunners(), wingmen: [], formationLost: 0, light: lightState(false, DAWNLIGHT), friendly: { damage: MATES.map(() => 0), smoke: false, fire: false, downed: 0, hits: 0, warned: false, failed: false } };
+    if (!b) return { active: false, yaw: 0, pitch: 0, heat: 0, overheated: false, firing: false, status: '', formation: 0, wave: 0, waves: 0, kills: 0, total: 0, shots: 0, hits: 0, accuracy: 0, done: false, failed: false, sec: 0, targets: [], gunners: this.gunners(), wingmen: [], planes: 0, dropWindow: { open: false, left: 0, lead: 0, mark: -1 }, sight: null, precision: 0, mayday: { active: false, calls: 0, sinking: [] }, formationLost: 0, light: lightState(false, DAWNLIGHT), friendly: { damage: MATES.map(() => 0), smoke: false, fire: false, downed: 0, hits: 0, warned: false, failed: false } };
     return {
       active: true, yaw: b.yaw, pitch: b.pitch, heat: Math.round(b.heat), overheated: b.overheated, firing: b.firing, status: b.status, formation: Math.ceil(b.formation), wave: b.wave, waves: b.waves,
       kills: b.kills, total: b.total, shots: b.shotsFired, hits: b.shotsHit, accuracy: r2(b.accuracy), bombed: b.bombed, threat: b.threat, done: b.done, failed: b.failed, sec: r2(b.time),
       targets: b.raiders.filter((p) => p.state !== 'gone').map((p) => ({ id: p.id, state: p.state, alive: p.alive, hp: p.hp, dist: Math.round(gap(p, BOMBER.eye)), ...at2(p) })),
       gunners: this.gunners(),
-      wingmen: MATES.map((_, id) => ({ id, hit: this.fates.hit(id), down: this.fates.down(id) })), formationLost: this.losses.lost, light: lightState(true, DAWNLIGHT),
+      wingmen: ids.map((id) => ({ id, hit: this.fates.hit(id), down: this.fates.down(id) })), planes: 1 + ids.filter((id) => !this.fates.down(id)).length,
+      dropWindow: { open: b.dropWindow.open, left: r2(b.dropWindow.left), lead: r2(b.dropWindow.lead), mark: r2(b.dropWindow.mark) }, sight: b.sight?.stage ?? null, precision: r2(b.precision),
+      mayday: { active: this.box.sinking.length > 0, calls: this.box.calls, sinking: this.box.sinking.map(({ id, lost }) => ({ id, lost: Math.round(lost) })) }, formationLost: this.losses.lost, light: lightState(true, DAWNLIGHT),
       friendly: { damage: [...b.friendly.damage], smoke: b.friendly.damage.some((n) => n >= FRIENDLY.smoke), fire: b.friendly.damage.some((n) => n >= FRIENDLY.fire), downed: b.friendly.downed, hits: b.friendly.hits, warned: b.friendly.hits > 0, failed: b.friendly.failed },
     };
   }

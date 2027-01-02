@@ -29,30 +29,19 @@
           <g fill="url(#lg)" fill-rule="evenodd" mask="url(#cut)"><path transform="translate(0 0)" d="M0 0H20V80H0Z"/><path transform="translate(27 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(90 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(153 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(224 0)" d="M0 0H48V18H20V32H42V49H20V80H0Z"/><path transform="translate(279 0)" d="M0 0H46L56 10V38L48 46L56 58V80H36V62L30 53H20V80H0ZM20 18V36H36V18Z"/><path transform="translate(342 0)" d="M10 0H46L56 10V70L46 80H10L0 70V10ZM20 18V62H36V18Z"/><path transform="translate(405 0)" d="M0 0H18L39 40V0H58V80H40L19 40V80H0Z"/><path transform="translate(470 0)" d="M0 0H52V18H36V80H16V18H0Z"/></g>
         </svg>
         <p class="tagline" id="tagline" data-testid="title-subtitle"></p>
-        <div id="modes" class="modes" data-testid="mode-select" role="group" aria-label="모드 선택"></div>
-        <div class="launch">
-          <button id="play" class="play" data-testid="title-play" type="button"><span>PLAY</span><small>바로 전장 투입</small></button>
-          <div class="camp">
-            <button id="campaign-open" class="play" data-testid="title-campaign" type="button" aria-haspopup="dialog"><span>작전 캠페인 — 최후의 불빛</span><small id="campaign-progress" data-testid="campaign-progress"></small></button>
-          </div>
-        </div>
-        <button id="tide-open" class="play tide" data-testid="title-multiview" type="button"><span>다중 시점 상륙전 — 함포 · 상륙 · 대공포</span><small>한 번의 새벽 상륙, 세 개의 시점</small><em id="tide-record" hidden></em></button>
-        <div class="tide-row">
-          <a class="play tide" href="normandy/" data-testid="title-normandy" style="text-decoration:none"><span>노르망디 상륙 — 1944년 6월 6일</span><small>여섯 단계 스토리 임무, 따로 열리는 화면</small></a>
-          <button id="mp-open" class="play tide" data-testid="title-mp" type="button" aria-haspopup="dialog"><span>멀티플레이 — 방 코드</span><small>최대 4인 · 2대2 작은 맵 · 0원</small></button>
-        </div>
-        <div class="title-more">
-          <button id="briefing-open" class="btn" data-testid="title-briefing" type="button">작전 브리핑</button>
-          <button class="btn js-codex" data-testid="title-codex" type="button" aria-haspopup="dialog">작전 기록</button>
+        <nav id="title-menu" class="menu4" data-testid="title-menu" aria-label="게임 고르기">
+          <button id="btn-single-campaign" class="play" data-testid="title-btn-single-campaign" type="button" aria-haspopup="dialog"><span>싱글 캠페인</span><small>최후의 불빛 · 노르망디</small></button>
+          <button id="btn-multi-campaign" class="play" data-testid="title-btn-multi-campaign" type="button" aria-haspopup="dialog"><span>멀티 캠페인</span><small>2~4인 협동 · 방 코드</small></button>
+          <button id="btn-single-battle" class="play" data-testid="title-btn-single-battle" type="button" aria-haspopup="dialog"><span>싱글 대전</span><small>시가전 · 해안 상륙</small></button>
+          <div data-testid="title-mp"><button id="mp-open" class="play" data-testid="title-btn-multi-battle" type="button" aria-haspopup="dialog"><span>멀티 대전</span><small>2대2 팀전 · 방 코드</small></button></div>
+        </nav>
+        <div class="title-more" data-testid="title-slim">
           <button class="btn js-loadout" data-testid="title-loadout" type="button" aria-haspopup="dialog">장비 설정</button>
-          <button class="btn js-journal" data-testid="title-journal" type="button" aria-haspopup="dialog">작전 일지</button>
+          <button class="btn js-codex" data-testid="title-codex" type="button" aria-haspopup="dialog">작전 기록</button>
+          <button id="keys-open" class="btn" data-testid="title-keys-help" type="button" aria-haspopup="dialog">조작키 ?</button>
         </div>
-        <p class="brief" id="brief">분대원 6명과 함께 A·B·C 거점을 점령해 적 티켓 200장을 먼저 0으로 만드세요.</p>
+        <p id="title-fault" class="brief" data-testid="title-fault" role="alert" hidden></p>
       </div>
-      <section class="controls" data-testid="title-controls" aria-label="조작 안내">
-        <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift · W A S D 두 번</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C</kbd><span>숙이기 · 달리며 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li class="door"><kbd>E</kbd><span>문 밀기 · 닫기</span></li><li class="door"><kbd>Q</kbd><span>문 당기기</span></li><li><kbd>X</kbd><span>분대 명령</span></li><li><kbd>V</kbd><span>정찰 드론</span></li><li><kbd>F</kbd><span>지원 요청</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
-        <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 조준선을 적에게 맞추면 저절로 쏩니다. 오른쪽 아래 무기 그림을 누르면 총과 투척무기를 고릅니다.</p>
-      </section>
       <footer class="title-foot">
         <button class="icon-btn js-mute" data-testid="title-mute" type="button" aria-label="음소거" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path class="on" d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/><path class="off" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
         <button class="toggle js-assist" data-testid="title-aim-assist" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg><span>조준 보조</span><i></i></button>
@@ -238,6 +227,7 @@
         <p id="bomber-friendly-warn" class="warn" data-testid="bomber-friendly-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
         <ol id="bomber-friendly-hp" class="card" data-testid="bomber-friendly-hp" aria-label="아군기 손상" hidden><li><b></b><i></i></li><li><b></b><i></i></li><li><b></b><i></i></li><li><b></b><i></i></li></ol>
         <div class="card left"><p><b data-testid="bomber-kills"></b><span data-testid="bomber-wave"></span></p><p class="wing"><span data-testid="bomber-wing"></span></p><div class="meter" data-testid="bomber-formation"><span></span><div class="bar"><i></i></div></div></div>
+        <div id="bomber-sight" data-testid="bomber-sight" data-stage="" hidden><p role="status"><b></b><span></span></p><div class="track" aria-hidden="true"><i></i></div></div>
         <div id="bomber-heat" class="heat" data-testid="bomber-heat" role="meter" aria-label="기관총 과열" aria-valuemin="0" aria-valuemax="100"><span data-testid="bomber-status" role="status"></span><div class="bar"><i></i></div></div>
         <p class="msg" data-testid="bomber-msg" role="status"></p>
       </div>
@@ -245,6 +235,7 @@
         <div id="drop-mark" class="lock-on goal" aria-hidden="true"><i></i><b></b></div>
         <p id="drop-warn" class="warn" data-testid="drop-warn" role="alert"><i aria-hidden="true"></i><b></b></p>
         <p id="drop-light" data-testid="drop-light" data-light="red" role="status"><i aria-hidden="true"></i><b></b></p>
+        <p id="drop-count" data-testid="drop-count" role="timer" aria-label="강하 제한 시간" hidden><span>강하 제한</span><b></b><i aria-hidden="true"></i></p>
         <div class="card left"><p data-testid="drop-alt"><span>고도</span><b></b></p><p data-testid="drop-wind"><i class="wind" aria-hidden="true"></i><span></span></p></div>
         <div class="card right"><p data-testid="drop-zone"><b></b></p><div class="meter" data-testid="drop-hp"><span></span><div class="bar"><i></i></div></div><div class="heat" data-testid="drop-expose"><span>빛 노출</span><div class="bar"><i></i></div></div></div>
         <p class="goal-line" data-testid="drop-objective" role="status"></p>
@@ -447,6 +438,7 @@
       <button id="t-tank-zoom" data-label="확대" data-testid="touch-tank-zoom" type="button" aria-label="망원 조준" aria-pressed="false"><b></b></button>
       <button id="t-tank-mg" data-label="기관총" data-testid="touch-tank-mg" type="button" aria-label="기관총"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9h11V6h4v3h7v3h-7v2h-3l-1.500 6H8l1-6H1Z"/></svg></button>
       <button id="t-bomber-fire" data-label="기총" class="big" data-testid="touch-bomber-fire" type="button" aria-label="쌍열 기관총 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
+      <button id="t-bomb-drop" class="big" data-testid="t-bomb-drop" type="button" aria-label="폭탄 투하" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22C8 19 7.500 14 8.500 9.500h7C16.500 14 16 19 12 22ZM8.500 8 6.500 3h3L12 5.500 14.500 3h3l-2 5Z"/></svg><span>폭탄 투하</span></button>
       <button id="t-drop-jump" class="big" data-testid="touch-drop-jump" type="button" aria-label="강하"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10a10 8.500 0 0 1 20 0c-2-1.300-4.600-1.300-6.600 0-2-1.300-4.800-1.300-6.800 0C6.600 8.700 4 8.700 2 10ZM4 11.500l7 7.500M20 11.500 13 19" fill-rule="evenodd"/><path d="M3 11l8 8.500 1-1L4.500 10.500ZM21 11l-8 8.500-1-1 7.500-8ZM9.500 18.500h5V23h-5Z"/></svg><span>강하</span></button>
       <button id="t-dogfight-fire" data-label="기총" class="big" data-testid="touch-dogfight-fire" type="button" aria-label="기관총 연사"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 1c1.700 2 2.500 4 2.500 6H2.500C2.500 5 3.300 3 5 1ZM2.500 8.500h5V17h-5ZM2 18.500h6V21H2ZM12 1c1.700 2 2.500 4 2.500 6h-5C9.500 5 10.300 3 12 1ZM9.500 8.500h5V17h-5ZM9 18.500h6V21H9ZM19 1c1.700 2 2.500 4 2.500 6h-5C16.500 5 17.300 3 19 1ZM16.500 8.500h5V17h-5ZM16 18.500h6V21h-6Z"/></svg></button>
       <button id="t-dogfight-boost" data-label="부스트" data-testid="touch-dogfight-boost" type="button" aria-label="부스트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l9 9-9 9V15l3-3-3-3ZM12 3l9 9-9 9V15l3-3-3-3Z"/></svg></button>
@@ -507,6 +499,9 @@
       <button id="t-air-gun" class="op-key air-key pick" data-testid="touch-air-gun" type="button" aria-label="기관포 수문장" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18v3H3ZM6 14h12l1 4H5ZM10 12 19 2l2 1.600L13 13ZM6 12 14 2.500l2 1.500L9 13Z"/></svg><span>기관포</span><em></em></button>
       <button id="t-air-missile" class="op-key air-key pick" data-testid="touch-air-missile" type="button" aria-label="요격 미사일 창공의창" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5c2.200 2.300 3 4.700 3 7.500v8l3.500 3v2.500L15 20.500 12 23.500 9 20.500l-3.500 1V19L9 16V8c0-2.800.8-5.200 3-7.500Z"/></svg><span>미사일</span><em></em></button>
       <button id="t-air-gate" class="op-key air-key pick" data-testid="touch-air-gate" type="button" aria-label="근접요격 문지기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11V6h3v3h5v2h-5v2h5v2h-5v2h-3v-3H3ZM5 18h8v3H5Z"/></svg><span>근접요격</span><em></em></button>
+      <button id="t-hmg" class="op-key trench-key" data-testid="touch-hmg" type="button" aria-label="기관총 잡기, 멀면 달려가기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 7h13V5h5v2h2v4h-2v2h-5v-2H1ZM10 13h3l5 9h-3l-3.500-6L8 22H5Z"/></svg><span>기관총</span></button>
+      <button id="t-shelter" class="op-key trench-key" data-testid="touch-shelter" type="button" aria-label="가까운 덮개로 대피"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9 12 3l11 6v3H1ZM3 13h3v8H3ZM18 13h3v8h-3ZM12 21l-4-5h2.500v-3h3v3H16Z"/></svg><span>대피</span></button>
+      <button id="t-at" class="op-key trench-key" data-testid="touch-at" type="button" aria-label="대전차 무기 꺼내기, 다시 누르면 다음 무기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 15 15 6l2 3L3 18ZM17 4l5-2-1 5-2.500 1.600L15.500 5ZM8 15l3-2 2 6h-3Z"/></svg><span>대전차</span><em></em></button>
       <button id="t-jammer-gun" class="op-key cuas-key" data-testid="touch-jammer-gun" type="button" aria-label="휴대용 재머 건" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h9V7h3v3h2V7h2v10h-2v-3h-2v3h-3v-3H8l-2 6H3l1.500-6H3ZM20.500 8c1.300 2.400 1.300 5.600 0 8l1.500 1c1.700-3 1.700-7 0-10Z"/></svg><span>재머</span></button>
       <button id="t-adshotgun" class="op-key cuas-key" data-testid="touch-adshotgun" type="button" aria-label="대드론 산탄총" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9h15V7h2v2h5v3h-9l-2 3H8l-2 5H2l2-8H1ZM19 14l3 1-3 1ZM19 18l3 1-3 1Z"/></svg><span>산탄총</span><em></em></button>
       <button id="t-netgun" class="op-key cuas-key" data-testid="touch-netgun" type="button" aria-label="그물포" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13l6-6 3 3-6 6H2ZM12 3h10v10h-2V9h-3v3h-2V9h-3V7h3V5h-3ZM17 5v2h3V5Z"/></svg><span>넷건</span><em></em></button>
@@ -518,6 +513,7 @@
       <button id="t-zoom" data-label="확대" data-testid="touch-naval-zoom" type="button" aria-label="조준경 배율" aria-pressed="false"><b></b></button>
       <button id="t-ads" data-label="조준" data-testid="touch-ads" type="button" aria-label="조준" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 2.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6ZM11 1h2v6h-2ZM11 17h2v6h-2ZM1 11h6v2H1ZM17 11h6v2h-6Z" fill-rule="evenodd"/></svg></button>
       <button id="t-jump" data-label="점프" data-testid="touch-jump" type="button" aria-label="점프"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 7-2 2-5-5-5 5-2-2ZM12 11l7 7-2 2-5-5-5 5-2-2Z"/></svg></button>
+      <button id="t-vault" data-label="뛰어넘기" data-testid="t-vault" type="button" aria-label="뛰어넘기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V11h6v10H7v-8H5v8ZM13 5a2 2 0 1 1 4 0 2 2 0 0 1-4 0ZM9.500 8.500l5 .500 3 3 3.500 1-.500 2-4.500-1.200-1-1-1 3.200 3 2.500-1 4.500h-2l.600-3.600-3.600-2.400 1-4.800-3-.400Z"/></svg></button>
       <button id="t-slide" data-label="숙이기" data-testid="touch-slide" type="button" aria-label="숙이기, 달리는 중에는 슬라이딩" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21l-7-7 2-2 5 5 5-5 2 2ZM12 13L5 6l2-2 5 5 5-5 2 2Z"/></svg></button>
       <button id="t-squad" class="js-squad" data-testid="touch-squad" type="button" aria-label="지원: 분대 명령과 정찰 드론" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h2v20H5ZM8 3h12l-3.500 4.500L20 12H8Z"/></svg><span aria-hidden="true">지원</span></button>
       <button id="t-grenade" data-label="투척" data-testid="touch-grenade" type="button" aria-label="수류탄"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h5v2h3l2 5-1.800.700L16.600 6H15v1.600a7.200 7.200 0 1 1-5 0Z"/></svg><b data-testid="touch-grenade-count"></b></button>
@@ -533,6 +529,7 @@
     </div>
 
     <p id="key-guide" data-testid="key-guide" aria-label="조작 키" hidden></p>
+    <p id="vault-tip" data-testid="vault-tip" aria-hidden="true"><kbd>Space</kbd> 뛰어넘기</p>
     <p id="timing-tip" data-testid="timing-tip" role="status" hidden></p>
 
     <div id="pause" class="screen modal" data-testid="pause" role="dialog" aria-label="일시정지">
@@ -634,6 +631,41 @@
       </div>
     </dialog>
 
+    <dialog id="single-campaign" class="sheet title-sheet" data-testid="title-single-campaign" role="dialog" aria-modal="true" aria-labelledby="single-campaign-title">
+      <header>
+        <button id="single-campaign-back" class="btn" data-testid="title-single-campaign-back" type="button">뒤로</button>
+        <h2 id="single-campaign-title">싱글 캠페인</h2>
+      </header>
+      <div class="pages arcs" tabindex="-1">
+        <div data-testid="campaign-arc1"><button id="campaign-open" class="play tide" data-testid="title-campaign" type="button" aria-haspopup="dialog"><span>제1전역: 최후의 불빛 (1~10막)</span><small id="campaign-progress" data-testid="campaign-progress"></small></button></div>
+        <div data-testid="campaign-arc2-normandy"><a class="play tide" href="normandy/" data-testid="title-normandy" style="text-decoration:none"><span>제2전역: 노르망디 상륙 (1944, 6단계)</span><small>노르망디 상륙 — 1944년 6월 6일 · 따로 열리는 화면</small></a></div>
+        <div data-testid="campaign-multiview"><button id="tide-open" class="play tide" data-testid="title-multiview" type="button"><span>다중 시점 상륙전</span><small>함포 · 상륙 · 대공포 — 한 번의 새벽, 세 개의 시점</small><em id="tide-record" hidden></em></button></div>
+      </div>
+    </dialog>
+    <dialog id="single-battle" class="sheet title-sheet" data-testid="title-single-battle" role="dialog" aria-modal="true" aria-labelledby="single-battle-title">
+      <header>
+        <button id="single-battle-back" class="btn" data-testid="title-single-battle-back" type="button">뒤로</button>
+        <h2 id="single-battle-title">싱글 대전 <small>맵 선택</small></h2>
+      </header>
+      <div class="pages" tabindex="-1">
+        <div id="modes" class="modes" data-testid="mode-select" role="group" aria-label="모드 선택"></div>
+        <p class="brief" id="brief">분대원 6명과 함께 A·B·C 거점을 점령해 적 티켓 200장을 먼저 0으로 만드세요.</p>
+        <button id="play" class="play" data-testid="title-play" type="button"><span>PLAY</span><small>바로 전장 투입</small></button>
+      </div>
+    </dialog>
+    <dialog id="keys-help" class="sheet title-sheet" data-testid="keys-help" role="dialog" aria-modal="true" aria-labelledby="keys-help-title">
+      <header>
+        <h2 id="keys-help-title">조작키</h2>
+        <button id="keys-close" class="icon-btn" data-testid="keys-help-close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6Z"/></svg></button>
+      </header>
+      <div class="pages" tabindex="-1">
+      <section class="controls" data-testid="title-controls" aria-label="조작 안내">
+        <ul class="keys"><li><kbd>W A S D</kbd><span>이동</span></li><li><kbd>마우스</kbd><span>시점</span></li><li><kbd>좌클릭</kbd><span>발사</span></li><li><kbd>우클릭</kbd><span>조준</span></li><li><kbd>Shift · W A S D 두 번</kbd><span>달리기</span></li><li><kbd>Space</kbd><span>점프</span></li><li><kbd>C</kbd><span>숙이기 · 달리며 슬라이딩</span></li><li><kbd>슬라이딩 중 Space</kbd><span>슬라이딩 점프</span></li><li><kbd>R</kbd><span>재장전</span></li><li><kbd>1 2 3 4 · 휠</kbd><span>무기 전환</span></li><li><kbd>5</kbd><span>투척무기 선택</span></li><li><kbd>G</kbd><span>투척</span></li><li class="door"><kbd>E</kbd><span>문 밀기 · 닫기</span></li><li class="door"><kbd>Q</kbd><span>문 당기기</span></li><li><kbd>X</kbd><span>분대 명령</span></li><li><kbd>V</kbd><span>정찰 드론</span></li><li><kbd>F</kbd><span>지원 요청</span></li><li><kbd>Tab</kbd><span>점수판</span></li><li><kbd>M</kbd><span>음소거</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
+        <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 조준선을 적에게 맞추면 저절로 쏩니다. 오른쪽 아래 무기 그림을 누르면 총과 투척무기를 고릅니다.</p>
+      </section>
+      </div>
+    </dialog>
+
     <dialog id="loadout" class="sheet" data-testid="loadout" role="dialog" aria-modal="true" aria-labelledby="loadout-title">
       <header>
         <h2 id="loadout-title">장비 설정</h2>
@@ -650,6 +682,10 @@
         <div class="tabs" role="tablist" aria-label="작전 기록"></div>
       </header>
       <div class="pages" data-testid="codex-scroll" tabindex="-1"></div>
+      <footer class="title-only">
+        <button id="briefing-open" class="btn" data-testid="title-briefing" type="button">작전 브리핑</button>
+        <button class="btn js-journal" data-testid="title-journal" type="button" aria-haspopup="dialog">작전 일지</button>
+      </footer>
     </dialog>
 
     <dialog id="campaign-select" class="sheet" data-testid="campaign-select" role="dialog" aria-modal="true" aria-labelledby="campaign-select-title">

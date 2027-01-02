@@ -5,7 +5,7 @@ import { FLANK, flankRise, SEABED } from '../core/landmap';
 import { CROSS_PLOTS, roadGap, ROUTES } from '../core/crossmap';
 import { LANES, PLOTS, RIVER } from '../core/fieldmap';
 import { CAMP_LANES, LAUNCH_TRACKS } from '../core/opsmap';
-import { DEPTH, TANK_ROAD, TRENCH_PLOTS } from '../core/trenchmap';
+import { DEPTH, slabs, TANK_ROAD, TRENCH_PLOTS } from '../core/trenchmap';
 import type { Sim } from '../core/sim';
 import { lampDim } from '../core/glare';
 import { DEFAULT_ENV, ENVIRONMENTS, type Environment } from '../core/environment';
@@ -358,7 +358,8 @@ export class World {
     const gmat = new THREE.MeshStandardMaterial({ map: layout.land ? null : layout.coast ? coastTexture() : layout.mode === 'city' ? groundTexture() : fieldTexture(LANDS[layout.mode]!), roughness: 0.94, metalness: 0 });
     addSurface(gmat, true, !mobile);
     const ground = new THREE.Mesh(mergeGeometries([
-      floor({ x0: layout.coast ? SEABED : -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }, 0),
+      // 대피굴을 판 자리에는 바닥을 뚫어 둔다
+      ...(layout.pits ? slabs(layout.pits) : [{ x0: layout.coast ? SEABED : -HALF_X, z0: -HALF_Z, x1: HALF_X, z1: HALF_Z }]).map((r) => floor(r, 0)),
       ...(layout.coast?.terraces ?? layout.terraces ?? []).map((t) => floor(t, t.y)),
       ...(layout.coast ? flankFloors() : []),
     ]), gmat);

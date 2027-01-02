@@ -21,7 +21,8 @@ import { LOOKS, Post } from './view/post';
 import { Fx } from './view/fx';
 import { Governor, TIERS } from './core/quality';
 import { gearColors, SoldierView } from './view/soldiers';
-import { ViewModel } from './view/viewmodel';
+import { VaultHands } from '../../src/view/vaulthands';
+import { arm, ViewModel } from './view/viewmodel';
 import { World } from './view/world';
 import { OLD_RIGS } from './view/ww2';
 
@@ -75,6 +76,7 @@ export class Game {
   private readonly world: World;
   private readonly troops: SoldierView;
   private readonly vm = new ViewModel(OLD_RIGS);
+  private readonly hands = new VaultHands(this.vm.camera, arm(false, 0.18, -0.3), arm(true, 0.18, 0.3));
   private readonly fx = new Fx();
   private readonly hud: Hud;
   private readonly input: Input;
@@ -358,6 +360,8 @@ export class Game {
     if (this.phase === 'playing' || paused) {
       const s = this.input.state;
       this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && s.mz > 0.3 && !s.fire && !s.ads);
+      this.hands.update(sim.vault, this.camera);
+      if (this.frameNo % 6 === 0) document.body.classList.toggle('vaultable', !paused && !!sim.vaultable);
       this.input.look.x = this.input.look.y = 0;
       r.clearDepth();
       r.render(this.vm.scene, this.vm.camera);
@@ -419,6 +423,12 @@ export class Game {
     this.setFov(56);
   }
 
+  /** 뛰어넘기: 넘을 수 있는지, 넘는 중이면 어디까지 왔는지 */
+  vaultState() {
+    const { vault, vaultable: plan } = this.sim;
+    const live = vault?.plan ?? plan;
+    return { available: !!plan, active: !!vault, progress: vault?.progress ?? 0, retreating: !!vault?.back, kind: live?.kind ?? null, height: live ? live.edge.y - live.from.y : 0, to: live && { ...live.to } };
+  }
   private playerCamera(dt: number): void {
     const p = this.sim.player;
     const i = this.input.state;
@@ -452,6 +462,11 @@ export class Game {
       this.roll + this.tilt + Math.sin(t * 1.27 + 4) * sh * 0.06,
       'YXZ',
     );
+
+    // 창틀을 짚을 때 내려다보며 한쪽 어깨를 기울인다
+    const grip = this.sim.vault?.grip ?? 0;
+    c.rotation.x -= grip * 0.3;
+    c.rotation.z += grip * 0.07;
 
     const g = p.loadout.def;
     const k = smooth(0, 1, p.ads);
@@ -668,6 +683,8 @@ export class Game {
         sound.throwIt();
         this.vm.threw();
         break;
+      case 'vault':
+        return sound.slide();
       case 'dry':
       case 'jump':
       case 'slide':
@@ -813,6 +830,7 @@ export class Game {
       aimAssist: { enabled: this.assistOn, targetAngle: this.aim ? this.aim.angle : null },
       render: { ...this.stats, quality: this.governor.level, dpr: this.governor.dpr },
       ending: this.phase === 'ended' ? this.report : null,
+      vault: this.vaultState(),
     };
   }
 
@@ -829,6 +847,9 @@ export class Game {
       return true;
     },
     killPlayer: (): boolean => this.debug.hitPlayer(0, 999),
+    vaultState: () => this.vaultState(),
+    /** 정면의 창문이나 담장을 넘는다 (Space와 같다). 넘을 것이 없으면 false. */
+    vault: (): boolean => this.phase === 'playing' && !!this.sim.vaultable && (this.input.state.jump = true),
     /** 가장 가까운 적(보이는 적 우선)의 가슴을 겨눈다 */
     aimAtNearestEnemy: (): boolean => {
       const { sim } = this;

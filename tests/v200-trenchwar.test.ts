@@ -174,7 +174,12 @@ describe('교차 포격', () => {
   });
   it('일곱 줄을 버티면 국면이 끝난다', () => {
     const { m, go } = field('barrage');
+    // v0.30.0: 포격이 걷히면 돌격이 이어지고, 그것까지 막아야 국면이 끝난다
     const log = go(45);
+    expect(has(log, 'lifted')).toHaveLength(1);
+    expect(has(log, 'cleared')).toHaveLength(0);
+    m.rush.clear();
+    log.push(...go(0.5));
     expect(has(log, 'cleared')[0]).toEqual({ t: 'cleared', what: 'barrage' });
     expect(m.war.salvos).toBeGreaterThanOrEqual(WAR.rake.salvos);
   });
@@ -445,10 +450,13 @@ describe('드론 떼와 총공세', () => {
   });
   it('총공세를 모두 막으면 끝난다', () => {
     const { m, go } = field('clear');
-    go(9);
+    // v0.30.0: 총공세에도 포격 뒤의 돌격이 있다
+    for (let i = 0; i < 40 && !m.lifted; i++) go(1);
     for (const t of m.armor) m.batter(t.foe, 999);
     for (const s of m.raiders) Object.assign(s, { alive: false, hp: 0 });
     for (const d of m.raid) d.mode = 'gone';
+    expect(m.rush.on).toBe(true);
+    m.rush.clear();
     go(0.3);
     expect(m.done).toBe(true);
   });

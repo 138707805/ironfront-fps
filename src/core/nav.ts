@@ -1,6 +1,6 @@
 import { clamp, type Rng, type Vec3 } from './math';
 import { PHYS } from './physics';
-import { topAt, type Land, type Solid } from './solids';
+import { floorAt, topAt, type Land, type Pit, type Solid } from './solids';
 
 const CLEAR_R = 0.42;
 const CLEAR_H = 1.75;
@@ -28,6 +28,7 @@ export class Nav {
     private readonly hz: number,
     seed: Vec3,
     private readonly land?: Land,
+    private readonly pits?: readonly Pit[],
   ) {
     this.nx = hx * 2;
     this.nz = hz * 2;
@@ -44,7 +45,7 @@ export class Nav {
       const x = (c % this.nx) + 0.5 - hx;
       const z = Math.floor(c / this.nx) + 0.5 - hz;
       const near = bucket[c]!;
-      const levels = [land?.height(x, z) ?? 0];
+      const levels = [land?.height(x, z) ?? floorAt(x, z, pits)];
       for (const s of near) {
         if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) levels.push(topAt(s, x, z));
       }
@@ -211,14 +212,16 @@ export class Nav {
     const len = Math.hypot(b.x - a.x, b.z - a.z);
     const steps = Math.ceil(len / 0.4);
     let y = a.y;
+    let [pi, pj] = this.cellOf(a);
     for (let k = 1; k <= steps; k++) {
       const t = k / steps;
-      const n = this.at(
-        Math.floor(a.x + (b.x - a.x) * t + this.hx),
-        Math.floor(a.z + (b.z - a.z) * t + this.hz),
-        y,
-      );
+      const i = Math.floor(a.x + (b.x - a.x) * t + this.hx);
+      const j = Math.floor(a.z + (b.z - a.z) * t + this.hz);
+      const n = this.at(i, j, y);
       if (n < 0) return false;
+      // 땅굴이 있는 참호에서는 벽 모서리를 비스듬히 스치는 지름길도 끊는다. 다른 전장의 길은 그대로 둔다.
+      if (this.pits && i !== pi && j !== pj && (this.at(i, pj, y) < 0 || this.at(pi, j, y) < 0)) return false;
+      [pi, pj] = [i, j];
       y = this.nodes[n]!.y;
     }
     return Math.abs(y - b.y) < 0.6;

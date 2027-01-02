@@ -7,7 +7,7 @@ import type { WeaponId } from '../core/weapons';
 import { GeoBuilder, NOISE_GLSL } from './build';
 
 /** 매치의 병사 18명 + 상륙 첫 파도와 방벽 위의 단역 */
-const MAX = 36;
+const MAX = 80;
 const HIP = 0.86;
 const THIGH = 0.42;
 

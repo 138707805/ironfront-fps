@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIRDROP_TOTAL, AIRDROP } from '../src/core/airdrop';
-import { BOMBER_TOTAL, BOMBER_WAVES, MATES } from '../src/core/bomber';
+import { BOMBER_TOTAL, BOMBER_WAVES } from '../src/core/bomber';
+import { FORMATION } from '../src/core/mayday';
 import { clearAct, freshProgress, readProgress } from '../src/core/campaign';
 import {
   continueLabel10, ENTRY10, FIELDS10, Flow10, freshProgress10, fromProgress6, isDone10, isFresh10, isSky, isStage10, isUnlocked10, markCleared10, PAR10, readProgress10,
@@ -287,7 +288,7 @@ describe('새로 쓴 글', () => {
     const { 5: air, 6: gun, 7: drop, 8: duel } = CAMPAIGN10.briefs;
     expect(air.forces.enemy).toContain(`${AIRDROP_TOTAL}명`);
     expect(AIRDROP.waves).toHaveLength(5);
-    expect(gun.forces).toEqual({ ally: `아군 편대 폭격기 ${MATES.length + 1}대`, enemy: `적 요격기 여섯 파도 ${BOMBER_TOTAL}기` });
+    expect(gun.forces).toEqual({ ally: `아군 편대 폭격기 ${FORMATION}대`, enemy: `적 요격기 여섯 파도 ${BOMBER_TOTAL}기` });
     expect(BOMBER_WAVES).toHaveLength(6);
     expect(drop.forces.enemy).toBe(`적 소대 ${SKIRMISH.foes}명 · 서치라이트 ${LIGHTS.length}기`);
     expect(duel.forces).toEqual({ ally: `아군 전투기 ${DUEL_MATES + 1}대`, enemy: `적 전투기 ${DUEL_TOTAL}기` });
