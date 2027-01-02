@@ -1,7 +1,8 @@
 /**
  * 안드로이드·PWA·브라우저의 뒤로가기로 게임이 곧바로 닫히지 않게 지키는 자리.
  * history에 자리를 하나 잡아 두고(pushState), 뒤로가기가 오면(popstate) 그 자리를 다시 채운다.
- * 하는 중인 판에서는 일시정지(한 번 더 누르면 종료 확인)를 띄우고, 메인 화면에서는 두 번 눌러야 나간다.
+ * 하는 중인 판에서는 일시정지(한 번 더 누르면 나가기 확인)를 띄우고, 메인 화면에서는 두 번 눌러야 나간다.
+ * 창이 열고 닫는 칸(ui/overlays.ts)은 가드 위에 쌓인다. 그 칸이 걷히는 popstate는 가드의 일이 아니다.
  */
 export type BackKind = 'play' | 'paused' | 'confirm' | 'briefing' | 'mp-battle' | 'mp-paused' | 'mp-lobby' | 'menu';
 export type BackResult = 'pause' | 'confirm' | 'close-confirm' | 'leave-briefing' | 'mp-pause' | 'mp-quit' | 'toast' | 'exit';
@@ -64,9 +65,9 @@ export class BackGuard {
       now: env?.now ?? (() => Date.now()),
     };
   }
-  /** history에 가드 자리를 잡고 popstate를 듣는다 */
+  /** history에 가드 자리를 잡고 popstate를 듣는다. 자리가 이미 있으면 또 쌓지 않으므로 여러 번 불러도 된다. */
   install(): void {
-    this.arm();
+    if (!this.armed) this.arm();
     if (this.installed) return;
     this.installed = true;
     this.env.target.addEventListener('popstate', this.hook);
@@ -99,6 +100,8 @@ export class BackGuard {
       this.env.history.back();
       return;
     }
+    // 가드가 그대로 서 있다: 위에 쌓인 창의 칸이 걷힌 것이지, 사용자가 게임 밖으로 물러난 것이 아니다
+    if (this.armed) return;
     const now = this.env.now();
     const res = backResult(this.hooks.kind(), this.lastToast, now);
     if (res === 'exit') {

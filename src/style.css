@@ -11684,7 +11684,8 @@ body:not(.landing) #landfall :is(.dawn, #landfall-skip),
 }
 #landfall-dark {
   opacity: 0;
-  background: #030406;
+  /* 가장 어두운 순간에도 장면이 비친다: 연출이 어디서 멎어도 화면이 새까맣게 남지 않는다 */
+  background: rgb(3 4 6 / 0.78);
 }
 #landfall-flash {
   opacity: 0;
@@ -12087,4 +12088,77 @@ body:not(.rope) #rope :is(.dawn, #rope-skip, #rope-alt) {
 #insert-pick .insert:is(:hover, :focus-visible) {
   border-color: rgba(255, 214, 150, 0.7);
   background: #1c2330;
+}
+
+/* ---------- v0.28.1 연출 위의 일시정지 · 그리기 오류 배너 ---------- */
+/* 접안·강하·컷신의 층(3)보다 위다. 아래에 깔리면 연출의 어둠이 일시정지 창을 덮는다 */
+#pause {
+  z-index: 20;
+  /* 단추 줄이 늘어 낮은 가로 화면에서 넘치면 위가 잘리는 대신 밀어서 본다 */
+  place-content: safe center;
+  overflow-y: auto;
+}
+#pause .more {
+  gap: 8px;
+}
+#pause .more .btn {
+  padding: 8px 14px;
+  font-size: 14px;
+}
+/* 연출 중에도 터치의 일시정지 단추는 남긴다. 나머지 HUD는 감춘 채다 */
+.touch[data-phase="playing"]:is(.landing, .rope, [data-view="transition"], [data-view="aa-intro"], [data-view="tank-intro"]) #hud {
+  z-index: 4;
+}
+.touch[data-phase="playing"]:is(.landing, .rope, [data-view="transition"], [data-view="aa-intro"], [data-view="tank-intro"]) #btn-pause {
+  visibility: visible;
+}
+/* 작전명은 첫 장면이 지나도 잠시 더 머문다 */
+#landfall:not([data-scene="calm"]) .dawn p:first-child {
+  transition-delay: 1.4s;
+}
+/* 협동·멀티의 일시정지: 단추 넷을 글자가 접히지 않게 두 줄로 나눈다 */
+#mp-pause footer {
+  flex-wrap: wrap;
+}
+#mp-pause footer .btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+#mp-pause-quit::before {
+  content: '방 로비로\00a0';
+}
+#gl-fault {
+  position: fixed;
+  top: calc(10px + var(--st));
+  left: 50%;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  width: min(560px, 100vw - 20px);
+  padding: 12px 14px;
+  translate: -50% 0;
+  color: #fff3e0;
+  background: #5a1712;
+  border: 1px solid #ff9a6a;
+}
+#gl-fault[hidden] {
+  display: none;
+}
+#gl-fault p {
+  flex: 1 1 100%;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#gl-fault b {
+  display: block;
+  font-size: 15px;
+}
+#gl-fault .btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  font-size: 14px;
 }

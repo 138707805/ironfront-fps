@@ -354,6 +354,17 @@ export class LastLight {
     return true;
   }
 
+  /** 일시정지에서: 지금 막이나 작전을 처음부터 다시 연다. 맡은 판이 없으면 false. */
+  restart(): boolean {
+    const { ops, modern, navy, air } = this;
+    if (ops.on) this.special(ops.id!);
+    else if (modern.on) this.carrier();
+    else if (navy.on) this.naval(navy.act!);
+    else if (air.on) this.cityAir();
+    else return this.active && this.start(this.flow.stage);
+    return true;
+  }
+
   /* ---------- 카드와 엔딩 ---------- */
   /** 자리를 옮기기 전에 쉬어 가는 막 완료 카드 */
   private card(): void {

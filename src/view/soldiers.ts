@@ -210,7 +210,7 @@ export class SoldierView {
   }
 
   /** extras: 단역들. 저마다의 시계(clock)로 움직이고, 쓰러진 자리에 그대로 남으며 머리 위 표식이 없다. */
-  update(sim: Sim, dt: number, camera: THREE.Camera, extras: readonly Figure[] = [], clock = 0): void {
+  update(sim: Pick<Sim, 'soldiers' | 'time' | 'demo'>, dt: number, camera: THREE.Camera, extras: readonly Figure[] = [], clock = 0): void {
     const mesh = this.meshes;
     let count = 0;
     let mark = 0;
