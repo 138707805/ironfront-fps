@@ -73,3 +73,59 @@ vec3 seaGlint(vec3 R, float grain) {
   return AIR_GLINT * (pow(s, 180.0) * (0.4 + grain * 1.6) + pow(s, 26.0) * 0.16);
 }
 `;
+
+/* ---------- 해안 셰이더의 거친 물결 ---------- */
+/** 게르스트너식 물결 하나: 나아가는 방향(라디안), 길이, 높이(m), 마루를 모으는 정도(0..1) */
+export interface Chop {
+  dir: number;
+  len: number;
+  amp: number;
+  chop: number;
+}
+/**
+ * 해안(view/coast)과 함대 물살(view/landingwave)이 겹쳐 쓰는 잔물결·너울 표. SEA와 달리 마루를 가로로 모아
+ * 뾰족하게 만들고, 골은 넓게 둔다. 규칙(core)과 소리에는 끼지 않는 그림 전용 표다.
+ */
+export const CHOP = {
+  waves: [
+    { dir: 0.05, len: 26, amp: 0.32, chop: 0.55 },
+    { dir: 0.48, len: 14.5, amp: 0.19, chop: 0.7 },
+    { dir: -0.36, len: 8.8, amp: 0.1, chop: 0.8 },
+    { dir: 0.82, len: 5.3, amp: 0.055, chop: 0.9 },
+    { dir: -0.7, len: 3.4, amp: 0.028, chop: 1 },
+  ] as readonly Chop[],
+} as const;
+const chopParts = CHOP.waves.map(({ dir, len, amp, chop }, i) => {
+  const k = (Math.PI * 2) / len;
+  return { kx: Math.cos(dir) * k, kz: Math.sin(dir) * k, w: Math.sqrt(SEA.gravity * k), amp, chop, dx: Math.cos(dir), dz: Math.sin(dir), phase: i * 2.3 };
+});
+/** 그 자리의 거친 물결: 높이(y)와 기울기(dx·dz), 마루 쪽으로 당기는 가로 변위(px·pz) */
+export function chopAt(x: number, z: number, t: number, scale = 1): { y: number; dx: number; dz: number; px: number; pz: number } {
+  let [y, dx, dz, px, pz] = [0, 0, 0, 0, 0];
+  for (const p of chopParts) {
+    const a = x * p.kx + z * p.kz - p.w * t + p.phase;
+    const [s, c] = [Math.sin(a), Math.cos(a)];
+    y += s * p.amp;
+    dx += c * p.amp * p.kx;
+    dz += c * p.amp * p.kz;
+    px += c * p.chop * p.amp * p.dx;
+    pz += c * p.chop * p.amp * p.dz;
+  }
+  return { y: y * scale, dx: dx * scale, dz: dz * scale, px: px * scale, pz: pz * scale };
+}
+const g = (n: number): string => n.toFixed(5);
+/** chopAt과 같은 표로 만든 셰이더. 정점은 가로로 당기고(choppy), 조각은 기울기로 법선을 세운다. */
+export const CHOP_GLSL = /* glsl */ `
+vec4 chopWave(vec2 p, float t) {
+  vec4 acc = vec4(0.0);
+  float a;
+${chopParts.map((p) => `  a = p.x * ${g(p.kx)} + p.y * ${g(p.kz)} - ${g(p.w)} * t + ${g(p.phase)}; acc += vec4(sin(a) * ${g(p.amp)}, cos(a) * ${g(p.kx * p.amp)}, cos(a) * ${g(p.kz * p.amp)}, 0.0);`).join('\n')}
+  return acc;
+}
+vec2 chopPull(vec2 p, float t) {
+  vec2 acc = vec2(0.0);
+  float a;
+${chopParts.map((p) => `  a = p.x * ${g(p.kx)} + p.y * ${g(p.kz)} - ${g(p.w)} * t + ${g(p.phase)}; acc += vec2(${g(p.dx * p.chop * p.amp)}, ${g(p.dz * p.chop * p.amp)}) * cos(a);`).join('\n')}
+  return acc;
+}
+`;

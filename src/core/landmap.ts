@@ -104,13 +104,14 @@ function sea(b: Builder): void {
     b.cyl(WADE - 0.6, 0.05, z, 0.32, 0.42, 0.5, 0xd2622a, 8);
     b.cyl(WADE - 0.6, 0.55, z, 0.05, 0.05, 0.7, 0xd9d3c4, 5);
   }
-  // 상륙정의 충돌체. 겉모습은 움직여야 하므로 view가 따로 그린다.
+  // 상륙돌격차의 충돌체. 뱃머리(-x)를 해변(+x)에 둔 채 서고, 후방 램프가 서쪽(바다 쪽)으로 내려온다.
+  // 겉모습은 움직여야 하므로 view가 따로 그린다.
   const { len, wid, deck, wall, ramp } = CRAFT;
   for (const c of CRAFTS) {
     b.solid(c.x, 0, c.z, len, deck, wid, 'metal');
     for (const s of [-1, 1]) b.solid(c.x, 0, c.z + s * (wid / 2 - 0.13), len, wall, 0.26, 'metal');
-    b.solid(c.x - len / 2 + 1.2, 0, c.z, 2.4, 3, wid, 'metal');
-    b.solid(c.x + (len + ramp) / 2, 0, c.z, ramp, deck, wid - 0.6, 'metal', 'x-');
+    b.solid(c.x + len / 2 - 1.2, 0, c.z, 2.4, 3, wid, 'metal');
+    b.solid(c.x - (len + ramp) / 2, 0, c.z, ramp, deck, wid - 0.6, 'metal', 'x+');
   }
   // 물결을 막는 말뚝 줄
   for (const z of [-46, 46]) {
@@ -175,8 +176,8 @@ function waterline(b: Builder): void {
 }
 
 /**
- * 해변에 멈춰 선 아군 수륙양용 장갑차. 물결 앞쪽에서 먼저 올라왔다가 맞거나 장애물에 걸렸다.
- * 뱃머리는 뭍(+x)을 보고, 겉모습은 view/assaultcar가 플레이어의 차와 같은 부품으로 그린다.
+ * 해변에 멈춰 선 아군 수륙양용 상륙돌격장갑차. 뱃머리를 뭍(+x)에 대고 올라와 그대로 섰다.
+ * 겉모습은 view/assaultcar가 플레이어의 차와 같은 부품으로 그린다.
  */
 export const WRECKS = [
   { x: -42.5, z: -10.4, burnt: false }, { x: -28, z: 13, burnt: true }, { x: -23.4, z: -12.9, burnt: true },
@@ -191,7 +192,7 @@ export const MORTAR = { x: 16.2, y: 0, z: 0.6 } as const;
 
 /** 장갑차와 방파제 블록의 충돌체. 난수를 쓰지 않고 맨 끝에 붙여, 먼저 놓인 것들은 그대로다. */
 function armor(b: Builder): void {
-  // 1: 후방 램프가 +x(타고 온 차), -1: 뱃머리가 +x(먼저 올라온 차)
+  // -1: 뱃머리가 +x(뭍)를 보고 후방 램프가 -x(바다)로 열린 차. 플레이어가 탄 차와 먼저 올라온 차 모두 같다
   const shell = (x: number, z: number, dir: 1 | -1, open: boolean): void => {
     const slab = (x0: number, x1: number, y0: number, y1: number, half: number, off = 0): void => void b.solid(x + (dir * (x0 + x1)) / 2, y0, z + off, x1 - x0, y1 - y0, half * 2, 'metal');
     const { outer, inner, track, top, roof, bulkhead, lip, nose, vane } = CAR;
@@ -210,7 +211,7 @@ function armor(b: Builder): void {
     slab(vane, nose, 0.7, 2.2, 2.25);
     slab(-0.8, 0.7, top, top + 0.8, 0.65, 1.25 * dir);
   };
-  for (const c of CRAFTS) shell(c.x, c.z, 1, true);
+  for (const c of CRAFTS) shell(c.x, c.z, -1, true);
   for (const w of WRECKS) shell(w.x, w.z, -1, false);
   BREAKERS.forEach(({ x, z }, i) => {
     b.solid(x, 0, z, BLOCK.w, BLOCK.h, BLOCK.w, 'concrete');

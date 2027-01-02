@@ -3121,10 +3121,10 @@ body:not(.touch) #btn-pause {
   /* 위아래 검은 띠 */
   background: linear-gradient(#05060a 0 9%, transparent 9% 91%, #05060a 91%);
 }
-:is(.landing, [data-view="transition"], [data-view="aa-intro"], [data-view="tank-intro"]) :is(#hud, #touch) {
+:is(.landing, .rope, [data-view="transition"], [data-view="aa-intro"], [data-view="tank-intro"]) :is(#hud, #touch) {
   visibility: hidden;
 }
-:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn {
+:is(#landing, #landfall, #rope, #mv-cut, #c6-cut) .dawn {
   position: absolute;
   left: calc(5vw + var(--sl));
   bottom: calc(9% + 22px);
@@ -3132,29 +3132,29 @@ body:not(.touch) #btn-pause {
   text-shadow: 0 2px 12px rgba(5, 6, 10, 0.85);
   animation: rise 0.7s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn small {
+:is(#landing, #landfall, #rope, #mv-cut, #c6-cut) .dawn small {
   font-size: 17px;
   font-weight: 700;
 }
-:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn p:first-child {
+:is(#landing, #landfall, #rope, #mv-cut, #c6-cut) .dawn p:first-child {
   display: grid;
 }
-:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn .line {
+:is(#landing, #landfall, #rope, #mv-cut, #c6-cut) .dawn .line {
   min-height: 1.7em;
   margin-top: 8px;
   font-size: 18px;
   font-weight: 700;
 }
-:is(#landing, #landfall, #mv-cut, #c6-cut) .dawn p:first-child b {
+:is(#landing, #landfall, #rope, #mv-cut, #c6-cut) .dawn p:first-child b {
   font: 900 clamp(27px, 5vw, 58px) / 1.1 "Arial Black", var(--num);
 }
-:is(#landing-skip, #landfall-skip, #mv-skip, #c6-skip) {
+:is(#landing-skip, #landfall-skip, #rope-skip, #mv-skip, #c6-skip) {
   position: absolute;
   right: calc(5vw + var(--sr));
   bottom: calc(9% + 22px);
   background: rgba(14, 16, 24, 0.72);
 }
-.touch :is(#landing, #landfall, #mv-cut, #c6-cut) kbd {
+.touch :is(#landing, #landfall, #rope, #mv-cut, #c6-cut) kbd {
   display: none;
 }
 
@@ -3738,7 +3738,7 @@ body:not([data-view="tank-intro"]) #dialogue.show {
     padding: 8px 26px;
     font-size: 19px;
   }
-  :is(#landing, #landfall, #mv-cut, #c6-cut) .dawn {
+  :is(#landing, #landfall, #rope, #mv-cut, #c6-cut) .dawn {
     bottom: calc(9% + 88px);
   }
   :is(#t-landing-pump, #t-landing-duck) {
@@ -3945,7 +3945,7 @@ body:not([data-view="tank-intro"]) #dialogue.show {
     translate: none;
     width: min(242px, calc(100vw - 148px));
   }
-  :is(#landing, #landfall, #mv-cut, #c6-cut) .dawn {
+  :is(#landing, #landfall, #rope, #mv-cut, #c6-cut) .dawn {
     right: 22px;
     left: 22px;
   }
@@ -11925,4 +11925,166 @@ body:not(.landing) #landfall :is(.dawn, #landfall-skip),
   #landop {
     width: 248px;
   }
+}
+
+/* ---------- v0.28.0 헬기 레펠 · 뒤로가기 가드 · 진입 방식 선택 ---------- */
+/* 레펠 강하 자막·높이·건너뛰기. 누를 것은 건너뛰기 하나뿐이다 */
+#rope {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+#rope[hidden],
+body:not(.rope) #rope :is(.dawn, #rope-skip, #rope-alt) {
+  display: none;
+}
+#rope::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#05060a 0 9%, transparent 9% 91%, #05060a 91%);
+}
+#rope-skip {
+  min-height: 44px;
+  opacity: 0.72;
+  pointer-events: auto;
+}
+#rope-skip:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+/* 남은 높이: 자막과 건너뛰기 사이 빈 자리에 뜬다 */
+#rope-alt {
+  position: absolute;
+  left: 50%;
+  bottom: calc(9% + 96px);
+  translate: -50% 0;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(6, 8, 12, 0.62);
+  color: #ffe7c2;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+#rope-alt.show {
+  opacity: 1;
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  /* 세워 들면 자막이 건너뛰기 위로 올라가고(공용 규칙), 남은 높이는 그 위에 놓는다 */
+  #rope-alt {
+    bottom: calc(9% + 200px);
+  }
+}
+@media (max-height: 480px) {
+  /* 낮은 가로 화면: 남은 높이는 건너뛰기 바로 위 오른쪽에 작게 */
+  #rope-alt {
+    left: auto;
+    right: calc(5vw + var(--sr));
+    translate: none;
+    bottom: calc(9% + 70px);
+  }
+}
+/* 일시정지의 뒤로가기 안내 */
+#pause-back-hint {
+  margin: 10px auto 0;
+  color: #b9c0c8;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+/* 게임 종료 확인: 일시정지 위에 겹쳐 뜬다. 진짜 나가기 전 마지막 한 겹 */
+#back-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(4, 6, 10, 0.72);
+}
+#back-confirm[hidden] {
+  display: none;
+}
+#back-confirm .card {
+  width: min(420px, 100%);
+  padding: 22px 22px 18px;
+  border: 1px solid rgba(255, 214, 150, 0.28);
+  border-radius: 16px;
+  background: #11151c;
+  color: #f2ede4;
+  text-align: center;
+}
+#back-confirm h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+#back-confirm p {
+  margin: 0 0 16px;
+  color: #b9c0c8;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#back-confirm .row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#back-confirm .btn {
+  min-height: 44px;
+  min-width: 110px;
+}
+/* 메인 화면에서 뒤로가기를 눌렀을 때: 한 번 더 누르면 나간다고 알린다 */
+#back-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  z-index: 45;
+  translate: -50% 0;
+  margin: 0;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(8, 10, 15, 0.88);
+  border: 1px solid rgba(255, 214, 150, 0.35);
+  color: #ffe7c2;
+  font-size: 14px;
+  pointer-events: none;
+}
+#back-toast[hidden] {
+  display: none;
+}
+/* 해안 진입 방식 고르기 */
+#insert-pick .inserts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  padding: 4px 2px 10px;
+}
+#insert-pick .insert {
+  display: grid;
+  gap: 6px;
+  min-height: 44px;
+  padding: 16px;
+  border: 1px solid rgba(255, 214, 150, 0.24);
+  border-radius: 12px;
+  background: #161b24;
+  color: #f2ede4;
+  text-align: left;
+  cursor: pointer;
+}
+#insert-pick .insert b {
+  font-size: 16px;
+}
+#insert-pick .insert small {
+  color: #b9c0c8;
+  font-size: 13px;
+  line-height: 1.45;
+}
+#insert-pick .insert:is(:hover, :focus-visible) {
+  border-color: rgba(255, 214, 150, 0.7);
+  background: #1c2330;
 }

@@ -22,36 +22,82 @@ function hullOf(b: GeoBuilder, len: number, wid: number, high: number, bow: numb
   b.b(h * 0.76, high / 2 + (bow - high) / 4, 0, len * 0.14, (high + bow) / 2 + 1, w * 1.5, HULL).b(h * 0.93, bow / 2, 0, len * 0.08, bow + 0.6, w * 0.7, HULL);
   b.b(-h * 0.95, high / 2, 0, len * 0.06, high, w * 1.7, HULL).b(-h * 0.1, high + 0.06, 0, len * 0.8, 0.14, wid - 0.6, DECK);
 }
-/** 대형 상륙함: 열린 뱃머리 문 두 짝, 앞갑판의 포탑, 뒤쪽 함교와 연돌. 램프는 닻을 내린 뒤 따로 내려온다. */
+/**
+ * 대형 상륙함: 열린 뱃머리 문 두 짝, 앞갑판의 포탑, 함교와 연돌, 레이더 마스트, 구명정과 난간.
+ * 램프는 닻을 내린 뒤 따로 내려온다.
+ */
 function lstGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder();
   b.b(-3, 3.4, 0, 60, 8.4, 14, HULL).b(-3, 0.1, 0, 60.2, 1, 14.2, 0x5a3a34).b(-3, 7.7, 0, 60, 0.2, 13.2, DECK).b(-32, 4.4, 0, 6, 6.4, 12, HULL);
   // 뱃머리 문은 양옆으로 열리고 그 사이의 어두운 문으로 램프가 내려온다
   b.b(27.2, 2.6, 0, 0.3, 5.6, 9.4, 0x15191d);
-  for (const s of [-1, 1]) b.b(30, 3.2, s * 6.6, 7, 7.6, 0.6, HULL, 0, s * -0.42).b(-2, 8.4, s * 6.8, 56, 1.1, 0.2, HULL).b(4, 5.6, s * 7.06, 30, 1, 0.1, BLUE);
-  // 큰 포문 셋: 앞갑판의 연장포 둘과 뒤의 하나
-  for (const [x, y] of [[19, 8], [9, 8], [-31, 8]] as const) b.cyl({ x, y: y + 0.7, z: 0, r0: 1.9, r1: 2.2, h: 1.4, c: DARK, seg: 8 }).b(x + 0.2, y + 2, 0, 3, 1.5, 3, TRIM).b(x + 3.6, y + 2.3, 0.7, 5, 0.34, 0.34, DARK).b(x + 3.6, y + 2.3, -0.7, 5, 0.34, 0.34, DARK);
-  // 덮개를 씌운 차량
+  for (const s of [-1, 1]) {
+    b.b(30, 3.2, s * 6.6, 7, 7.6, 0.6, HULL, 0, s * -0.42).b(-2, 8.4, s * 6.8, 56, 1.1, 0.2, HULL).b(4, 5.6, s * 7.06, 30, 1, 0.1, BLUE);
+    // 뱃전 난간: 기둥과 두 줄 난간대
+    for (let x = -30; x <= 24; x += 3) b.b(x, 9.5, s * 6.76, 0.08, 1.1, 0.08, DARK);
+    b.b(-3, 10.05, s * 6.76, 54, 0.08, 0.06, DARK).b(-3, 9.6, s * 6.76, 54, 0.05, 0.05, DARK);
+    // 구명정 네 척과 그 뒤의 크레인, 닻 넣는 구멍
+    for (const x of [-25, -18, -11, 12]) b.cyl({ x, y: 8.8, z: s * 5.4, r0: 0.6, r1: 0.6, h: 1.5, c: 0xd9d3c4, seg: 8 });
+    b.cyl({ x: 22.5, y: 5.2, z: s * 6.5, r0: 0.42, r1: 0.42, h: 0.3, c: 0x15171a, seg: 8 });
+    // 함교 옆 날개와 현수막처럼 늘인 돛, 연막통
+    b.b(-20, 12.4, s * 5.6, 2.6, 2.1, 1.2, TRIM).b(-19.2, 13.1, s * 6.24, 1.4, 0.6, 0.08, GLASS);
+  }
+  // 큰 포문 셋: 앞갑판의 연장포 둘과 뒤의 하나. 포신이 길게 앞을 겨눈다
+  for (const [x, y] of [[19, 8], [9, 8], [-31, 8]] as const) {
+    b.cyl({ x, y: y + 0.7, z: 0, r0: 1.9, r1: 2.2, h: 1.4, c: DARK, seg: 8 }).b(x + 0.2, y + 2, 0, 3, 1.5, 3, TRIM).b(x + 3.6, y + 2.3, 0.7, 5, 0.34, 0.34, DARK).b(x + 3.6, y + 2.3, -0.7, 5, 0.34, 0.34, DARK);
+    b.b(x - 1.2, y + 2.6, 0, 1.4, 0.22, 3.4, HULL);
+  }
+  // 덮개를 씌운 차량과 갑판 위 화물
   for (const [x, z] of [[-1, -3], [-1, 3], [-8, -3], [-8, 3]] as const) b.b(x, 9, z, 5.4, 2.2, 2.8, 0x55614c);
+  b.b(4.5, 8.4, -4.4, 4.6, 1.3, 1.7, 0x4d5a3c).b(4.5, 8.4, 4.4, 4.6, 1.3, 1.7, 0x4d5a3c);
+  // 함교: 층층이 오르는 창과 현창, 레이더 마스트와 구형 안테나
   b.b(-20, 10.6, 0, 9, 5.8, 10, HULL).b(-19, 14.6, 0, 6, 2.6, 8, TRIM).b(-15.9, 14.9, 0, 0.12, 1, 7, GLASS).b(-15.4, 11.6, 0, 0.12, 0.9, 8, GLASS);
+  b.b(-17.2, 17, 0, 3.4, 2.2, 5.2, TRIM).b(-15.45, 17.2, 0, 0.1, 0.7, 4.2, GLASS).b(-18.9, 17.6, 0, 0.1, 0.55, 4.4, GLASS);
   b.cyl({ x: -26.5, y: 11.8, z: 0, r0: 1.6, r1: 1.9, h: 7.6, c: HULL, seg: 8 }).cyl({ x: -26.5, y: 15.8, z: 0, r0: 1.7, r1: 1.7, h: 1.2, c: 0x23282c, seg: 8 });
+  b.b(-17.4, 21.6, 0, 0.5, 7.2, 0.5, DARK).b(-17.4, 24.2, 0, 0.3, 0.3, 8.4, DARK).b(-17.4, 25.8, 0, 0.9, 0.8, 0.9, TRIM);
+  b.cyl({ x: -14.2, y: 20.4, z: 0, r0: 1.4, r1: 1.4, h: 0.28, c: 0x9aa3a8, seg: 12, rx: Math.PI / 2 });
   return b.b(-20, 19, 0, 0.4, 7, 0.4, DARK).b(-20, 21, 0, 0.24, 0.24, 6, DARK).b(-20, 22.8, 0, 0.6, 0.6, 0.6, 0xff5a3c).build();
 }
-/** 수평선의 구축함: 낮고 긴 선체에 포탑 셋, 연돌 둘, 높은 마스트 */
+/** 수평선의 구축함: 낮고 긴 선체에 포탑 셋, 연돌 둘, 어뢰 발사관과 폭뢰 거치대, 높은 마스트와 레이더 */
 function escortGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder();
   hullOf(b, 86, 9.6, 4.6, 7.4);
-  for (const [x, y, s] of [[25, 5, 1], [17, 7, 1], [-29, 5, -1]] as const) b.b(x, y + 1, 0, 4.6, 2.2, 4.4, TRIM).b(x + s * 4.6, y + 1.4, 0, 5.4, 0.4, 1.8, DARK);
+  for (const [x, y, s] of [[25, 5, 1], [17, 7, 1], [-29, 5, -1]] as const) {
+    b.b(x, y + 1, 0, 4.6, 2.2, 4.4, TRIM).b(x + s * 4.6, y + 1.4, 0, 5.4, 0.4, 1.8, DARK);
+    b.b(x + s * 2.6, y + 2.3, 0, 1.2, 0.25, 2, HULL);
+  }
+  // 함교와 연돌 둘, 그 사이의 보트
   b.b(6, 8.2, 0, 11, 6.6, 7, HULL).b(5, 12.6, 0, 7, 2.4, 6, TRIM).b(8.6, 12.8, 0, 0.12, 0.9, 5, GLASS);
+  b.b(2.4, 12.6, 0, 0.1, 0.6, 5.4, GLASS);
   for (const x of [-4, -14]) b.b(x, 8.6, 0, 3.4, 7.6, 3, HULL).b(x, 12.6, 0, 3.6, 0.9, 3.2, 0x23282c);
-  return b.b(1, 19, 0, 0.4, 12, 0.4, DARK).b(1, 22, 0, 0.3, 0.3, 7, DARK).b(1, 25.2, 0, 0.7, 0.7, 0.7, 0xff5a3c).b(-22, 6.4, 0, 6, 2.6, 5, HULL).build();
+  for (const s of [-1, 1]) {
+    // 어뢰 발사관 다섯 관과 폭뢰 투하틀
+    for (let i = 0; i < 3; i++) b.cyl({ x: -8, y: 6.4, z: s * 2.6, r0: 0.32, r1: 0.32, h: 3.4, c: DARK, seg: 8, rz: Math.PI / 2 - s * 0.12 });
+    for (let i = 0; i < 4; i++) b.cyl({ x: -22 - i * 0.9, y: 5.8, z: s * 1.3, r0: 0.36, r1: 0.36, h: 0.72, c: 0x3c4148, seg: 8 });
+    for (let x = -33; x <= 30; x += 4) b.b(x, 5.5, s * 4.76, 0.08, 0.9, 0.08, DARK);
+    b.b(-1, 6.0, s * 4.76, 64, 0.07, 0.05, DARK);
+    b.b(-2.2, 9.4, s * 3.1, 3.6, 1.1, 1.3, 0xb8b4a6);
+  }
+  b.cyl({ x: -18, y: 10.4, z: 0, r0: 0.8, r1: 0.8, h: 1.6, c: 0xa7aeb2, seg: 8 });
+  return b.b(1, 19, 0, 0.4, 12, 0.4, DARK).b(1, 22, 0, 0.3, 0.3, 7, DARK).b(1, 25.2, 0, 0.7, 0.7, 0.7, 0xff5a3c).b(1, 18.4, 0, 0.24, 0.24, 5.6, 0x9aa3a8).b(-22, 6.4, 0, 6, 2.6, 5, HULL).build();
 }
-/** 수평선의 수송선: 높은 뱃전, 가운데 선실과 굵은 연돌, 앞뒤의 기중기 기둥 */
+/** 수평선의 수송선: 높은 뱃전, 가운데 선실과 굵은 연돌, 앞뒤의 기중기 기둥과 화물, 해치 덮개 */
 function cargoGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder();
   hullOf(b, 74, 13, 7.4, 10.4);
   b.b(-2, 11, 0, 17, 7, 11, 0x8c9aa0).b(-1, 15.8, 0, 12, 2.8, 9.4, TRIM).b(5.1, 16, 0, 0.12, 1, 8, GLASS).cyl({ x: -4, y: 20, z: 0, r0: 1.9, r1: 2.1, h: 7, c: HULL, seg: 8 }).cyl({ x: -4, y: 23.4, z: 0, r0: 2, r1: 2, h: 1.2, c: 0x23282c, seg: 8 });
-  for (const x of [20, -20]) b.b(x, 14.5, 0, 0.6, 14, 0.6, DARK).b(x, 19.5, 0, 0.4, 0.4, 7, DARK).b(x + 4, 12.5, 0, 9.5, 0.4, 0.4, DARK, 0, 0, 0.6).b(x, 8.4, 0, 9, 1.4, 7, 0x55614c);
+  for (const x of [20, -20]) {
+    b.b(x, 14.5, 0, 0.6, 14, 0.6, DARK).b(x, 19.5, 0, 0.4, 0.4, 7, DARK).b(x + 4, 12.5, 0, 9.5, 0.4, 0.4, DARK, 0, 0, 0.6).b(x, 8.4, 0, 9, 1.4, 7, 0x55614c);
+    // 해치 덮개와 위에 쌓은 짐(판자·통·자재)
+    b.b(x + 9.5, 8.4, 0, 3.6, 0.9, 6.4, 0x6b6354).b(x - 9, 8.3, 0, 3.2, 0.8, 5.8, 0x6b6354);
+    b.b(x + 9.5, 9.5, -1.6, 2.4, 1.3, 1.5, 0x4d5a3c).b(x + 9.5, 9.5, 1.6, 2.4, 1.3, 1.5, 0x5a4636).b(x - 9, 9.4, 1.2, 2.2, 1.1, 2, 0x566070);
+    b.b(x + 4, 12.5, 2.2, 0.06, 4.4, 0.06, DARK).b(x + 4, 10.6, 2.2, 4.2, 0.2, 0.2, DARK);
+  }
+  for (const s of [-1, 1]) {
+    for (let x = -30; x <= 28; x += 4) b.b(x, 9.2, s * 6.3, 0.08, 1, 0.08, DARK);
+    b.b(-1, 9.7, s * 6.3, 58, 0.07, 0.05, DARK);
+    b.b(2.6, 13.6, s * 4.9, 2.4, 1.2, 1.4, 0xb8b4a6);
+  }
   return b.build();
 }
 /** 배꼬리에서 벌어지는 물살과 뱃머리의 흰 물보라. 색의 네 번째 값이 투명도다. */
@@ -65,16 +111,26 @@ function wakeGeo(): THREE.BufferGeometry {
     }
   };
   for (const s of [-1, 1]) {
+    // 꼬리 물살: 안쪽의 짙은 띠와 바깥으로 갈라지는 두 갈래
     strip(6.6, s * 0.6, 0.8, 0.9, -5, s * 3.4, 1.1, 0.55);
     strip(-5, s * 3.4, 1.1, 0.55, -30, s * 8, 2, 0);
-    // 뱃머리가 밀어 올린 물벽
+    strip(5.2, s * 1.4, 0.55, 0.75, -12, s * 5.2, 0.8, 0.35);
+    strip(-12, s * 5.2, 0.8, 0.35, -42, s * 11, 1.6, 0);
+    strip(7.4, s * 2.6, 0.32, 0.7, 2, s * 4.6, 0.5, 0.3);
+    // 뱃머리가 밀어 올린 물벽: 흰 마루가 양옆으로 활처럼 휘어 오른다
     for (const [x, y, z, a] of [[7, 0.7, 1.1, 0], [7, 0, 1.6, 0.8], [-3.5, 0, 3.8, 0.4], [7, 0.7, 1.1, 0], [-3.5, 0, 3.8, 0.4], [-3.5, 0.4, 3, 0]] as const) {
+      p.push(x, y, s * z);
+      c.push(1, 1, 1, a);
+    }
+    for (const [x, y, z, a] of [[5.4, 0.9, 2.4, 0.7], [1, 0.4, 4, 0.3], [5.4, 0.9, 2.4, 0.7], [1, 0.4, 4, 0.3], [1, 0.2, 3.2, 0.2], [1, 0.2, 3.2, 0.2]] as const) {
       p.push(x, y, s * z);
       c.push(1, 1, 1, a);
     }
   }
   strip(-5, 0, 2.6, 0.95, -20, 0, 2.6, 0.4);
   strip(-20, 0, 2.6, 0.4, -44, 0, 3.6, 0);
+  // 꼬리 바로 뒤에 남는 거품 얼룩
+  strip(-6, 0, 3.2, 0.7, -16, 0, 3.4, 0.25);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(c, 4));
@@ -242,12 +298,16 @@ export class LandingWaveView {
       for (let k = from; k < seat; k++) if (poses[k]!.state === 'aboard' ? !p.gone && seen(p, CRAFT.len / 2) : seen(poses[k]!, 2)) this.troops.put(TROOPERS[k]!, poses[k]!, hull, time);
     }
     this.lsts.begin();
+    // 큰 배들도 물결에 뜬다: 옆으로 기우는 롤과 뱃머리가 오르내리는 피치, 앞뒤로 흔들리는 멍에
+    const bobs = (i: number, k: number): { y: number; roll: number; pitch: number } => ({
+      y: Math.sin(time * 0.5 + i * 2) * k, roll: Math.sin(time * 0.47 + i * 1.3) * 0.05 * (k / 0.22), pitch: Math.sin(time * 0.39 + i * 0.9) * 0.018 * (k / 0.22),
+    });
     LSTS.forEach((_, i) => {
       const { speed, ...s } = lstAt(i, t);
-      const y = Math.sin(time * 0.5 + i * 2) * 0.12;
-      this.lsts.put({ ...s, y, pitch: Math.sin(time * 0.42 + i) * 0.008 });
+      const { y, roll, pitch } = bobs(i, 0.22);
+      this.lsts.put({ ...s, y, pitch: roll, bank: pitch });
       wake(s.x + 14, s.z, s.yaw, speed / PACE, 2.4);
-      hull.makeRotationY(s.yaw).setPosition(s.x, y, s.z);
+      hull.makeRotationFromEuler(euler.set(roll, s.yaw, pitch)).setPosition(s.x, y, s.z);
       ramps.setMatrixAt(ramps.count++, m4.makeRotationZ(lerp(Math.PI / 2, -0.2, lstRampAt(i, t))).scale(size.set(BIG.long, 1, BIG.wide)).setPosition(BIG.x, BIG.y, 0).premultiply(hull));
     });
     this.lsts.end();
@@ -261,7 +321,10 @@ export class LandingWaveView {
     this.shots.update(tracers.map(({ from: a, to: b, k }) => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k), vx: b.x - a.x, vy: b.y - a.y, vz: b.z - a.z })), EYE);
     this.escorts.begin();
     this.cargos.begin();
-    FAR_SHIPS.forEach((s, i) => this[s.kind === 'escort' ? 'escorts' : 'cargos'].put({ ...s, y: Math.sin(time * 0.4 + i) * 0.15 }));
+    FAR_SHIPS.forEach((s, i) => {
+      const { y, roll, pitch } = bobs(i + 5, 0.3);
+      this[s.kind === 'escort' ? 'escorts' : 'cargos'].put({ ...s, y, pitch: roll, bank: pitch });
+    });
     this.escorts.end();
     this.cargos.end();
 

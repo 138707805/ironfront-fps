@@ -1,6 +1,7 @@
 import type { PointId } from './core/conquest';
 import { STAGES } from './core/frontline';
 import { AT, HATCH, IMPACT, PIVOT } from './core/landfall';
+import { ROPE_AT } from './core/fastrope';
 import { POINT_DEFS } from './core/layout';
 import type { Team } from './core/math';
 import type { Mode } from './core/mode';
@@ -331,7 +332,7 @@ export const LANDFALL_RADIO: { readonly dawn: readonly LandfallLine[]; readonly 
     { at: AT.radio + 0.8, line: ['노바', '숨 쉬어. 들이마시고, 천천히 내쉬고.'] },
     { at: AT.radio + 3, line: ['여우', '젖은 양말은 뭍에서 말리자.'] },
     { at: IMPACT + 0.35, line: ['까치', '궤도가 모래에 닿았다! 올라간다!'] },
-    { at: PIVOT[0] + 0.1, line: ['곰', '차 돌린다! 철판을 등지고 뒤로 내린다!'] },
+    { at: PIVOT[0] + 0.1, line: ['곰', '차 세운다! 뱃머리로 막고 뒤로 내린다!'] },
     { at: AT.ramp + 0.35, line: ['노바', '램프 연다. 첫 엄폐물까지 멈추지 마!'] },
     { at: AT.shock + 0.7, line: ['늑대', '일어나! 뛰어! 뛰어!'] },
   ],
@@ -342,11 +343,21 @@ export const LANDFALL_RADIO: { readonly dawn: readonly LandfallLine[]; readonly 
     { at: AT.radio + 0.8, line: ['노바', '숨 쉬어. 들이마시고, 천천히 내쉬고.'] },
     { at: AT.radio + 3, line: ['여우', '배는 멀미, 차는 두통. 고를 게 없네.'] },
     { at: IMPACT + 0.35, line: ['까치', '궤도가 모래에 닿았다! 올라간다!'] },
-    { at: PIVOT[0] + 0.1, line: ['곰', '차 돌린다! 철판을 등지고 뒤로 내린다!'] },
+    { at: PIVOT[0] + 0.1, line: ['곰', '차 세운다! 뱃머리로 막고 뒤로 내린다!'] },
     { at: AT.ramp + 0.35, line: ['노바', '램프 연다. 구덩이로 뛰어들어!'] },
     { at: AT.shock + 0.7, line: ['늑대', '일어나! 뛰어! 뛰어!'] },
   ],
 };
+
+/** 헬기 레펠 강하(core/fastrope)의 무전. 문을 열고 로프를 타고 내려와 착지하기까지. */
+export const ROPE_RADIO: readonly LandfallLine[] = [
+  { at: 0.5, line: ['노바', '해변 북쪽! 문 열어, 로프 내려!'] },
+  { at: ROPE_AT.hover + 0.2, line: ['곰', '로프 잡아! 한 명씩 빠르게!'] },
+  { at: ROPE_AT.rope + 0.15, line: ['까치', '발 걸어! 장갑으로 감아!'] },
+  { at: ROPE_AT.descend + 0.2, line: ['매', '방벽 기관총 셋! 뭍에 닿으면 흩어져!'] },
+  { at: ROPE_AT.land + 0.08, line: ['노바', '착지! 차체 그늘로!'] },
+  { at: ROPE_AT.ready + 0.2, line: ['곰', '무장! 앞 둔덕까지 달려!'] },
+];
 
 /** 들판 맵의 세 거점. 통합 캠페인의 새 막에서만 쓴다. */
 export const FIELD_PLACES: readonly Place[] = [

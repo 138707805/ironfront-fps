@@ -71,7 +71,8 @@ export interface Prism extends Base {
 }
 export type Part = Box | Cyl | Prism;
 
-const [HULL, DARK, TRIM, RUBBER, STEEL, BLUE] = [0x5b6c62, 0x3f4c46, 0x73867a, 0x23262a, 0x8a8f8c, 0x3c86d6] as const;
+// 우드랜드 3색 위장: 올리브 바탕에 짙은 녹색과 흙갈색 판, 검은 궤도와 회색 철못
+const [HULL, DARK, TRIM, RUBBER, STEEL, BLUE, GREEN, BROWN] = [0x555c3a, 0x2a2e24, 0x6b7350, 0x1d1f1c, 0x8f938c, 0x3c86d6, 0x3a442d, 0x4d3c2a] as const;
 const box = (tag: Tag, x: number, y: number, z: number, w: number, h: number, d: number, c: number, more: Partial<Box> = {}): Box => ({ k: 'box', tag, x, y, z, w, h, d, c, ...more });
 const cyl = (tag: Tag, x: number, y: number, z: number, r: number, len: number, axis: Cyl['axis'], c: number, more: Partial<Cyl> = {}): Cyl => ({ k: 'cyl', tag, x, y, z, r, len, axis, c, ...more });
 const SIDES = [-1, 1] as const;
@@ -81,55 +82,102 @@ const span = (from: number, to: number, step: number): number[] => Array.from({ 
 export const WHEELS: readonly number[] = span(-3.75, 4, 1.55);
 const [SPROCKET, IDLER] = [{ x: -5.05, y: 0.72, r: 0.42 }, { x: 5.25, y: 0.62, r: 0.38 }] as const;
 const RUN = (CAR.outer + CAR.track) / 2;
+/** 양옆에 붙는 위장 얼룩의 자리: [x, y, 폭, 높이, 색] — 좌우 대칭으로 같은 판을 얹는다 */
+const CAMO = [
+  [-4.3, 1.15, 1.7, 0.75, BROWN], [-2.3, 0.9, 1.5, 0.62, GREEN], [-0.4, 1.2, 1.9, 0.8, BROWN], [1.7, 0.95, 1.4, 0.6, GREEN], [3.5, 1.25, 1.6, 0.7, BROWN],
+] as const;
 
-/** 겉차체: 경사 철갑, 궤도, 앞 유도날, 해치와 첨탑, 배기, 안테나 */
+/**
+ * 겉차체: 해변에 상륙하는 수륙양용 상륙돌격장갑차. 뱃머리를 뾰족한 배 모양 경사 철갑으로 깎고,
+ * 물을 가르는 넓은 파수판(트림 베인)을 앞에 펼쳤다. 지붕에는 기관총·유탄 발사기를 단 포탑 해치,
+ * 양옆에는 궤도 덮개와 환기구·장구류, 뒤에는 물분사 추진구와 후방 램프가 있다.
+ */
 export const HULL_PARTS: readonly Part[] = [
-  // 뱃머리의 경사 철갑과 바닥
+  // 뱃머리: 배처럼 뾰족하게 깎은 경사 철갑과 바닥. 뱃머리(-x)가 뭍을 본다
   { k: 'prism', tag: 'glacis', c: HULL, z0: -CAR.outer, z1: CAR.outer, pts: [[-5.3, 0.22], [CAR.nose, 0.8], [CAR.nose, 1.5], [CAR.bulkhead, CAR.top], [CAR.bulkhead, 0.22]] },
+  // 경사판 위의 물깨는 턱과 위장 얼룩
   { k: 'prism', tag: 'glacis', c: TRIM, z0: -1.9, z1: 1.9, pts: [[-5.94, 1.66], [-5.98, 1.74], [-3.95, 2.94], [-3.9, 2.84]] },
+  box('glacis', -5.35, 1.32, -1.05, 0.07, 1.5, 1.35, BROWN, { rz: 0.5, fine: true }), box('glacis', -4.85, 1.86, 0.95, 0.07, 1.3, 1.55, GREEN, { rz: 0.52, fine: true }),
+  box('glacis', -4.15, 2.35, -0.75, 0.06, 0.8, 1.1, BROWN, { rz: 0.56, fine: true }),
+  // 뱃머리 갑판의 계류 고리와 앞 전조등
+  ...SIDES.map((s) => box('fitting', -5.75, 1.62, s * 1.3, 0.2, 0.1, 0.24, STEEL, { fine: true })),
   box('floor', 1.25, 0.2, 0, 9.5, 0.2, CAR.outer * 2, DARK),
   // 옆 철갑. 램프가 닫히면 그 뒤 모서리에 맞물린다.
   ...SIDES.map((s): Prism => ({ k: 'prism', tag: 'hull', c: HULL, z0: s > 0 ? CAR.inner : -CAR.outer, z1: s > 0 ? CAR.outer : -CAR.inner, pts: [[CAR.bulkhead, 0.22], [6.04, 0.22], [6.04, 0.85], [4.6, CAR.top], [CAR.bulkhead, CAR.top]] })),
+  // 지붕: 앞은 낮고 뒤 차체로 갈수록 두꺼운 장갑판
   box('hull', (CAR.bulkhead + CAR.lip) / 2, (CAR.roof + CAR.top) / 2, 0, CAR.lip - CAR.bulkhead, CAR.top - CAR.roof, CAR.inner * 2, HULL),
   box('hull', (CAR.bulkhead + CAR.lip) / 2, CAR.top + 0.03, 0, CAR.lip - CAR.bulkhead + 0.1, 0.06, CAR.outer * 2 + 0.06, TRIM),
+  // 지붕 위장 얼룩
+  box('hull', -2.9, CAR.top + 0.05, 0.9, 1.9, 0.03, 1.6, GREEN, { fine: true }), box('hull', 1.4, CAR.top + 0.05, -0.85, 1.8, 0.03, 1.7, BROWN, { fine: true }),
   ...SIDES.flatMap((s): Part[] => [
-    // 덧댄 철갑판과 푸른 띠, 흙받이
+    // 옆 철갑판과 위장 얼룩, 궤도 덮개(skirt), 푸른 식별 띠
     ...span(-2.75, 3.4, 1.52).map((x, i) => box('hull', x, 1.72, s * (CAR.outer + 0.05), 1.42, 1.06, 0.1, i % 2 ? HULL : TRIM, { rx: s * 0.05 })),
+    ...CAMO.map(([x, y, w, h, c]) => box('hull', x, y, s * (CAR.outer + 0.115), w, h, 0.05, c, { rx: s * 0.05, fine: true })),
     box('band', 0.3, 2.62, s * (CAR.outer + 0.03), 7, 0.24, 0.06, BLUE),
+    // 궤도 위를 덮는 궤도 스커트: 앞은 경사지고 뒤는 수직인 판과 고정 철몰이
+    ...span(-4.4, 4.6, 1.5).map((x, i) => box('hull', x, 1.32, s * (CAR.track - 0.02), 1.42, 0.42, 0.08, i % 2 ? GREEN : HULL, { fine: true })),
+    ...span(-3.9, 4.1, 1.6).map((x) => box('fitting', x, 1.32, s * (CAR.track + 0.03), 0.1, 0.16, 0.05, STEEL, { fine: true })),
     box('hull', 0, 1.13, s * RUN, 11.3, 0.08, CAR.track - CAR.outer + 0.04, DARK),
     box('hull', -5.7, 0.98, s * RUN, 0.5, 0.08, CAR.track - CAR.outer, DARK, { rz: 0.5 }),
-    // 궤도: 아랫줄, 윗줄, 앞뒤로 감아 오르는 두 토막
+    // 궤도: 아랫줄, 윗줄, 앞뒤로 감아 오르는 두 토막과 흙막이 판
     box('track', 0.05, 0.09, s * RUN, 8.7, 0.16, 0.42, RUBBER), box('track', 0.1, 1, s * RUN, 10, 0.1, 0.42, RUBBER),
     box('track', -4.86, 0.24, s * RUN, 1.15, 0.14, 0.42, RUBBER, { rz: -0.42 }), box('track', 4.92, 0.2, s * RUN, 1.05, 0.14, 0.42, RUBBER, { rz: 0.32 }),
     cyl('track', SPROCKET.x, SPROCKET.y, s * RUN, SPROCKET.r, 0.4, 'z', RUBBER, { seg: 12 }), cyl('track', IDLER.x, IDLER.y, s * RUN, IDLER.r, 0.4, 'z', RUBBER, { seg: 12 }),
-    ...span(-4.1, 4.3, 0.42).map((x) => box('track', x, 0.02, s * RUN, 0.12, 0.07, 0.46, DARK, { fine: true })),
+    ...span(-4.1, 4.3, 0.42).map((x) => box('track', x, 0.02, s * RUN, 0.12, 0.07, 0.46, 0x191b18, { fine: true })),
     ...WHEELS.map((x) => cyl('wheel', x, 0.48, s * RUN, 0.36, 0.38, 'z', DARK, { seg: 12 })),
     ...[...WHEELS.map((x) => [x, 0.48] as const), [SPROCKET.x, SPROCKET.y] as const, [IDLER.x, IDLER.y] as const].map(([x, y]) => cyl('wheel', x, y, s * (CAR.track - 0.03), 0.15, 0.08, 'z', STEEL, { seg: 8, fine: true })),
+    // 옆의 환기구(루버)와 장구류: 통풍 그릴, 삽·곡괭이 손잡이, 접은 천막, 연료통, 견인 밧줄
+    box('fitting', 2.95, 2.02, s * (CAR.outer + 0.12), 1.05, 0.52, 0.14, DARK, { fine: true }),
+    ...span(2.55, 3.35, 0.2).map((x) => box('fitting', x, 2.02, s * (CAR.outer + 0.2), 0.07, 0.44, 0.04, STEEL, { fine: true })),
+    box('fitting', -1.4, 2.05, s * (CAR.outer + 0.14), 0.09, 2.1, 0.07, 0x6d5a3d, { rz: 0.06, fine: true }),
+    box('fitting', -1.75, 2.05, s * (CAR.outer + 0.14), 0.07, 1.9, 0.22, 0x59594f, { fine: true }),
+    cyl('fitting', 0.9, 2.08, s * (CAR.outer + 0.2), 0.19, 0.86, 'x', 0x6c5f45, { seg: 8, fine: true }),
+    ...span(0.72, 1.08, 0.36).map((x) => box('fitting', x, 2.08, s * (CAR.outer + 0.2), 0.05, 0.42, 0.42, 0x54492f, { fine: true })),
+    box('fitting', 3.6, 2.5, s * (CAR.outer + 0.1), 1.2, 0.08, 0.12, STEEL, { fine: true }),
+    box('fitting', -3.3, 1.0, s * (CAR.outer + 0.14), 0.42, 0.56, 0.28, 0x4b5236, { fine: true }),
     // 앞 전조등, 견인 고리, 옆의 배기통과 연막 발사통
     cyl('fitting', -5.35, 1.98, s * 1.95, 0.15, 0.24, 'x', TRIM, { seg: 8, fine: true }), box('fitting', -5.49, 1.98, s * 1.95, 0.03, 0.18, 0.18, 0xffe9b0, { glow: 2, fine: true }),
     box('fitting', -6.04, 0.98, s * 1.5, 0.16, 0.22, 0.12, STEEL, { fine: true }),
     ...span(0, 2, 1).map((i) => cyl('fitting', -3.2 + i * 0.26, CAR.top + 0.2, s * 2.2, 0.08, 0.34, 'y', DARK, { seg: 6, fine: true })),
     cyl('mast', 3.7, CAR.top + 1.5, s * 2, 0.03, 3, 'y', 0x202428, { seg: 4 }), cyl('mast', 3.7, CAR.top + 0.12, s * 2, 0.09, 0.24, 'y', DARK, { seg: 6, fine: true }),
+    // 뒤쪽 물분사 추진구(워터젯): 굵은 관과 젖힌 노즐, 그물 덮개
+    cyl('fitting', 5.75, 0.78, s * 1.55, 0.36, 0.7, 'x', DARK, { seg: 10 }),
+    cyl('fitting', 6.16, 0.7, s * 1.55, 0.3, 0.16, 'x', 0x1a1c19, { seg: 10, fine: true }),
+    box('fitting', 5.98, 0.3, s * 1.55, 0.2, 0.5, 0.56, HULL, { fine: true }),
+    ...span(-0.2, 0.2, 0.2).map((dz) => box('fitting', 6.24, 0.7, s * 1.55 + dz, 0.03, 0.46, 0.04, STEEL, { fine: true })),
   ]),
-  // 앞 유도날: 뱃머리 물결을 갈라 밀어내는 판과 그 버팀대
+  // 앞 파수판(트림 베인): 상륙할 때 접혀 있다가 펼쳐지는 넓은 판과 힌지·버팀대
   box('vane', -6.45, 1.42, 0, 0.1, 1.72, 4.5, TRIM, { rz: 0.5 }), box('vane', -6.86, 2.16, 0, 0.16, 0.14, 4.6, DARK, { rz: 0.5 }),
   ...[-1.6, 0, 1.6].map((z) => box('vane', -6.2, 1.62, z, 0.72, 0.09, 0.12, STEEL, { rz: -0.35 })),
-  // 배기
-  cyl('exhaust', 0.4, CAR.top + 0.34, -2.05, 0.17, 0.95, 'x', 0x57483c, { seg: 8 }), box('exhaust', 0.9, CAR.top + 0.16, -2.05, 0.3, 0.3, 0.42, DARK), box('exhaust', 2.1, CAR.top + 0.09, -1.95, 1.3, 0.08, 0.7, 0x2a2f2c, { fine: true }),
-  // 첨탑: 낮고 각진 몸통, 짧은 기관총
-  cyl('turret', -0.1, CAR.top + 0.12, 1.25, 0.86, 0.24, 'y', DARK, { seg: 12 }), box('turret', -0.05, CAR.top + 0.52, 1.25, 1.35, 0.58, 1.2, HULL), box('turret', -0.75, CAR.top + 0.5, 1.25, 0.36, 0.46, 0.9, TRIM, { rz: 0.35 }),
-  cyl('turret', -1.75, CAR.top + 0.54, 1.25, 0.055, 1.9, 'x', RUBBER, { seg: 7 }), cyl('turret', -2.72, CAR.top + 0.54, 1.25, 0.09, 0.2, 'x', DARK, { seg: 7, fine: true }), box('turret', -0.1, CAR.top + 0.9, 1.25, 0.3, 0.2, 0.36, 0x24323d, { fine: true }),
+  ...[-1.95, 1.95].map((z) => box('vane', -6.62, 1.72, z, 0.06, 1.5, 0.5, GREEN, { rz: 0.5, fine: true })),
+  cyl('vane', -6.02, 2.02, 0, 0.05, 4.4, 'z', STEEL, { seg: 8, fine: true }),
+  // 배기와 냉각 그릴
+  cyl('exhaust', 0.4, CAR.top + 0.34, -2.05, 0.17, 0.95, 'x', 0x4b4034, { seg: 8 }), box('exhaust', 0.9, CAR.top + 0.16, -2.05, 0.3, 0.3, 0.42, DARK), box('exhaust', 2.1, CAR.top + 0.09, -1.95, 1.3, 0.08, 0.7, 0x262a22, { fine: true }),
+  // 포탑: 낮고 각진 1인승 포탑 해치, 기관총과 유탄 발사기, 탄약통과 조준경
+  cyl('turret', -0.1, CAR.top + 0.12, 1.25, 0.86, 0.24, 'y', DARK, { seg: 12 }), box('turret', -0.05, CAR.top + 0.52, 1.25, 1.35, 0.58, 1.2, HULL),
+  box('turret', -0.75, CAR.top + 0.5, 1.25, 0.36, 0.46, 0.9, GREEN, { rz: 0.35 }), box('turret', 0.5, CAR.top + 0.55, 0.78, 0.5, 0.4, 0.22, BROWN, { fine: true }),
+  cyl('turret', -1.75, CAR.top + 0.54, 1.25, 0.055, 1.9, 'x', RUBBER, { seg: 7 }), cyl('turret', -2.72, CAR.top + 0.54, 1.25, 0.09, 0.2, 'x', DARK, { seg: 7, fine: true }),
+  cyl('turret', -1.5, CAR.top + 0.62, 1.62, 0.07, 1.15, 'x', 0x23261f, { seg: 8, fine: true }), cyl('turret', -1.9, CAR.top + 0.62, 1.62, 0.095, 0.26, 'x', DARK, { seg: 8, fine: true }),
+  box('turret', -0.1, CAR.top + 0.9, 1.25, 0.3, 0.2, 0.36, 0x24323d, { fine: true }), box('turret', -0.05, CAR.top + 0.84, 0.62, 0.84, 0.5, 0.16, DARK, { fine: true }),
+  cyl('turret', 0.36, CAR.top + 0.86, 1.25, 0.09, 0.2, 'y', STEEL, { seg: 8, fine: true }),
   // 지붕 해치: 앞의 둥근 것은 열려 있고 뒤의 두 짝은 닫혀 있다
   cyl('hatch', -1.7, CAR.top + 0.08, 0.1, 0.56, 0.16, 'y', DARK, { seg: 14 }), box('hatch', -1.05, CAR.top + 0.52, 0.1, 0.08, 0.98, 0.98, TRIM, { rz: -0.2 }),
+  box('hatch', -1.08, CAR.top + 0.72, 0.1, 0.52, 0.36, 0.06, 0x1f2a30, { rz: -0.2, fine: true }),
   ...SIDES.map((s) => box('hatch', 2.4, CAR.top + 0.09, s * 0.62, 2.7, 0.08, 1.14, TRIM)), ...SIDES.map((s) => box('hatch', 2.4, CAR.top + 0.16, s * 0.2, 0.5, 0.06, 0.08, STEEL, { fine: true })),
+  // 지붕 위 장구류: 접은 천막과 구명 부기, 안테나 받침
+  cyl('fitting', -2.6, CAR.top + 0.17, -1.2, 0.17, 1.3, 'x', 0x6c5f45, { seg: 8, fine: true }), box('fitting', -2.6, CAR.top + 0.2, -1.2, 1.32, 0.05, 0.38, 0x54492f, { fine: true }),
+  box('fitting', 3.55, CAR.top + 0.14, 1.55, 0.62, 0.2, 0.5, 0x5e623f, { fine: true }),
 ];
 
-/** 후방 램프 한 짝. 경첩이 원점이고 다 내려오면 +x로 눕는다. 윗면(+y)이 안쪽이다. */
+/** 후방 램프 한 짝. 경첩이 원점이고 다 내려오면 +x로 눕는다. 윗면(+y)이 안쪽이다. 위장 도색과 미끄럼 방지 턱. */
 export const RAMP_PARTS: readonly Part[] = [
-  box('ramp', CRAFT.ramp / 2, -0.09, 0, CRAFT.ramp, 0.18, CAR.inner * 2 - 0.02, HULL), box('ramp', CRAFT.ramp / 2, -0.2, 0, CRAFT.ramp - 0.5, 0.06, 3.4, TRIM),
+  box('ramp', CRAFT.ramp / 2, -0.09, 0, CRAFT.ramp, 0.18, CAR.inner * 2 - 0.02, HULL), box('ramp', CRAFT.ramp / 2, -0.2, 0, CRAFT.ramp - 0.5, 0.06, 3.4, GREEN),
   ...span(0.35, 2.8, 0.35).map((x) => box('ramp', x, 0.03, 0, 0.09, 0.06, CAR.inner * 2 - 0.5, DARK)),
   ...SIDES.map((s) => box('ramp', CRAFT.ramp / 2, 0.05, s * (CAR.inner - 0.12), CRAFT.ramp, 0.12, 0.14, 0xd8a53a)),
   box('ramp', 2.2, 0.06, 0, 0.5, 0.08, 1, STEEL),
+  // 위장 얼룩과 램프 밖으로 나가는 손잡이 사슬
+  box('ramp', 0.85, 0.045, 0.85, 0.6, 0.05, 1.1, BROWN, { fine: true }), box('ramp', 1.95, 0.045, -0.9, 0.55, 0.05, 0.95, GREEN, { fine: true }),
+  ...SIDES.map((s) => box('ramp', CRAFT.ramp - 0.25, 0.02, s * 1.7, 0.1, 0.07, 0.3, STEEL, { fine: true })),
 ];
 
 const [LINER, SHADE, OLIVE, CANVAS] = [0x59635d, 0x39413d, 0x4e5a3d, 0x6c5f45] as const;

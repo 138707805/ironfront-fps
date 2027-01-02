@@ -186,13 +186,14 @@ describe('바다에서 모래까지', () => {
     for (const k of ['y', 'pitch', 'roll'] as const) expect(range(k), k).toBeGreaterThan(0.05);
     const l = at(AT.end);
     const p = l.pose(0, 7);
-    expect([p.x, p.z, p.yaw]).toEqual([CRAFTS[0].x, CRAFTS[0].z, 0].map((n) => expect.closeTo(n, 3)));
+    expect([p.x, p.z, p.yaw]).toEqual([CRAFTS[0].x, CRAFTS[0].z, Math.PI].map((n) => expect.closeTo(n, 3)));
     expect(Math.abs(p.pitch) + Math.abs(p.roll) + Math.abs(p.y)).toBeLessThan(0.02);
   });
-  it('물 위에서는 뱃머리가 해변을 보고, 멈춘 뒤에는 돌아서 후방 램프를 댄다', () => {
+  it('물 위에서는 뱃머리가 해변을 보고, 멈춘 뒤에도 돌지 않는다: 후방 램프는 바다 쪽으로 열린다', () => {
     expect(at(3).pose(0, 0).yaw).toBeCloseTo(Math.PI, 1);
     expect(at(PIVOT[0]).pose(0, 0).yaw).toBeCloseTo(Math.PI, 1);
-    expect(at(PIVOT[1] + 0.01).pose(0, 0).yaw).toBeCloseTo(0, 2);
+    expect(at(PIVOT[1] + 0.01).pose(0, 0).yaw).toBeCloseTo(Math.PI, 2);
+    expect(at(AT.shock).pose(0, 0).yaw).toBeCloseTo(Math.PI, 2);
   });
   it('모래에 닿으면 앞뒤로 크게 흔들린다', () => {
     const swing = Array.from({ length: 30 }, (_, i) => Math.abs(at(IMPACT + i / 30).pose(0, 3).pitch));
@@ -253,7 +254,7 @@ describe('램프와 눈', () => {
   });
   it('마지막 화면은 조작이 시작되는 눈과 정확히 겹친다', () => {
     const { l } = play();
-    expect(l.camera(9)).toEqual({ x: EXIT.x, y: EXIT.y + 1.6, z: EXIT.z, yaw: -Math.PI / 2, pitch: 0, roll: 0, fov: 75 });
+    expect(l.camera(9)).toEqual({ x: EXIT.x, y: EXIT.y + 1.6, z: EXIT.z, yaw: Math.PI / 2, pitch: 0, roll: 0, fov: 75 });
     const before = at(AT.end - 0.02).camera(9);
     expect(Math.hypot(before.x - EXIT.x, before.y - EXIT.y - 1.6, before.z - EXIT.z)).toBeLessThan(0.02);
     expect(before.fov).toBeCloseTo(75, 1);

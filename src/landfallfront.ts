@@ -21,8 +21,13 @@ const rng = mulberry32(240);
 const rnd = (a: number): number => (rng() * 2 - 1) * a;
 const v = new THREE.Vector3();
 const TRACER = 0xffa04a;
-/** 램프가 열리자마자 눈앞에서 쓰러지는 두 사람: 쓰러지는 자리와 때(Landfall.rush) */
-const FALLEN = [{ x: -49.2, z: 1.7, at: 0.2 }, { x: -48, z: -2.1, at: 0.42 }] as const;
+/** 램프가 열리자마자 눈앞에서 쓰러지는 두 사람: 내려온 후방 램프 위 자리와 때(Landfall.rush) */
+const FALLEN = [{ x: -66.7, z: 1.5, at: 0.2 }, { x: -66.3, z: -1.7, at: 0.42 }] as const;
+/** 후방 램프가 땅에 닿는 서쪽 끝과, 분대가 차체 양옆으로 빠져나가는 자리 */
+const RAMP_FOOT = CRAFTS[0].x - CRAFT.len / 2 - CRAFT.ramp;
+const FLANK = 3.45;
+/** 플레이어가 램프를 내려선 뒤 바라보는 쪽: 뒤쪽(바다 쪽)으로 열린 램프 밖 */
+const FACING = Math.PI / 2;
 /** 램프가 열리기 전의 분대는 앉은 실루엣이 대신한다. 몸은 땅 밑에 둔다. */
 const HIDDEN = -60;
 
@@ -95,10 +100,10 @@ export class LandfallFront {
     this.ui.op(null, null, null, EXIT, 0);
     this.fly();
   }
-  /** 플레이어는 늘 램프 문턱에서 시작한다. 연출의 마지막 눈높이와 같은 자리다. */
+  /** 플레이어는 늘 후방 램프 문턱에서 시작한다. 연출의 마지막 눈높이와 같은 자리다. */
   private stand(): void {
     const { player } = this.game.sim;
-    Object.assign(player, EXIT, { vx: 0, vy: 0, vz: 0, yaw: -Math.PI / 2, pitch: 0, grounded: true });
+    Object.assign(player, EXIT, { vx: 0, vy: 0, vz: 0, yaw: FACING, pitch: 0, grounded: true });
   }
   /** 연출이 끝났거나 건너뛰었다: 조작을 돌려준다 */
   begin(skipped: boolean): void {
@@ -187,7 +192,7 @@ export class LandfallFront {
         for (let i = 0; i < 14; i++) this.fire();
       },
       blast: () => {
-        const at = { x: EXIT.x + 8.6, y: 0, z: 4.2 };
+        const at = { x: CRAFTS[0].x + 9.4, y: 0, z: 4.2 };
         fx.explosion(at.x, at.y, at.z, true, true);
         game.world.coast!.shell(at.x, 0, at.z, true);
         sound.explosion(6, 0.35, true);
@@ -198,27 +203,43 @@ export class LandfallFront {
     };
     act[c.id]();
   }
-  /** 분대는 램프가 열리는 섬광 속에서 앉은 실루엣과 바뀌어, 앞줄부터 뛰어나가 제자리로 흩어진다 */
+  /**
+   * 분대는 램프가 열리는 섬광 속에서 앉은 실루엣과 바뀌어, 후방 램프로 서쪽에 내려선 뒤 차체 양옆을 돌아
+   * 해변의 제자리로 흩어진다. 차체는 뱃머리를 해변에 두고 서 있으므로 램프는 적의 반대쪽으로 열린다.
+   */
   private pose(): void {
     const { landing, beach } = this.game;
     const k = landing.rush;
     const out = landing.over || landing.t > AT.slow + 0.05;
-    const mouth = CRAFTS[0].x + CRAFT.len / 2;
-    const deck = (x: number): number => CRAFT.deck * clamp((mouth + CRAFT.ramp - x) / CRAFT.ramp, 0, 1);
+    // 램프 윗면 높이: 경첩(차 꼬리)에서 서쪽 끝으로 내려가며 모래에 닿는다
+    const deck = (x: number): number => CRAFT.deck * clamp((x - RAMP_FOOT) / CRAFT.ramp, 0, 1);
+    const back = RAMP_FOOT + 1.8;
+    const path = (go: number, side: number, row: number, spot: Vec3): { x: number; z: number } => {
+      const x0 = EXIT.x - 0.3 - row * 0.55;
+      const z0 = side * (0.75 + (row % 2) * 0.25);
+      const flank = side * (FLANK + row * 0.12);
+      const [a, b, c] = [0.26, 0.46, 0.8];
+      if (go < a) { const t = smooth(0, 1, go / a); return { x: lerp(x0, back, t), z: lerp(z0, side * 0.9, t) }; }
+      if (go < b) { const t = smooth(0, 1, (go - a) / (b - a)); return { x: back, z: lerp(side * 0.9, flank, t) }; }
+      if (go < c) { const t = smooth(0, 1, (go - b) / (c - b)); return { x: lerp(back, Math.min(spot.x, -52), t), z: flank }; }
+      const t = smooth(0, 1, (go - c) / (1 - c));
+      return { x: lerp(Math.min(spot.x, -52), spot.x, t), z: lerp(flank, spot.z, t) };
+    };
     this.squad.forEach((s, i) => {
       const spot = this.spots[i]!;
       if (landing.over) return void Object.assign(s, spot);
       if (!out) return void Object.assign(s, { x: EXIT.x, y: HIDDEN, z: 0 });
       const row = i >> 1;
+      const side = i % 2 ? 1 : -1;
       const go = clamp((k - row * 0.07) / (1 - row * 0.07), 0, 1);
-      const x = lerp(EXIT.x + 3.4 - row * 1.5, spot.x, go);
-      Object.assign(s, { x, y: deck(x), z: lerp(i % 2 ? 0.95 : -0.95, spot.z, smooth(mouth + 1.5, Math.max(mouth + 2, spot.x), x)), height: PHYS.height });
+      const { x, z } = path(go, side, row, spot);
+      Object.assign(s, { x, y: deck(x), z, height: PHYS.height });
     });
     this.fallen.forEach((f, i) => {
       const { x: tx, z, at } = FALLEN[i]!;
       if (!f.alive) return;
       const go = clamp(k / at, 0, 1);
-      const x = lerp(EXIT.x + 4.4, tx, go);
+      const x = lerp(EXIT.x - 0.6, tx, go);
       Object.assign(f, out && landing.active ? { x, y: deck(x), z: lerp(z * 0.4, z, go) } : { y: HIDDEN });
       if (go < 1 || !landing.active) return;
       Object.assign(f, { alive: false, diedAt: beach.clock });
@@ -229,18 +250,25 @@ export class LandfallFront {
   get cast(): Figure[] {
     return this.fallen.filter((f) => f.y > HIDDEN);
   }
-  /** 뱃머리의 물보라와 항적, 모래에 오르면 궤도가 뿌리는 모래 */
+  /** 뱃머리의 물보라와 양옆으로 갈라지는 물벽, 뒤로 길게 남는 항적, 모래에 오르면 궤도가 뿌리는 모래 */
   private wash(dt: number): void {
     const { landing, fx, world: { time } } = this.game;
-    for (this.washT += dt * 26; this.washT >= 1; this.washT--) {
+    for (this.washT += dt * 30; this.washT >= 1; this.washT--) {
       CRAFTS.forEach((_, i) => {
         const p = landing.pose(i, time.value);
         const s = rng() < 0.5 ? -1 : 1;
         if (p.afloat > 0.3) {
-          // 물 위에서는 뱃머리(-x)가 해변(+x)을 본다
-          fx.emit({ x: p.x + 6.6 + rnd(0.4), y: 0.5, z: p.z + s * (1 + rng() * 1.4), vx: -1 + rnd(1), vy: 2.8 + rng() * 3, vz: s * (1.6 + rng() * 2.8), life: 0.95, size: 0.34, grow: 2, color: 0xf0f6f8, alpha: 0.55, gravity: 9 });
-          fx.emit({ x: p.x - 6.2, y: 0.2, z: p.z + rnd(1.6), vx: -3 - rng() * 3, vy: 0.6 + rng(), vz: rnd(0.8), life: 1.8, size: 0.6, grow: 1.3, color: 0xe4eef2, alpha: 0.34, gravity: 1 });
-        } else if (landing.off(i) > 0.05) fx.emit({ x: p.x + rnd(5), y: 0.3, z: p.z + s * 2.8, vx: rnd(1), vy: 2 + rng() * 2, vz: s * (1 + rng() * 2), life: 0.9, size: 0.3, grow: 1.4, color: rng() < 0.5 ? 0xb79a6c : 0xe8f2f4, alpha: 0.6, gravity: 10 });
+          // 물 위에서는 뱃머리(-x)가 해변(+x)을 본다: 뱃머리에서 갈라진 물벽이 양옆으로 휘어지고
+          fx.emit({ x: p.x + 6.6 + rnd(0.4), y: 0.5, z: p.z + s * (1 + rng() * 1.4), vx: -1 + rnd(1), vy: 2.8 + rng() * 3.4, vz: s * (1.8 + rng() * 3.2), life: 1, size: 0.36, grow: 2.1, color: 0xf0f6f8, alpha: 0.58, gravity: 9 });
+          fx.emit({ x: p.x + 5.2 + rnd(0.6), y: 0.35, z: p.z + s * (2.2 + rng() * 0.8), vx: -0.4 + rnd(0.8), vy: 1.5 + rng() * 2, vz: s * (1.2 + rng() * 2.2), life: 0.9, size: 0.28, grow: 1.9, color: 0xf4fafb, alpha: 0.5, gravity: 8 });
+          // 꼬리 뒤로 길게 남는 거품 항적과 갈라지는 두 물길
+          fx.emit({ x: p.x - 6.2 + rnd(0.8), y: 0.2, z: p.z + rnd(1.6), vx: -3 - rng() * 3.4, vy: 0.6 + rng(), vz: rnd(0.9), life: 2.2, size: 0.62, grow: 1.4, color: 0xe4eef2, alpha: 0.36, gravity: 1 });
+          if (rng() < 0.6) fx.emit({ x: p.x - 8.5 - rng() * 4, y: 0.16, z: p.z + s * (1.4 + rng() * 2.6), vx: -2.4 - rng() * 2, vy: 0.3 + rng() * 0.5, vz: s * (0.7 + rng() * 1.2), life: 2.6, size: 0.5, grow: 1.7, color: 0xeaf2f5, alpha: 0.3, gravity: 0.5 });
+        } else if (landing.off(i) > 0.05) {
+          // 궤도가 모래를 밀어내며 뿌리는 모래와 남은 물기
+          fx.emit({ x: p.x + rnd(5), y: 0.3, z: p.z + s * 2.8, vx: rnd(1), vy: 2 + rng() * 2, vz: s * (1 + rng() * 2), life: 0.9, size: 0.3, grow: 1.4, color: rng() < 0.5 ? 0xb79a6c : 0xe8f2f4, alpha: 0.6, gravity: 10 });
+          if (rng() < 0.35) fx.emit({ x: p.x - 3 + rnd(2), y: 0.25, z: p.z + s * (2.4 + rng()), vx: rnd(0.6), vy: 1.2 + rng(), vz: s * (0.6 + rng()), life: 1.2, size: 0.34, grow: 1.5, color: rng() < 0.5 ? 0xa98d63 : 0xeef4f4, alpha: 0.42, gravity: 6 });
+        }
       });
     }
   }
@@ -257,8 +285,9 @@ export class LandfallFront {
     const n = NESTS[Math.floor(rng() * NESTS.length)]!;
     const from = muzzleOf({ at: n, downT: 0 });
     v.set(from.x, from.y, from.z);
-    const hull = rng() < 0.45;
-    const to = hull ? { x: EXIT.x + 2 + rnd(1.4), y: 0.5 + rng() * 2.6, z: (rng() < 0.5 ? -1 : 1) * (1.5 + rng() * 1.4) } : { x: EXIT.x + 6 + rng() * 12, y: 0.1, z: rnd(9) };
+    // 적의 총은 뱃머리(경사 철갑)에 부딪히거나 그 너머 모래에 박힌다. 차체 뒤쪽으로 열린 램프는 그늘이라 닿지 않는다
+    const hull = rng() < 0.55;
+    const to = hull ? { x: CRAFTS[0].x + 4.4 + rnd(1.7), y: 0.5 + rng() * 2.5, z: (rng() < 0.5 ? -1 : 1) * (0.3 + rng() * 2.2) } : { x: CRAFTS[0].x + 5 + rng() * 11, y: 0.1, z: rnd(10) };
     fx.muzzle(v, 1.9, 0);
     fx.tracerLine(v, to, TRACER, 1.5);
     if (hull) fx.impact(to.x, to.y, to.z, 1, 0.4, 0, 'metal');
