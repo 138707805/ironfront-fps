@@ -10,7 +10,9 @@ export class Overlays {
       const pressed = !this.leaving;
       this.leaving = false;
       this.guarded = !!history.state?.overlay;
-      if (pressed && !this.guarded) this.list.filter((d) => d.open).at(-1)?.close();
+      // 창마다 정한 cancel(Esc)의 뜻을 따른다: 전투 화면은 닫히는 대신 일시정지를 연다
+      const top = pressed && !this.guarded ? this.list.filter((d) => d.open).at(-1) : null;
+      if (top?.dispatchEvent(new Event('cancel', { cancelable: true }))) top.close();
       this.sync();
     });
     // 창을 연 채 새로고침했다면 남은 칸을 지운다
@@ -21,7 +23,8 @@ export class Overlays {
     const open = this.list.some((d) => d.open);
     if (this.leaving || open === this.guarded) return;
     if (open) {
-      history.pushState({ overlay: true }, '');
+      // 아래 칸의 표시(back.ts의 가드)를 함께 들고 간다
+      history.pushState({ ...history.state, overlay: true }, '');
       this.guarded = true;
     } else {
       this.leaving = true;

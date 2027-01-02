@@ -194,9 +194,9 @@ describe('건드리지 않은 것', () => {
 
 describe('판 번호와 안내문', () => {
   const row = (k: string): string => section.split('\n').find((l) => l.startsWith(`| ${k} |`)) ?? '';
-  it('화면만 0.28.0이고 서버와 꾸러미는 그대로다', () => {
+  it('화면만 0.28.1이고 서버와 꾸러미는 그대로다', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
-    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.28.0', '0.21.0', '0.16.0', ['three']]);
+    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.28.1', '0.21.0', '0.16.0', ['three']]);
   });
   it('새 절이 맨 끝에 하나 있고 꼴이 맞다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);

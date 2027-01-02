@@ -288,5 +288,5 @@ describe('화면의 두 손도 갈래를 따로 그린다', () => {
     expect(viewmodel).not.toContain('charge: boolean');
     expect(viewmodel).not.toMatch(/charge\)/);
   });
-  it('판 번호는 0.28.0이다', () => expect(APP_VERSION).toBe('0.28.0'));
+  it('판 번호는 0.28.1이다', () => expect(APP_VERSION).toBe('0.28.1'));
 });
