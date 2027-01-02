@@ -84,7 +84,7 @@ export class Tide {
       skip: () => this.skip(),
       mount: () => this.mount(),
       zoom: () => this.zoom(),
-      retry: () => this.retry(),
+      retry: () => game.mp.proceed() || this.retry(),
       leave: () => {
         if (this.mv.phase === 'debrief' || this.mv.phase === 'failed') game.toTitle();
       },
@@ -328,7 +328,7 @@ export class Tide {
   /** 티켓이 바닥났다. 이 시점만 다시 할 수 있다. */
   private fail(): void {
     const { mv, game } = this;
-    if (!mv.go('failed')) return;
+    if (!game.mp.settle(false) || !mv.go('failed')) return;
     this.link?.failed(true);
     game.setPhase('ended');
     this.changed();

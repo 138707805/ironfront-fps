@@ -148,7 +148,7 @@ describe('한 판의 길이', () => {
 
 describe('판 번호와 안내문', () => {
   it('화면만 0.22.0이고 서버와 꾸러미는 그대로다', () => {
-    expect([APP_VERSION, VERSION]).toEqual(['0.30.0', '0.21.0']);
+    expect([APP_VERSION, VERSION]).toEqual(['0.30.0', '0.31.0']);
     expect(JSON.parse(read('package.json'))).toMatchObject({ version: '0.16.0' });
   });
   it('새 절은 하나고 맨 끝에 있으며 앞 절의 셈을 깨지 않는다', () => {
@@ -197,6 +197,6 @@ describe('쓰지 않는 말과 바깥 주소', () => {
   it.each(MADE)('%s의 난수는 씨앗을 받는다', (f) => expect(read(f)).not.toContain(DICE));
   it('꾸러미와 서버, 멀티플레이는 판 번호를 올리지 않았다', () => {
     expect(Object.keys(JSON.parse(read('package.json')).dependencies)).toEqual(['three']);
-    expect(read('src/mp/roomcore.ts')).toContain("VERSION = '0.21.0'");
+    expect(read('src/mp/roomcore.ts')).toContain("VERSION = '0.31.0'");
   });
 });

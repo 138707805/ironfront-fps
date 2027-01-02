@@ -1,12 +1,18 @@
+import type { Camera } from 'three';
 import type { Sound } from '../audio';
+import { fullscreen } from '../fullscreen';
+import { ARCS, CAMP, isAct, isArc, openerOf, type ArcId, type Camp } from './camp';
+import { CampHud } from './camphud';
+import { CampLink, soloInfo, type Field } from './camplink';
+import { actName, ARC_NAMES } from './campnames';
 import { MpClient, type Conn } from './client';
-import { COOP_NAMES, isCoop, STAGES, type CoopId } from './coop';
+import { COOP_IDS, COOP_NAMES, isCoop, STAGES, type CoopId } from './coop';
 import { MpGame } from './game';
 import { isGun, type GunId } from './loadout';
 import { MpLobby, NOTICE } from './lobby';
 import { isMap, MAPS, type MapId } from './maps2';
 import { isOp, OPS, OP_NAMES, type OpId } from './ops';
-import { linkCode, normalizeCode } from './protocol';
+import { linkCode, normalizeCode, type ServerMsg } from './protocol';
 import { cleanNick, CODE_LEN, hostOf } from './roomcore';
 import { ORDERS, type Order } from './squad';
 
@@ -17,7 +23,14 @@ export interface MpHost {
   guard(): void;
   /** 멀티플레이 창이 열리거나 닫혔다. 혼자 하는 게임의 루프가 쉬고, 닫히면 하늘을 되돌린다. */
   show(on: boolean): void;
+  /** 실제 캠페인의 전장. 방이 캠페인을 고르면 이 막들이 그대로 열린다. */
+  field?: Field & { link: CampLink; readonly camera: Camera };
+  /** 전장에서 타이틀로 돌아온다 */
+  title?(): void;
 }
+/** 이보다 오래 돈 막에 들어가면 상륙과 컷신을 건너뛴다(초) */
+const LATE_SEC = 8;
+const OLD_SERVER = '이 서버는 아직 실제 캠페인 협동을 모릅니다. 협동 작전으로 바꿨습니다';
 
 /** 방 서버와의 연결, 로비, 판을 하나로 묶는다 */
 export class MpSession {
@@ -31,13 +44,30 @@ export class MpSession {
   private round = 0;
   /** 방을 열 때 쓸 맵. 고르면 다음 방에서도 이 맵이다. */
   private map: MapId = 'yard';
-  /** 이 연결에서 방에 이미 알린 맵과 무기 */
-  private told = { map: false, gun: '' };
+  /** 이 연결에서 방에 이미 알린 맵과 무기와 캠페인 */
+  private told = { map: false, gun: '', camp: false };
+  /** 함께 깰 막. 방을 열기 전에 골라도 기억했다가, eager면 새 방에 알린다. */
+  want: { arc: ArcId; act: number } = { arc: 'lastlight', act: 1 };
+  private eager = false;
+  /** 방 없이 바로 연 막 */
+  solo: ArcId | null = null;
+  /** 실제 캠페인의 전장이 화면에 있는지. 그동안에는 혼자 하는 게임의 루프가 돈다. */
+  field = false;
+  readonly link: CampLink;
+  private readonly hud: CampHud | null = null;
 
   constructor(private readonly host: MpHost) {
     const { sound } = host;
-    const client = (this.client = new MpClient({ change: () => this.change(), event: (m) => this.game.event(m) }));
+    const client = (this.client = new MpClient({ change: () => this.change(), event: (m) => this.event(m) }));
     this.game = new MpGame(client, sound, host.mobile, host.guard, () => this.close());
+    // 전장이 없는 곳에서는 켜질 일이 없다 (deploy만 켠다)
+    this.link = new CampLink(client, host.field!);
+    if (host.field) {
+      host.field.link = this.link;
+      this.hud = new CampHud(client, this.link, () => void this.revive(), () => sound.ui());
+    }
+    // 커서를 잡고 싸우는 PC에서는 전투 중 단추를 누를 수 없으니 일시정지에도 하나 둔다
+    for (const id of ['mp-fullscreen', 'mp-fullscreen-pause']) fullscreen.bind(document.getElementById(id)!, () => sound.ui());
     this.lobby = new MpLobby(client, {
       tap: () => sound.ui(),
       guard: host.guard,
@@ -45,7 +75,10 @@ export class MpSession {
       join: (code) => void this.join(code),
       go: () => {
         const phase = client.room?.phase;
-        if (phase === 'playing') this.game.enter();
+        if (phase === 'playing') {
+          this.round = 0;
+          this.change();
+        }
         else if (phase === 'ended') client.again();
         else client.start();
       },
@@ -53,10 +86,14 @@ export class MpSession {
       gear: (id) => void this.gear(id),
       op: (id) => void client.op(id),
       coop: (id) => void client.coop(id),
-      closed: () => this.close(),
+      camp: (arc, act) => void this.setCamp(arc, act),
+      want: () => this.want,
+      // 전장으로 나가며 닫은 것은 나간 것이 아니다
+      closed: () => void (this.field || this.close()),
     });
     document.getElementById('mp-open')!.addEventListener('click', () => {
       sound.ui();
+      this.eager = false;
       this.open();
     });
     addEventListener('online', () => client.wake());
@@ -72,8 +109,10 @@ export class MpSession {
   /** 방에서 나가 타이틀로 돌아간다. 창의 close 소식으로 또 불려도 된다. */
   close(): void {
     if (!this.active) return;
-    this.active = false;
+    this.active = this.eager = false;
+    this.withdraw();
     this.game.exit();
+    void fullscreen.release();
     if (this.lobby.dialog.open) this.lobby.dialog.close();
     this.client.leave();
     this.host.guard();
@@ -83,6 +122,77 @@ export class MpSession {
   leave(): void {
     this.game.exit();
     this.client.leave();
+    if (this.withdraw()) this.lobby.open();
+  }
+
+  /* ---------- 실제 캠페인 ---------- */
+  /** 방이 시작한 막을 연다. 제2전역은 제 페이지에 있으니 코드를 들고 옮겨 간다 (같은 탭의 열쇠로 같은 자리를 잇는다). */
+  private deploy({ arc, act }: Camp): void {
+    if (arc !== 'lastlight') return location.assign(`normandy/#mp=${this.client.code}`);
+    this.field = true;
+    if (this.lobby.dialog.open) this.lobby.dialog.close();
+    this.host.guard();
+    this.link.enter(act, CAMP.timeSec - this.client.timeLeft > LATE_SEC);
+  }
+  /** 전장을 접는다. 접을 것이 있었으면 true. */
+  private withdraw(): boolean {
+    if (!this.field) return false;
+    this.field = false;
+    this.link.leave();
+    this.hud!.hide();
+    this.host.title?.();
+    return true;
+  }
+  /** 내 전장의 승패. 카드를 띄워도 되면 true. */
+  settle(win: boolean): boolean {
+    return !this.field || this.link.settle(win);
+  }
+  /** 카드의 단추: 다음 막도 다시 하기도 방이 정한다. 함께 깨는 중이 아니면 false. */
+  proceed(): boolean {
+    if (!this.field) return false;
+    const { client } = this;
+    if (this.link.opener) client.next();
+    else this.hud!.say(`${openerOf(client.players, client.room?.camp)?.name ?? '방장'}님이 다음을 엽니다`);
+    return true;
+  }
+  /** 멀티 캠페인으로 연 로비: 새 방을 열면 고른 막을 알린다 */
+  offer(): boolean {
+    this.eager = true;
+    this.tell();
+    return true;
+  }
+  /** 함께 깰 막을 고른다. 방에 있으면 방장이 로비에서만 바꾼다. */
+  setCamp(arc: ArcId, act: number): boolean {
+    if (!isArc(arc) || !isAct(arc, act)) return false;
+    const { client } = this;
+    if (client.room && !client.camp(arc, act)) return false;
+    Object.assign(this, { want: { arc, act }, eager: true });
+    if (client.room) this.told.camp = true;
+    if (this.active) this.lobby.render();
+    return true;
+  }
+  /** 방 없이 바로 시작한다. AI 전우와 함께 싸운다. */
+  startSolo(arc: ArcId, act: number, run: (act: number) => boolean): boolean {
+    if (!isArc(arc) || !isAct(arc, act)) return false;
+    this.close();
+    if (!run(act)) return false;
+    this.solo = arc;
+    return true;
+  }
+  revive(): string | null {
+    return this.field ? this.link.revive() : this.game.revive();
+  }
+  /** 그린 뒤: 동료의 이름표와 쓰러진 사람의 칸 */
+  draw(): void {
+    if (this.field) this.hud!.update(this.host.field!.camera);
+  }
+  private event(m: ServerMsg): void {
+    if (m.t === 'error' && m.code === 'bad_msg' && this.told.camp && !this.client.room?.camp && !this.lobby.old) {
+      this.lobby.old = OLD_SERVER;
+      this.client.coop(COOP_IDS[0]!);
+    }
+    if (this.client.room?.camp) this.link.hear(m);
+    else this.game.event(m);
   }
   /** 주소가 #mp=ABCD면 그 방으로 바로 들어간다. 해시는 지워 뒤로가기와 새로고침에 남기지 않는다. */
   follow(): void {
@@ -123,11 +233,13 @@ export class MpSession {
   private tell(): void {
     const { client, game, told } = this;
     const { room, me } = client;
-    if (client.conn !== 'connected' || !room || !me) return void (this.told = { map: false, gun: '' });
+    if (client.conn !== 'connected' || !room || !me) return void (this.told = { map: false, gun: '', camp: false });
+    const choosing = room.phase === 'lobby' && !client.countdown && hostOf(client.players) === me;
     if (!room.map) {
-      if (told.map || room.phase !== 'lobby' || client.countdown || hostOf(client.players) !== me) return;
+      if (told.map || !choosing) return;
       told.map = client.map(this.map);
-    } else if (me.w !== game.gun && told.gun !== game.gun && client.gear(game.gun)) told.gun = game.gun;
+    } else if (this.eager && choosing && !told.camp && !room.camp && !room.coop && !room.op) told.camp = client.camp(this.want.arc, this.want.act);
+    else if (me.w !== game.gun && told.gun !== game.gun && client.gear(game.gun)) told.gun = game.gun;
   }
   private change(): void {
     const { client, game } = this;
@@ -139,26 +251,48 @@ export class MpSession {
       if (conn === 'connecting') this.round = 0;
       if (conn === 'reconnecting') game.link(false);
       if (conn === 'connected' && was === 'reconnecting') game.link(true);
+      if (conn === 'connecting') this.lobby.old = '';
       if (conn === 'lost' || conn === 'closed') {
         if (game.open) game.exit();
+        if (this.withdraw()) this.lobby.open();
         this.lobby.fill(client.code);
       }
     }
     if (conn === 'connected' && room!.phase === 'playing' && this.round !== room!.roundEnd) {
       this.round = room!.roundEnd;
-      game.enter();
+      if (room!.camp) this.deploy(room!.camp);
+      else game.enter();
+      // 자판 잠금(keylock)이 먼저 물었으면 이 자리는 조용히 지나간다
+      void fullscreen.attempt();
     }
-    if (conn === 'connected' && room!.phase === 'lobby' && game.open) game.exit();
+    if (conn === 'connected' && room!.phase === 'lobby') {
+      if (game.open) game.exit();
+      if (this.withdraw()) this.lobby.open();
+    }
     this.tell();
     if (this.active) this.lobby.render();
   }
 
-  /** 지금 모습의 요약. 멀티플레이 창이 닫혀 있으면 null. */
+  /** 지금 모습의 요약. 멀티플레이 창이 닫혀 있고 바로 연 막도 없으면 null. */
   state() {
-    const { client, game } = this;
-    if (!this.active) return null;
+    const { client, game, link } = this;
+    const camp = this.active ? link.info : this.solo && this.host.field?.act ? soloInfo(this.solo, this.host.field) : null;
+    if (!this.active && !camp) return null;
     const { you, room } = client;
     return {
+      /** 무엇을 함께 하는 방인지. campaign이면 아래의 전역과 막이 찬다. */
+      mode: camp ? ('campaign' as const) : room?.coop ? ('coop' as const) : room?.op ? ('op' as const) : ('versus' as const),
+      arc: camp?.arc ?? null,
+      arcName: camp?.arcName ?? null,
+      act: camp?.act ?? null,
+      actName: camp?.actName ?? null,
+      role: camp?.role ?? null,
+      count: camp?.count ?? client.players.filter((p) => p.connected).length,
+      cleared: camp?.done ?? [],
+      fallen: camp?.fallen ?? [],
+      solo: !this.active,
+      /** 로비에서 고른 캠페인. 방을 열기 전에도 있다. */
+      pick: { ...this.want, arcName: ARC_NAMES[this.want.arc], actName: actName(this.want.arc, this.want.act) },
       phase: room?.phase ?? null,
       code: client.code,
       conn: client.conn,
@@ -173,7 +307,7 @@ export class MpSession {
       pingMs: client.pingMs,
       ping: client.pingMs,
       /** 전투 화면이 열려 있는지 */
-      battle: game.open,
+      battle: game.open || this.field || !this.active,
       /** 고른 맵. 옛 서버의 방이면 null. */
       map: room?.map ?? null,
       mapName: room?.map ? MAPS[room.map].name : null,
@@ -197,14 +331,14 @@ export class MpSession {
       /** 협동 작전: 고른 작전과 지금 단계(1부터), 단계가 찬 정도, 살려 낸 횟수 */
       coop: room?.coop ?? null,
       coopName: room?.coop ? COOP_NAMES[room.coop] : null,
-      stage: room?.coop && client.goal ? (client.goal.stage ?? 0) + 1 : null,
-      stageName: (room?.coop && client.goal?.name) || null,
-      stageCount: room?.coop ? STAGES : null,
-      progress: room?.coop && client.goal ? (client.goal.prog ?? 0) : null,
-      revives: client.goal?.revives ?? 0,
+      stage: camp ? camp.stage : room?.coop && client.goal ? (client.goal.stage ?? 0) + 1 : null,
+      stageName: camp ? camp.stageName : (room?.coop && client.goal?.name) || null,
+      stageCount: camp ? ARCS[camp.arc] : room?.coop ? STAGES : null,
+      progress: camp ? camp.progress : room?.coop && client.goal ? (client.goal.prog ?? 0) : null,
+      revives: camp?.revives ?? client.goal?.revives ?? 0,
       /** 쓰러진 나와 가장 가까운 쓰러진 동료의 남은 시간(초). 끝난 작전의 요약. */
-      down: room?.coop && room.phase === 'playing' && client.me?.alive === false ? { left: client.graceOf(client.me) } : null,
-      allyDown: game.ally,
+      down: camp ? camp.down : room?.coop && room.phase === 'playing' && client.me?.alive === false ? { left: client.graceOf(client.me) } : null,
+      allyDown: camp ? camp.allyDown : game.ally,
       coopStats: client.report,
     };
   }
@@ -262,9 +396,15 @@ export class MpSession {
     /** 아래는 협동 캠페인의 것이다. 방장이 로비에서 작전을 고른다. */
     coop: (id: CoopId | 'none'): boolean => (id === 'none' || isCoop(id)) && hostOf(this.client.players) === this.client.me && this.client.coop(id),
     /** 곁에 쓰러진 동료를 살린다. 그 사람의 id나 null. */
-    revive: (): string | null => this.game.revive(),
-    /** 결과 창에서 다음 작전으로 */
-    next: (): boolean => !!this.client.room?.coop && this.client.room.phase === 'ended' && this.client.next(),
+    revive: (): string | null => this.revive(),
+    /** 결과 창에서 다음 작전이나 다음 막으로 */
+    next: (): boolean => !!(this.client.room?.coop ?? this.client.room?.camp) && this.client.room!.phase === 'ended' && this.client.next(),
+    /** 실제 캠페인을 고른다. 방을 열기 전이면 기억해 둔다. */
+    camp: (arc: ArcId, act: number): boolean => this.setCamp(arc, act),
+    /** 실제 캠페인에서 나를 쓰러뜨린다 */
+    down: (): boolean => this.field && this.link.topple(),
+    /** 내 전장에 동료의 몸으로 서 있는 자리들 */
+    party: () => this.link.party.map(({ p, at }) => ({ id: p.id, name: p.name, alive: p.alive, at })),
     /** 지금까지의 작전. 협동 방이 아니면 null. */
     coopStats: () => {
       const [s, sum] = [this.state(), this.client.tally];

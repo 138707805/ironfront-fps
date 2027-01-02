@@ -501,7 +501,7 @@ describe('창문 뛰어넘기', () => {
 describe('판과 안내문', () => {
   it('화면만 0.30.0이고 서버와 꾸러미는 그대로다', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
-    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.30.0', '0.21.0', '0.16.0', ['three']]);
+    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.30.0', '0.31.0', '0.16.0', ['three']]);
   });
   it('README의 새 절이 맨 끝에 하나 있다', () => {
     const readme = read('README.md');

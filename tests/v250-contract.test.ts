@@ -105,7 +105,7 @@ describe('건드리지 않은 것', () => {
     'package-lock.json': '6b5c719cc58e5ac9642eaecc2d4e93fa4476d1c18832baeeafa55ae858145330',
     'public/_headers': 'f56a0e64cb9641613f0f339f8fdc080ac5f67c9c82a156533aa7d2758867eb81',
     'worker/wrangler.toml': '92ae6b9d63b2002f75f133598bd2ec94e1e1d8ab31dd91c8ad1b5797e58a50da',
-    'worker/src/index.ts': '02197c22c832aea7d4a281a4cdcc054af15502ea98f89e831c5eec33eafc2ced',
+    'worker/src/index.ts': '54fac4018d2554bb852ecb0872e60fdb41b211d922a26f5d4d028c2c0306b3d4',
     'src/mp/match.ts': '74aa21486e7c6a4051f7ec80ad568171a637413fe067e773ea801f0fe518beb9',
     'src/mp/config.ts': 'b1b69d7b72d565e3256368e9d69e606fc6335401977048f466a8d31390a58d9e',
   };
@@ -133,7 +133,7 @@ describe('건드리지 않은 것', () => {
 describe('판 번호와 안내문', () => {
   it('화면만 0.30.0이고 서버와 꾸러미는 그대로다', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
-    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.30.0', '0.21.0', '0.16.0', ['three']]);
+    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.30.0', '0.31.0', '0.16.0', ['three']]);
   });
   it('새 절은 하나고 맨 끝에 있으며 모양을 지킨다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);

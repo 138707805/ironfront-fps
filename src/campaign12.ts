@@ -70,6 +70,8 @@ export class LastLight {
   private opened: string[] = [];
   /** 대공포 막이 끝났다. 다중 시점이 한 프레임을 다 돈 뒤에 걷어야 해서 다음 걸음으로 미룬다. */
   private landed = false;
+  /** 막은 끝났지만 함께 깨는 방의 승패를 기다린다 */
+  held = false;
 
   /** old10, old6: 열 막, 여섯 막이던 때의 저장. 새 저장이 비어 있을 때만 이어받고, 그대로 둔다. */
   constructor(private readonly game: Game, saved: string | null, old10: string | null, old6: string | null, private readonly save: (s: string) => void) {
@@ -102,9 +104,10 @@ export class LastLight {
       beta: () => void this.openAll(!this.beta),
       resume: () => this.resume(),
       skip: () => this.skip(),
-      next: () => this.next(),
-      retry: () => this.retry(),
-      again: () => this.start(0),
+      // 함께 깨는 중이면 다음 막과 다시 하기는 방이 정한다
+      next: () => game.mp.proceed() || this.next(),
+      retry: () => game.mp.proceed() || this.retry(),
+      again: () => game.mp.proceed() || this.start(0),
       leave: () => {
         if (['card', 'failed', 'ending'].includes(this.flow.phase)) game.toTitle();
       },
@@ -191,6 +194,7 @@ export class LastLight {
   private enter(stage: Stage12No): void {
     const { game, flow } = this;
     this.opened = [];
+    this.held = false;
     this.final = null;
     this.sky?.close();
     // 구역 체크포인트는 막을 새로 시작할 때 지운다
@@ -330,7 +334,7 @@ export class LastLight {
   }
   private lose(record: object): void {
     const { game } = this;
-    if (!this.flow.go('failed')) return;
+    if (!game.mp.settle(false) || !this.flow.go('failed')) return;
     game.setPhase('ended');
     this.change();
     this.ui.openFailed(this.flow.stage, record);
@@ -372,7 +376,8 @@ export class LastLight {
   private card(): void {
     const { game, flow } = this;
     const { stage } = flow;
-    if (!flow.go('card')) return;
+    this.held = !game.mp.settle(true);
+    if (this.held || !flow.go('card')) return;
     this.landed = false;
     game.tide.leave();
     game.setPhase('ended');
@@ -399,6 +404,7 @@ export class LastLight {
       side.finish(win);
       return true;
     }
+    if (!game.mp.settle(win)) return true;
     // 그런 막은 저마다 이긴 순간에 기록을 남겼다. 진 판도 그 막만 다시 한다.
     if (sky) {
       if (win) this.card();
@@ -447,6 +453,8 @@ export class LastLight {
   /** 지금 단계를 바로 끝낸다 (자동 검증용) */
   advance(): boolean {
     const { game, flow, front, sky } = this;
+    // 따라가는 쪽은 스스로 막을 넘기지 않는다
+    if (game.mp.link.muted) return false;
     switch (flow.phase) {
       case 'anti_airdrop':
       case 'bomber_gunner':

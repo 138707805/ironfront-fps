@@ -1,3 +1,4 @@
+import { CAMP, leadOf, type ArcId, type Blow, type Mark, type World } from './camp';
 import { MP_HTTP, MP_WS } from './config';
 import { COOP, COOPS, mvpOf, REVIVE, type CoopId } from './coop';
 import { push, sample, type Frame, type Pose } from './interp';
@@ -5,7 +6,7 @@ import { GUN_IDS, type GunId } from './loadout';
 import type { MapId } from './maps2';
 import type { Tally } from './motion';
 import { OPS, type OpId } from './ops';
-import { decode, encode, isRoomInfo, type Aim, type ClientMsg, type ErrorCode, type GoalInfo, type PlayerInfo, type RoomInfo, type ServerMsg, type TeamNo } from './protocol';
+import { decode, encode, isRoomInfo, type Aim, type CampSnap, type ClientMsg, type ErrorCode, type GoalInfo, type PlayerInfo, type RoomInfo, type ServerMsg, type TeamNo } from './protocol';
 import { CLOSE, isValidCode, RULES } from './roomcore';
 import type { Order } from './squad';
 import { TANK } from './tank';
@@ -118,6 +119,8 @@ export class MpClient {
   bots: MpBot[] = [];
   tanks: MpTank[] = [];
   goal: (GoalInfo & { ids: string[] }) | null = null;
+  /** 실제 캠페인 방의 국면. 판이 돌 때만 찬다. */
+  run: CampSnap | null = null;
   /** 끝난 협동 작전의 요약. 다음 판이 시작되면 비운다. */
   report: CoopReport | null = null;
   pingMs = 0;
@@ -141,6 +144,10 @@ export class MpClient {
 
   get me(): MpPlayer | undefined {
     return this.players.find((p) => p.id === this.you?.id);
+  }
+  /** 실제 캠페인의 전장을 내가 쥐었는지 */
+  get leading(): boolean {
+    return !!this.you && leadOf(this.players, this.room?.camp)?.id === this.you.id;
   }
   /** 판이 끝날 때까지 남은 초 */
   get timeLeft(): number {
@@ -183,7 +190,7 @@ export class MpClient {
   }
   private begin(name: string): number {
     this.hangUp();
-    Object.assign(this, { conn: 'connecting', reason: null, code: '', name, you: null, room: null, players: [], winner: null, pingMs: 0, seq: 0, token: null, tries: 0, startAt: 0, bots: [], tanks: [], goal: null, report: null });
+    Object.assign(this, { conn: 'connecting', reason: null, code: '', name, you: null, room: null, players: [], winner: null, pingMs: 0, seq: 0, token: null, tries: 0, startAt: 0, bots: [], tanks: [], goal: null, run: null, report: null });
     this.downAt = null;
     const turn = ++this.turn;
     this.hooks.change?.();
@@ -286,7 +293,7 @@ export class MpClient {
     if (this.conn === 'idle') return;
     this.send({ t: 'leave' });
     this.turn++;
-    Object.assign(this, { code: '', you: null, room: null, players: [], startAt: 0, bots: [], tanks: [], goal: null, report: null });
+    Object.assign(this, { code: '', you: null, room: null, players: [], startAt: 0, bots: [], tanks: [], goal: null, run: null, report: null });
     this.end('idle', null);
   }
 
@@ -298,12 +305,12 @@ export class MpClient {
     return true;
   }
   /** 내 자세. 화면이 60번을 불러도 초당 열 번만 나간다. */
-  state(p: Pick<Pose, 'x' | 'z' | 'yaw' | 'pitch'> & { y?: number; c?: boolean; a?: boolean; s?: boolean }): boolean {
+  state(p: Pick<Pose, 'x' | 'z' | 'yaw' | 'pitch'> & { y?: number; c?: boolean; a?: boolean; s?: boolean; life?: number; v?: boolean }): boolean {
     const now = this.env.now();
     if (this.conn !== 'connected' || now - this.stateAt < STATE_MS) return false;
     // 화면 박자에 밀린 만큼 다음을 당긴다. 그래야 평균이 10Hz다.
     this.stateAt = now - this.stateAt < STATE_MS * 1.5 ? this.stateAt + STATE_MS : now;
-    return this.send({ t: 'state', x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, ...(p.y !== undefined && { y: p.y }), ...(p.c && { c: true }), ...(p.a && { a: true }), ...(p.s && { s: true }) });
+    return this.send({ t: 'state', x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, ...(p.y !== undefined && { y: p.y }), ...(p.c && { c: true }), ...(p.a && { a: true }), ...(p.s && { s: true }), ...(p.life !== undefined && { life: p.life }), ...(p.v && { v: true }) });
   }
   fire(d: { x: number; y: number; z: number }): boolean {
     return this.conn === 'connected' && this.send({ t: 'fire', dx: d.x, dy: d.y, dz: d.z });
@@ -365,6 +372,22 @@ export class MpClient {
   next(): boolean {
     return this.conn === 'connected' && this.send({ t: 'next' });
   }
+  /** 아래는 실제 캠페인 방의 것이다 */
+  camp(arc: ArcId | 'none', act = 0): boolean {
+    return this.conn === 'connected' && this.send({ t: 'camp', arc, act });
+  }
+  world(mark: Mark, w: World): boolean {
+    return this.conn === 'connected' && this.send({ t: 'world', ...mark, w });
+  }
+  foe(hits: Blow[]): boolean {
+    return this.conn === 'connected' && this.send({ t: 'foe', hits });
+  }
+  fell(): boolean {
+    return this.conn === 'connected' && this.send({ t: 'fell' });
+  }
+  verdict(win: boolean): boolean {
+    return this.conn === 'connected' && this.send({ t: 'verdict', win });
+  }
   private ping = (): void => {
     this.misses = this.heard ? 0 : this.misses + 1;
     if (this.misses >= MISS_MAX) {
@@ -425,10 +448,11 @@ export class MpClient {
           const p = who(id);
           if (!p) return;
           const [y, flags = 0, gun = 0] = m.more?.[i] ?? [];
-          Object.assign(p, { x, z, yaw, pitch, hp, kills, alive: alive === 1 }, y !== undefined && { y, c: !!(flags & 1), a: !!(flags & 2), s: !!(flags & 4), w: GUN_IDS[gun] });
+          Object.assign(p, { x, z, yaw, pitch, hp, kills, alive: alive === 1 }, y !== undefined && { y, c: !!(flags & 1), a: !!(flags & 2), s: !!(flags & 4), v: !!(flags & 8), w: GUN_IDS[gun] });
           push(p.buf, { seq: m.seq, at: this.env.now(), x, z, yaw, pitch, ...(y !== undefined && { y, c: flags & 1, a: (flags >> 1) & 1 }) });
         });
         if (m.obj) this.war(m, m.obj);
+        if (m.camp) this.run = m.camp;
         break;
       case 'hit': {
         const p = who(m.to);
@@ -437,7 +461,7 @@ export class MpClient {
       }
       case 'down': {
         const [p, by] = [who(m.id), who(m.by)];
-        if (p) Object.assign(p, { alive: false, hp: 0, deaths: p.deaths + 1 }, room!.coop && { fellAt: this.env.now() });
+        if (p) Object.assign(p, { alive: false, hp: 0, deaths: p.deaths + 1 }, (room!.coop ?? room!.camp) && { fellAt: this.env.now() });
         if (by) {
           by.kills++;
           by.score++;
@@ -461,8 +485,12 @@ export class MpClient {
           delete room!.coop;
           this.report = null;
         }
-        this.setRoom({ ...room!, phase: m.phase, scores: m.scores, countdown: m.countdown, roundEnd: m.roundEnd, ts: m.ts, ...(m.map && { map: m.map }), ...(m.op && { op: m.op }), ...(m.coop && { coop: m.coop }) });
-        if (m.phase !== 'playing') [this.bots, this.tanks, this.goal] = [[], [], null];
+        if (room!.camp || m.camp) {
+          room!.roundSec = m.camp ? CAMP.timeSec : RULES.roundSec;
+          delete room!.camp;
+        }
+        this.setRoom({ ...room!, phase: m.phase, scores: m.scores, countdown: m.countdown, roundEnd: m.roundEnd, ts: m.ts, ...(m.map && { map: m.map }), ...(m.op && { op: m.op }), ...(m.coop && { coop: m.coop }), ...(m.camp && { camp: m.camp }) });
+        if (m.phase !== 'playing') [this.bots, this.tanks, this.goal, this.run] = [[], [], null, null];
         // 새 판이거나 다시 로비다
         if (m.scores[0] + m.scores[1] === 0) for (const p of players) Object.assign(p, { kills: 0, deaths: 0, score: 0, hp: RULES.hp, alive: true }, m.coop && { revives: 0, wrecks: 0 });
         break;
@@ -487,6 +515,7 @@ export class MpClient {
         if (p) Object.assign(p, { x: m.x, z: m.z, hp: m.hp, alive: true, buf: [], c: false, a: false, s: false });
         if (by) Object.assign(by, { revives: (by.revives ?? 0) + 1, score: by.score + 1 });
         if (this.goal) this.goal.revives = (this.goal.revives ?? 0) + 1;
+        if (this.run && by) this.run.revives++;
         break;
       }
       case 'coopstage':
@@ -529,7 +558,8 @@ export class MpClient {
   }
   /** 쓰러진 사람을 살릴 수 있는 시간이 남은 초. 서 있거나 탈락했으면 0. 쓰러지는 것을 보지 못했으면 서버가 탈락을 알릴 때까지 꽉 찬 것으로 본다. */
   graceOf(p: MpPlayer): number {
-    const { room, goal } = this;
+    const { room, goal, run } = this;
+    if (!p.alive && room?.camp && room.phase === 'playing') return run?.gone.includes(p.id) ? 0 : Math.max(0, (CAMP.graceMs - (p.fellAt === undefined ? 0 : this.env.now() - p.fellAt)) / 1000);
     if (p.alive || !room?.coop || room.phase !== 'playing' || goal?.gone?.includes(goal.ids.indexOf(p.id))) return 0;
     return Math.max(0, (REVIVE.graceMs - (p.fellAt === undefined ? 0 : this.env.now() - p.fellAt)) / 1000);
   }

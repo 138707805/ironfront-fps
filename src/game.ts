@@ -89,7 +89,9 @@ import { inView, markersOf, scan, toScreen, type Dot, type Marker, type Pip } fr
 import { cycleThrowable, isThrowable, THROWABLES, WHEEL_SEC, type ThrowableId } from './core/throwables';
 import { r2 } from './missions/base';
 import type { CqbFront } from './missions/cqb';
-import { COOP_IDS } from './mp/coop';
+import { CampaignField } from './campaignfield';
+import { fullscreen } from './fullscreen';
+import type { ArcId } from './mp/camp';
 import { MpSession } from './mp/session';
 import { JammerView, LAMP_Y } from './view/jammers';
 import { gearColors, SoldierView } from './view/soldiers';
@@ -353,7 +355,8 @@ export class Game {
     this.input = new Input(canvas, {
       playing: () => this.phase === 'playing' && !this.panels.equipping && !this.cinema && !this.cut,
       fighting: () => this.phase === 'playing',
-      grab: () => void (this.phase === 'playing' && this.keylock.hold()),
+      // 동료가 시작한 판은 손으로 누른 때가 아니다: 거절될 것을 묻지 않는다
+      grab: () => void (this.phase === 'playing' && navigator.userActivation?.isActive !== false && this.keylock.hold()),
       seated: () => this.manned || this.six.airdrop.mounted || this.six.ops.trench.piloting,
       zoom: () => Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((fitFov(BASE_FOV, this.camera.aspect) * Math.PI) / 360),
       pause: () => this.pause(),
@@ -391,6 +394,8 @@ export class Game {
         // 마당이 바꿔 둔 하늘을 되돌린다
         if (!on) this.light();
       },
+      field: new CampaignField(this),
+      title: () => this.toTitle(),
     });
     this.back = new BackGuard({
       kind: () => this.backKind(),
@@ -409,7 +414,7 @@ export class Game {
       },
       guard: () => this.campaign.guard(),
       lobby: () => this.mp.open(),
-      coop: () => this.mp.state()?.map != null && (this.mp.state()!.coop !== null || this.mp.debug.coop(COOP_IDS[0]!)),
+      coop: () => this.mp.offer(),
     });
     this.bindButtons();
     this.back.install();
@@ -532,7 +537,7 @@ export class Game {
     on('play', () => this.startMatch());
     on('again', () => {
       const { act } = this.sim;
-      if (this.six.active) return void this.six.retry();
+      if (this.six.active) return void (this.mp.proceed() || this.six.retry());
       if (!act) return this.startMatch();
       if (!this.report!.win) return this.startAct(act, true);
       this.toTitle();
@@ -984,14 +989,15 @@ export class Game {
   }
   /** 일시정지에서: 지금 판을 처음부터 다시 연다 */
   private restart(): void {
-    if (this.phase !== 'paused' || this.six.restart()) return;
+    // 함께 깨는 판은 혼자 되돌릴 수 없다
+    if (this.phase !== 'paused' || this.mp.field || this.six.restart()) return;
     if (this.tide.active) this.tide.start();
     else this.startMatch(this.mode, this.sim.act);
   }
   /* ---------- 뒤로가기 가드(back.ts) ---------- */
   /** 지금 뒤로가기가 왔을 때 어느 화면인지 */
   private backKind(): BackKind {
-    if (this.mp.active) {
+    if (this.mp.active && !this.mp.field) {
       const s = this.mp.state();
       if (s?.battle) return (document.getElementById('mp-pause') as HTMLDialogElement | null)?.open ? 'mp-paused' : 'mp-battle';
       return 'mp-lobby';
@@ -1032,6 +1038,9 @@ export class Game {
   }
   toTitle(): void {
     void this.keylock.free();
+    // 함께 깨던 전장에서 나가면 방에서도 나간다. close가 전장을 접은 뒤 여기로 다시 온다.
+    if (this.mp.field) return this.mp.close();
+    this.mp.solo = null;
     this.six.leave();
     this.tide.leave();
     this.landing.reset();
@@ -1136,13 +1145,14 @@ export class Game {
     const raw = (t - this.last) / 1000;
     this.last = t;
     // 멀티플레이가 열려 있는 동안에는 뒤의 전장을 그리지 않는다
-    if (raw <= 0 || this.mp.active) return;
+    if (raw <= 0 || (this.mp.active && !this.mp.field)) return;
     Solids.beat++;
     this.adapt(raw);
     const began = performance.now();
     const paused = this.phase === 'paused';
     const step = Math.min(raw, 0.25);
-    const dt = paused ? 0 : this.phase === 'playing' ? this.hitstop.step(step) * this.bunker.tempo * this.landing.tempo : step;
+    // 동료가 있으면 내가 멈춰도 전장은 흐른다
+    const dt = paused ? (this.mp.link.company ? step : 0) : this.phase === 'playing' ? this.hitstop.step(step) * this.bunker.tempo * this.landing.tempo : step;
     this.frameNo++;
     if (this.phase === 'briefing') {
       this.briefing.step(dt);
@@ -1158,6 +1168,7 @@ export class Game {
       if (this.ropefront.step(step)) this.beginRopeAssault();
     }
     if (dt) this.airlift.step(dt);
+    if (this.mp.field) this.mp.link.before(dt);
     if (dt) tide.step(dt);
     if (dt) this.six.step(dt);
     this.input.taps.clear();
@@ -1188,6 +1199,7 @@ export class Game {
       sim.events.length = 0;
       this.landfall.tell();
     }
+    if (this.mp.field) this.mp.link.after(dt);
     if (dt) this.beach.step(dt);
     if (dt && !this.cinema && this.phase === 'playing') this.transmit();
     if (landing.active) this.landfall.camera(dt);
@@ -1199,6 +1211,7 @@ export class Game {
     else if (this.phase === 'briefing') this.flyover();
     else this.cinematic(dt);
     this.camera.updateMatrixWorld();
+    this.mp.draw();
     tide.draw(dt);
     (six.seat ?? six.sky)?.draw(dt, this.phase === 'playing' && !six.cut);
     this.tip.update(dt, this.phase === 'playing' && !six.cut);
@@ -1987,6 +2000,7 @@ export class Game {
       title: this.title.state(),
       /** 방 코드 멀티플레이. 창이 닫혀 있으면 null. */
       mp: this.mp.state(),
+      fullscreen: fullscreen.state(),
       landing: { ...this.landing.state(), ...this.beach.state(), wave: this.world.coast?.wave.counts ?? { boats: 0, lst: 0, farShips: 0, splashes: 0, smoke: 0 }, assault: this.world.coast?.wave.assault ?? NO_ASSAULT, rush: this.boat.rushState() },
       landingAct: this.boat.act.state(),
       /** 접안 시네마틱(cinema)과 해변 돌파 임무(op). 임무는 자유 모드의 해안에서만 있다. */
@@ -2175,6 +2189,12 @@ export class Game {
     /** 멀티플레이의 상태와 훅. __IRONFRONT__.mpDebug와 같은 것이다. */
     mpState: () => this.mp.state(),
     mpDebug: () => this.mp.debug,
+    /** 협동 캠페인의 한 막을 방 없이 혼자 연다. 제2전역은 제 페이지로 옮겨 간다. */
+    coopSoloStart: (arc: ArcId, act: number): boolean => this.mp.startSolo(arc, act, (n) => {
+      if (arc === 'lastlight') return this.six.start(n - 1, false);
+      location.assign(`normandy/#coop=${n}`);
+      return true;
+    }),
     /** 연막탄을 보는 쪽으로 던진다 */
     throwSmoke: (): boolean => this.onFoot && this.sim.throwSmoke(),
     /** 가장 최근에 던진 연막탄을 바로 터뜨린다 */
@@ -2318,7 +2338,7 @@ export class Game {
       this.skipLanding();
       const d = dirFromAngles(p.yaw - (angleDeg * Math.PI) / 180, 0);
       p.spawnAt = -99; // 부활 직후 무적 시간을 건너뛴다
-      sim.damage(p, dmg / BOT_VS_PLAYER, sim.soldiers.find((s) => s.team === 'enemy')!, false, 'rifle', { x: p.x + d.x * 10, y: p.y + 1.2, z: p.z + d.z * 10 });
+      this.mp.link.aloud(() => sim.damage(p, dmg / BOT_VS_PLAYER, sim.soldiers.find((s) => s.team === 'enemy')!, false, 'rifle', { x: p.x + d.x * 10, y: p.y + 1.2, z: p.z + d.z * 10 }));
       return true;
     },
     /** 플레이어가 일으킨 환경 폭발: 파괴물·봇·플레이어 모두에게 피해 */
