@@ -207,7 +207,7 @@ describe('쓰지 않는 말과 바깥 주소', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면과 서버의 판 번호가 맞다', () => expect([APP_VERSION, VERSION]).toEqual(['0.30.0', '0.31.0']));
+  it('화면과 서버의 판 번호가 맞다', () => expect([APP_VERSION, VERSION]).toEqual(['0.31.0', '0.31.0']));
   it('새 절은 하나고 맨 끝에 있다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);
     expect(section.length).toBeGreaterThan(3000);

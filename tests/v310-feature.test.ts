@@ -13,6 +13,7 @@ import { FEINT, FLANK, isTactic, TACTIC_ABOUT, TACTIC_NAME, TACTICS, type FeintO
 import { Rush, RUSH } from '../src/core/trenchrush';
 import { TrenchWar, WAR, WAR_PHASES, type WarEvent, type WarPhase, type WarTank } from '../src/core/trenchwar';
 import { tacticList } from '../src/ui/special';
+import { APP_VERSION } from '../src/version';
 import { SoldierView, type Figure } from '../src/view/soldiers';
 
 const read = (p: string): string => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8') as string;
@@ -717,5 +718,22 @@ describe('전술 고르기와 HUD', () => {
       return JSON.stringify(m.roster());
     };
     expect(play()).toBe(play());
+  });
+});
+
+/* ====================== 판과 안내문 ====================== */
+describe('판과 안내문', () => {
+  it('판 번호는 0.31.0이고, 꾸러미의 번호는 그대로다', () => expect([APP_VERSION, (JSON.parse(read('package.json')) as { version: string }).version]).toEqual(['0.31.0', '0.16.0']));
+  it('README의 새 절이 맨 끝에 하나 있고, 새 훅과 이름표가 적혀 있다', () => {
+    const readme = read('README.md');
+    const HEAD = 'v0.31.0에서 바뀐 것\n------------------\n';
+    expect(readme.split(HEAD)).toHaveLength(2);
+    const section = readme.slice(readme.indexOf(HEAD));
+    expect(section.match(/에서 바뀐 것\n-{10,}/g)).toHaveLength(1);
+    for (const s of ['**배포하지 않았습니다.**', '### 이번 판의 한계', 'trenchWarStress', 'trenchWarTactic', 'trenchWarTrackHit', 'trenchAiReport', 'coopSoloStart', 'mp-coop-arc1', 'mp-fullscreen']) expect(section).toContain(s);
+    expect(section).not.toMatch(/https?:\/\/|^ {0,3}## /m);
+  });
+  it('새 규칙 파일은 시드로만 굴러간다', () => {
+    for (const f of ['herd', 'infantry', 'garrison', 'trenchops', 'trenchwar', 'trenchrush']) expect(read(`src/core/${f}.ts`), f).not.toContain('Math.random');
   });
 });
