@@ -148,7 +148,7 @@ describe('한 판의 길이', () => {
 
 describe('판 번호와 안내문', () => {
   it('화면만 0.22.0이고 서버와 꾸러미는 그대로다', () => {
-    expect([APP_VERSION, VERSION]).toEqual(['0.27.1', '0.21.0']);
+    expect([APP_VERSION, VERSION]).toEqual(['0.28.0', '0.21.0']);
     expect(JSON.parse(read('package.json'))).toMatchObject({ version: '0.16.0' });
   });
   it('새 절은 하나고 맨 끝에 있으며 앞 절의 셈을 깨지 않는다', () => {

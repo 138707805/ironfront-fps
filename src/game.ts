@@ -3,6 +3,7 @@ import type { BreachMethod } from './core/breach';
 import { readTips, TipClock, TIPS_KEY } from './core/guide';
 import { GuideUi } from './ui/guide';
 import { APP_VERSION } from './version';
+import { BackGuard, type BackKind } from './back';
 import { Briefing } from './core/briefing';
 import { Ambient } from './core/ambient';
 import { ACTS, actOf, clearAct, freshProgress, hearScene, JOURNAL, nextScene, objectives, readProgress, SCENES, unlockAll, type Progress } from './core/campaign';
@@ -54,6 +55,7 @@ import { tap } from './ui/tap';
 import { StoryUi } from './ui/story';
 import { Beach } from './beach';
 import { LandfallFront } from './landfallfront';
+import { RopeFront } from './ropefront';
 import { LandingFront } from './landingfront';
 import { LastLight } from './campaign12';
 import { isSky, STAGES10 } from './core/campaign10';
@@ -171,6 +173,8 @@ export class Game {
   /** 옛 접안 대본(90초). 검증용 상태와 훅만 남기고, 미션 흐름에서는 시작하지 않는다. */
   readonly boat = new LandingFront(this);
   readonly landfall = new LandfallFront(this);
+  /** 수송헬기 고속 레펠 강하(해안 상륙작전의 다른 진입 방식) */
+  readonly ropefront = new RopeFront(this);
   readonly six: LastLight;
   private readonly relays = new JammerView();
   talk = new Dialogue();
@@ -180,6 +184,11 @@ export class Game {
   private debriefing = false;
   private dinT = 0;
   private readonly panels: Panels;
+  /** 뒤로가기 가드: 앱이 곧바로 닫히지 않게 history 자리를 지키고, 일시정지·종료 확인을 띄운다 */
+  private readonly back: BackGuard;
+  private backConfirm = false;
+  /** 해안 상륙작전의 진입 방식: 수륙양용차('craft') 또는 수송헬기 레펠('heli') */
+  private insertion: 'craft' | 'heli' = 'craft';
   private readonly guide = new GuideUi(new TipClock(readTips(load(TIPS_KEY)), (raw) => save(TIPS_KEY, raw)));
   private readonly tip = new RotateTip(load(KEY.tip) === 'off', () => save(KEY.tip, 'off'));
   private readonly tactics: Tactics;
@@ -320,7 +329,7 @@ export class Game {
     this.enter();
 
     this.input = new Input(canvas, {
-      playing: () => this.phase === 'playing' && !this.panels.equipping && !this.landing.active && !this.cut,
+      playing: () => this.phase === 'playing' && !this.panels.equipping && !this.cinema && !this.cut,
       fighting: () => this.phase === 'playing',
       grab: () => void (this.phase === 'playing' && this.keylock.hold()),
       seated: () => this.manned || this.six.airdrop.mounted || this.six.ops.trench.piloting,
@@ -361,7 +370,18 @@ export class Game {
         if (!on) this.light();
       },
     });
+    this.back = new BackGuard({
+      kind: () => this.backKind(),
+      onPause: () => this.pause(),
+      onConfirm: () => this.openBackConfirm(),
+      onCloseConfirm: () => this.closeBackConfirm(),
+      onLeaveBriefing: () => void this.endBriefing(),
+      onMpPause: () => this.clickIn('mp-pause-open'),
+      onMpQuit: () => this.clickIn('mp-pause-quit'),
+      onToast: (msg) => this.showBackToast(msg),
+    });
     this.bindButtons();
+    this.back.install();
     requestAnimationFrame((t) => {
       this.last = t;
       this.frame(t);
@@ -379,9 +399,13 @@ export class Game {
     const { cqb, ops } = this.six;
     return ops.ct.on ? ops.ct : cqb;
   }
+  /** 접안 시네마틱이나 헬기 레펠 강하가 도는 동안: 매치는 멈춰 있고 카메라는 연출이 쥔다 */
+  private get cinema(): boolean {
+    return this.landing.active || this.ropefront.active;
+  }
   /** 두 발로 서서 싸우는 중 */
   private get onFoot(): boolean {
-    return this.phase === 'playing' && !this.landing.active && !this.manned && !this.piloting && this.sim.player.alive;
+    return this.phase === 'playing' && !this.cinema && !this.manned && !this.piloting && this.sim.player.alive;
   }
   /** 함포·대공포·전차·터렛·조종석에 앉아 보병 전장이 멈춰 있다 */
   get manned(): boolean {
@@ -470,7 +494,7 @@ export class Game {
       this.sound.ui();
       if (b.dataset.mode !== this.mode) this.setMode(readMode(b.dataset.mode));
     }));
-    on('play', () => this.startMatch());
+    on('play', () => this.playPressed());
     on('again', () => {
       const { act } = this.sim;
       if (this.six.active) return void this.six.retry();
@@ -484,14 +508,14 @@ export class Game {
     on('end-quit', () => this.toTitle());
     on('briefing-open', () => this.startBriefing());
     on('briefing-skip', () => this.endBriefing());
-    on('briefing-play', () => this.startMatch());
+    on('briefing-play', () => this.playPressed());
     document.querySelectorAll('.js-codex').forEach((b) => b.addEventListener('click', () => {
       this.sound.start();
       this.sound.ui();
       this.story.openCodex();
     }));
     addEventListener('keydown', (e) => {
-      if ((this.landing.active || this.cut) && this.phase === 'playing') {
+      if ((this.cinema || this.cut) && this.phase === 'playing') {
         if (e.repeat || !['Space', 'Enter', 'NumpadEnter', 'Escape'].includes(e.code)) return;
         e.preventDefault();
         // 뛰어내릴 때를 기다리며 Space를 두드려도 장면이 끊기지 않는다
@@ -507,6 +531,21 @@ export class Game {
       else if (e.code === 'Escape' || e.code === 'Space') this.endBriefing();
       else return;
       e.preventDefault();
+    });
+    // 해안 진입 방식 고르기: 수송헬기 레펠 또는 수륙양용 상륙돌격차
+    for (const [id, how] of [['insert-heli', 'heli'], ['insert-craft', 'craft']] as const) {
+      on(id, () => {
+        const dlg = $('insert-pick') as HTMLDialogElement;
+        if (dlg.open) dlg.close();
+        this.startMatch(this.mode, 0, true, how);
+      });
+    }
+    on('insert-close', () => ($('insert-pick') as HTMLDialogElement).close());
+    // 뒤로가기 두 번째: 여기서 종료를 확인한다
+    on('back-continue', () => this.closeBackConfirm());
+    on('back-exit', () => {
+      this.closeBackConfirm();
+      this.back.exit();
     });
     tap($('btn-pause'), () => {
       this.sound.ui();
@@ -688,6 +727,7 @@ export class Game {
 
   setPhase(p: Phase): void {
     this.phase = p;
+    if (p !== 'paused') this.closeBackConfirm();
     document.body.dataset.phase = p;
     this.story.closeCodex();
     this.campaign.close();
@@ -728,6 +768,7 @@ export class Game {
     this.landing.reset();
     this.boat.stop();
     this.landfall.close();
+    this.ropefront.close();
     this.beach.close();
     this.hud.reset();
     this.trauma = this.punch = this.recover = this.roll = this.tilt = this.post.shock = 0;
@@ -736,21 +777,32 @@ export class Game {
     this.placePlayer();
     (document.activeElement as HTMLElement | null)?.blur();
   }
-  /** act: 캠페인의 막. opening: 해안에서 상륙 연출을 보고 시작할지 */
-  startMatch(mode: Mode = this.mode, act: ActNo | 0 = 0, opening = true): void {
+  /** act: 캠페인의 막. opening: 해안에서 상륙 연출을 보고 시작할지. insertion: 해안 진입 방식 */
+  startMatch(mode: Mode = this.mode, act: ActNo | 0 = 0, opening = true, insertion: 'craft' | 'heli' = 'craft'): void {
     this.six.leave();
-    this.launch(mode, act, opening);
+    this.launch(mode, act, opening, insertion);
+  }
+  /** PLAY를 눌렀다: 자유 모드의 해안이면 진입 방식부터 고른다 */
+  private playPressed(): void {
+    if (this.mode === 'landing') return this.openInsertPick();
+    this.startMatch();
+  }
+  private openInsertPick(): void {
+    const dlg = $('insert-pick') as HTMLDialogElement;
+    if (!dlg.open) dlg.showModal();
   }
   /** 통합 캠페인도 보병 막을 이 길로 연다 */
-  launch(mode: Mode, act: ActNo | 0, opening = true): void {
+  launch(mode: Mode, act: ActNo | 0, opening = true, insertion: 'craft' | 'heli' = 'craft'): void {
     this.tide.leave();
+    this.insertion = mode === 'landing' && !act ? insertion : 'craft';
     // 자유 모드의 해안은 해변 돌파 임무(core/beachhead)로 싸운다. 막은 저마다의 목표가 있다.
     this.deploy(mode, act, mode === 'landing' && !act ? () => new Beachhead() : undefined);
     const dawn = this.mode === 'landing';
     if (!act) this.radio.say(dawn ? 'ashore' : 'start', 0);
     // 3막은 이미 뭍에 올라와 있다
     if (dawn && act !== 3) {
-      this.openLanding();
+      if (this.insertion === 'heli' && !act) this.openRope();
+      else this.openLanding();
       if (!opening) this.skipLanding();
       return;
     }
@@ -829,6 +881,12 @@ export class Game {
     this.dinT = 0.35;
     this.landfall.open();
   }
+  /** 헬기 레펠 강하(ropefront): 매치는 멈춰 둔 채 해변 상공의 수송헬기 문에서 시작한다 */
+  openRope(): void {
+    this.shore.use(this.mode);
+    this.dinT = 0.35;
+    this.ropefront.open();
+  }
   /** 해변의 첫 파도: 멀리서 이어지는 기관총과 잦은 포격. 포탄은 플레이어를 피해 떨어진다. */
   private din(dt: number): void {
     if ((this.dinT -= dt) > 0) return;
@@ -839,7 +897,13 @@ export class Game {
     if (this.rng() < 0.6 && Math.hypot(x - this.camera.position.x, z - this.camera.position.z) > 14) this.shell(x, z);
   }
   skipLanding(): boolean {
-    if (this.phase !== 'playing' || !this.landing.skip()) return false;
+    if (this.phase !== 'playing') return false;
+    if (this.ropefront.active) {
+      this.ropefront.rope.skip();
+      this.beginRopeAssault(true);
+      return true;
+    }
+    if (!this.landing.skip()) return false;
     this.beach.wave?.skip();
     this.beginAssault(true);
     return true;
@@ -851,11 +915,56 @@ export class Game {
     this.input.clear();
     this.input.lock();
   }
+  /** 레펠 강하가 끝났다: 착지점에 선 플레이어에게 조작을 돌려준다 */
+  private beginRopeAssault(skipped = false): void {
+    this.hud.banner(`전선 1 · ${STAGES[0].place}를 점령하세요`, 'ally');
+    this.ropefront.begin(skipped);
+    this.placePlayer();
+    this.input.clear();
+    this.input.lock();
+  }
   pause(): void {
     if (this.phase === 'playing') this.setPhase('paused');
   }
+  /* ---------- 뒤로가기 가드(back.ts) ---------- */
+  /** 지금 뒤로가기가 왔을 때 어느 화면인지 */
+  private backKind(): BackKind {
+    if (this.mp.active) {
+      const s = this.mp.state();
+      if (s?.battle) return (document.getElementById('mp-pause') as HTMLDialogElement | null)?.open ? 'mp-paused' : 'mp-battle';
+      return 'mp-lobby';
+    }
+    if (this.phase === 'playing') return 'play';
+    if (this.phase === 'paused') return this.backConfirm ? 'confirm' : 'paused';
+    if (this.phase === 'briefing') return 'briefing';
+    return 'menu';
+  }
+  /** 뒤로가기를 두 번 눌렀다: 정말 나갈지 묻는 마지막 겹 */
+  private openBackConfirm(): void {
+    if (this.phase !== 'paused' || this.backConfirm) return;
+    this.backConfirm = true;
+    $('back-confirm').hidden = false;
+    this.sound.warn(0.4);
+    ($('back-continue') as HTMLButtonElement).focus();
+  }
+  private closeBackConfirm(): void {
+    if (!this.backConfirm) return;
+    this.backConfirm = false;
+    $('back-confirm').hidden = true;
+  }
+  /** 메인 화면에서 뒤로가기를 처음 눌렀을 때의 한 줄 안내 */
+  private showBackToast(msg: string | null): void {
+    const el = $('back-toast');
+    el.textContent = msg ?? '';
+    el.hidden = !msg;
+    if (msg) this.sound.ui();
+  }
+  private clickIn(id: string): void {
+    (document.getElementById(id) as HTMLButtonElement | null)?.click();
+  }
   resume(): void {
     if (this.phase !== 'paused') return;
+    this.closeBackConfirm();
     this.setPhase('playing');
     if (this.sim.player.alive || this.manned) this.input.lock();
   }
@@ -866,7 +975,9 @@ export class Game {
     this.landing.reset();
     this.boat.stop();
     this.landfall.close();
+    this.ropefront.close();
     this.beach.close();
+    this.closeBackConfirm();
     // 캠페인이 바꿔 둔 맵과 하늘을 고른 대로 되돌린다
     this.forced = null;
     this.use(this.free);
@@ -965,15 +1076,19 @@ export class Game {
     if (this.phase === 'playing' && landing.active) {
       if (this.landfall.step(step)) this.beginAssault();
       else if (landing.t > AT.shells) this.din(dt);
+    } else if (this.phase === 'playing' && this.ropefront.active) {
+      // 헬기 레펠 강하: 매치는 멈춘 채 연출이 끝나기를 기다린다
+      if (this.ropefront.step(step)) this.beginRopeAssault();
     }
     if (dt) tide.step(dt);
     if (dt) this.six.step(dt);
     this.input.taps.clear();
     const { sim, six, manned } = this;
     document.body.classList.toggle('landing', landing.active);
+    document.body.classList.toggle('rope', this.ropefront.active);
     this.renderer.info.reset();
     document.body.classList.toggle('dead', (this.phase === 'playing' || paused) && !sim.player.alive && !manned);
-    if (dt && !landing.active && !manned) {
+    if (dt && !this.cinema && !manned) {
       this.aimAssist(dt);
       const me = sim.player;
       if (this.panels.equipping && this.phase === 'playing' && !me.alive) me.respawnT = Math.max(me.respawnT, HOLD_RESPAWN);
@@ -996,8 +1111,9 @@ export class Game {
       this.landfall.tell();
     }
     if (dt) this.beach.step(dt);
-    if (dt && !landing.active && this.phase === 'playing') this.transmit();
+    if (dt && !this.cinema && this.phase === 'playing') this.transmit();
     if (landing.active) this.landfall.camera(dt);
+    else if (this.ropefront.active) this.ropefront.camera(dt);
     else if (six.seat) six.seat.camera(dt, six.cut ? six.flow.elapsed : null);
     else if (tide.manned) tide.camera(dt);
     else if (six.eyes) six.eyes.camera(dt);
@@ -1008,7 +1124,7 @@ export class Game {
     tide.draw(dt);
     (six.seat ?? six.sky)?.draw(dt, this.phase === 'playing' && !six.cut);
     this.tip.update(dt, this.phase === 'playing' && !six.cut);
-    this.guide.update(dt, this.phase === 'playing' && !six.cut, landing.active);
+    this.guide.update(dt, this.phase === 'playing' && !six.cut && !this.cinema, this.cinema);
     if (this.phase === 'briefing') {
       const { cut, key } = this.story.briefing(this.briefing, this.layout.points, this.camera);
       if (cut) this.sound.radio();
@@ -1029,6 +1145,7 @@ export class Game {
     this.world.coast?.update(dt, sim, landing, this.shore.swell, this.world.time.value, tide.away, this.beach.wave, this.beach.holdout?.active ? this.beach.holdout.posts : undefined, this.landfall.light, this.still.matches, this.camera);
     this.world.coast?.lights.update(null, sim.player, this.camera.position);
     this.landfall.draw(dt);
+    this.ropefront.draw(dt);
     if (dt) this.stepShore(dt);
     if (dt) this.ambient(dt);
     if (dt) this.boat.skirmish(dt);
@@ -1065,7 +1182,7 @@ export class Game {
       const s = this.input.state;
       this.vm.update(sim, dt, this.camera, this.input.look, s.sprint && (s.mz > 0.3 || !!s.dash) && !s.fire && !s.ads && !this.shooting);
       this.input.look.x = this.input.look.y = 0;
-      if (!landing.active && (!manned || six.ops.peak?.shouldered) && !this.piloting && !six.ops.trench.holding) {
+      if (!this.cinema && (!manned || six.ops.peak?.shouldered) && !this.piloting && !six.ops.trench.holding) {
         r.clearDepth();
         r.render(this.vm.scene, this.vm.camera);
       }
@@ -1139,7 +1256,7 @@ export class Game {
     // 접안의 정적과 닫힌 차 안에서는 대본의 포탄만 떨어진다
     if (this.manned || (this.landing.active && this.landing.t < AT.ramp)) return;
     if (hit) this.shell(hit.x, hit.z);
-    if (this.phase === 'playing' && this.sim.surging && !this.landing.active) this.din(dt);
+    if (this.phase === 'playing' && this.sim.surging && !this.cinema) this.din(dt);
   }
   /** 물기둥(뭍이면 모래기둥)과 포격음. 아무도 다치지 않는다. */
   shell(x: number, z: number): void {
@@ -1328,7 +1445,7 @@ export class Game {
   /** 지도의 붉은 점과 머리 위 표시. 앉아서 쏘는 자리에서는 보병 전장이 멈춰 있어 없다. */
   private threats(): { dots: Dot[]; markers: Marker[]; pips: Pip[] } {
     const { sim, camera: c } = this;
-    if (sim.demo || this.landing.active || this.manned) return { dots: [], markers: [], pips: [] };
+    if (sim.demo || this.cinema || this.manned) return { dots: [], markers: [], pips: [] };
     const { dots, seen } = scan(sim);
     // 표식해 둔 보초는 보이지 않을 때도 지도에 남는다
     for (const d of this.six.ops.peak?.dots() ?? []) if (!dots.some((q) => q.id === d.id)) dots.push(d);
@@ -1744,6 +1861,9 @@ export class Game {
       landingAct: this.boat.act.state(),
       /** 접안 시네마틱(cinema)과 해변 돌파 임무(op). 임무는 자유 모드의 해안에서만 있다. */
       landingOp: this.landfall.state(),
+      /** 헬기 레펠 강하(ropeOp)와 이번 판에 고른 해안 진입 방식 */
+      ropeOp: this.ropefront.state(),
+      insertion: this.insertion,
       /** 화면 아래의 키 안내와 첫 진입 팁 */
       guide: this.guide.state(),
       // campaign12 아래의 것과 같다. 하늘 막의 상태를 바로 읽는 검증 도구를 위한 지름길이다.
@@ -1989,6 +2109,14 @@ export class Game {
     skipLanding: (): boolean => this.skipLanding(),
     /** 접안 시네마틱(0~22초)을 그 초로 옮긴다. 진행 중일 때만 된다. */
     landfallSeek: (sec: number): boolean => this.landfall.seek(sec),
+    /** 헬기 레펠 강하(0~10초)를 그 초로 옮긴다. 강하가 도는 중일 때만 된다. */
+    ropeSeek: (sec: number): boolean => this.ropefront.seek(sec),
+    /** 해안 상륙작전을 고른 진입 방식으로 바로 시작한다. heli면 헬기 레펠부터. */
+    insertionStart: (how: 'craft' | 'heli' = 'craft'): boolean => {
+      if (readMode(this.mode) !== 'landing' && !this.setMode('landing')) return false;
+      this.startMatch('landing', 0, true, how);
+      return true;
+    },
     /** 해변 돌파의 지금 단계를 바로 끝낸다. 자유 모드의 해안에서만 된다. */
     landopAdvance: (): boolean => this.landfall.advance(),
     /** 투하 드론을 바로 부른다 */

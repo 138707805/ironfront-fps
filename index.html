@@ -83,6 +83,12 @@
       <button id="landfall-skip" class="btn" data-testid="landfall-skip" type="button">건너뛰기 <kbd>Enter</kbd></button>
     </section>
 
+    <section id="rope" data-testid="rope" aria-label="헬기 레펠 강하" hidden>
+      <div class="dawn"><p><small>해안 상륙작전</small><b>OPERATION DAWN</b></p><p class="line" data-testid="rope-line" role="status"><b class="badge"></b><span></span></p></div>
+      <p id="rope-alt" data-testid="rope-alt" role="status"></p>
+      <button id="rope-skip" class="btn" data-testid="rope-skip" type="button">건너뛰기 <kbd>Enter</kbd></button>
+    </section>
+
     <!-- 옛 접안 화면: 모듈과 함께 남겨 두지만 띄우지 않는다 -->
     <section id="landing" data-testid="landing" aria-label="상륙 오프닝" hidden>
       <div class="dawn"><p><small>해안 상륙작전</small><b>OPERATION DAWN</b></p><p class="line" data-testid="landing-line" role="status"><b class="badge"></b><span></span></p></div>
@@ -534,6 +540,7 @@
         <button class="toggle js-assist" data-testid="pause-aim-assist" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10ZM11 1h2v5h-2ZM11 18h2v5h-2ZM1 11h5v2H1ZM18 11h5v2h-5Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="2.200"/></svg><span>조준 보조</span><i></i></button>
         <button class="toggle js-mute" data-testid="pause-mute" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9Z"/><path d="M15 8.500a5 5 0 0 1 0 7M17.600 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>음소거</span><i></i></button>
       </div>
+      <p id="pause-back-hint" data-testid="pause-back-hint">뒤로가기를 한 번 더 누르면 종료를 묻습니다</p>
       <p id="pause-key-guide" data-testid="pause-key-guide" aria-label="지금 임무의 조작 키" hidden></p>
       <ul id="trench-legend" data-testid="trench-legend" aria-label="참호전 지도 읽는 법"><li><i class="armor"></i>적 전차</li><li><i class="raider"></i>침투 보병</li><li><i class="drone"></i>드론</li><li><i class="shell"></i>떨어질 포탄</li><li><i class="strike"></i>부른 포격</li><li><i class="friend"></i>아군 전차</li><li><i class="roof"></i>덮개</li><li><i class="step"></i>사격 발판</li></ul>
       <ul class="keys special strike"><li><kbd>마우스</kbd><span>표적 지정</span></li><li><kbd>좌클릭 · Space</kbd><span>발사 · 일제 발사</span></li><li><kbd>우클릭</kbd><span>쌍안경</span></li><li><kbd>Esc</kbd><span>일시정지</span></li></ul>
@@ -568,6 +575,18 @@
       <p class="touch-help">왼쪽 스틱으로 이동하고 오른쪽 화면을 끌어 조준합니다. 조준선을 적에게 맞추면 저절로 쏘고, 끄려면 일시정지에서 「자동 발사」를 누릅니다. 스틱을 끝까지 밀면 달립니다. 오른쪽 아래 무기 그림을 누르면 총과 투척무기를 고르고, 탄약 숫자를 누르면 재장전합니다. 깃발은 분대 명령과 정찰 드론입니다. 아래 화살표는 숙이기이고 달리는 중에는 슬라이딩입니다. 슬라이딩 중에 위 화살표를 누르면 더 멀리 뜁니다. 문 앞에서는 밀지 당길지 고르는 단추가 뜹니다.</p>
     </div>
 
+    <div id="back-confirm" data-testid="back-confirm" role="dialog" aria-modal="true" aria-labelledby="back-confirm-title" hidden>
+      <div class="card">
+        <h2 id="back-confirm-title">게임을 종료할까요?</h2>
+        <p>진행 중인 판은 저장되지 않습니다. 계속하려면 「계속하기」를 누르세요.</p>
+        <div class="row">
+          <button id="back-continue" class="btn main" data-testid="back-continue" type="button">계속하기</button>
+          <button id="back-exit" class="btn" data-testid="back-exit" type="button">종료하기</button>
+        </div>
+      </div>
+    </div>
+    <p id="back-toast" data-testid="back-toast" role="status" hidden></p>
+
     <div id="end" class="screen modal" data-testid="end" role="dialog" aria-label="작전 엔딩 리포트">
       <p class="kicker">작전 엔딩 리포트</p>
       <h2 id="end-title" data-testid="end-title"></h2>
@@ -586,6 +605,17 @@
     </div>
 
     <section id="scoreboard" data-testid="scoreboard" aria-label="점수판" hidden><div class="card"></div><button type="button" class="btn close" data-testid="scoreboard-close">닫기</button></section>
+
+    <dialog id="insert-pick" class="sheet" data-testid="insert-pick" role="dialog" aria-modal="true" aria-labelledby="insert-title">
+      <header>
+        <h2 id="insert-title">해안 진입 방식</h2>
+        <button id="insert-close" class="icon-btn" data-testid="insert-close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6Z"/></svg></button>
+      </header>
+      <div class="inserts">
+        <button id="insert-heli" class="insert" data-testid="insert-heli" type="button"><b>수송헬기 레펠</b><small>호버링하는 헬기에서 굵은 로프를 타고 해변 북쪽 물가로 내려옵니다. 짧고 빠릅니다.</small></button>
+        <button id="insert-craft" class="insert" data-testid="insert-craft" type="button"><b>수륙양용 상륙돌격차</b><small>닫힌 차체 안에서 접안을 버티고, 차체 뒤로 열린 램프로 내려와 차체를 방패 삼아 나아갑니다.</small></button>
+      </div>
+    </dialog>
 
     <dialog id="loadout" class="sheet" data-testid="loadout" role="dialog" aria-modal="true" aria-labelledby="loadout-title">
       <header>

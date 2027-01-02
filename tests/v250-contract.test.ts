@@ -89,15 +89,15 @@ describe('상태와 훅', () => {
 
 describe('건드리지 않은 것', () => {
   const SHA: Record<string, string> = {
-    'src/core/assaultcar.ts': '2912011145d6f57968c72527a85cd1879d6bc6fecc52fb66fee4e349bb0fa7b2',
-    'src/core/beachhead.ts': '6ef759ed3c4d7ae196cb4c97be650400bd0fbceacd46a16a3cdc780b75ef9f83',
-    'src/core/landfall.ts': 'b40326ded7fa94dd376f03c0d777d24a064b956cb52cca276869f73c2c99295e',
+    'src/core/assaultcar.ts': '2202d2f32f3b9bc2e7693604f32abdb2e148a3cfa47bb7016dd2d0835123d2f1',
+    'src/core/beachhead.ts': 'cde77eebd2d51cafc531ca57f78597a0e9cc9f216bf78f0e839630750fda4c7f',
+    'src/core/landfall.ts': '31cc5cdebc6295c8befa9cb05fa9e663d1eb992d6d42a7c5c9ce0ec5706d8cdb',
     'src/core/shellshock.ts': '5c58fc7d52c31fcb4a4bf045a73a83f59f8b0eb6b202dd85575cec810dd278b2',
     'src/core/trench.ts': '7292d044592d3d0a8a695243bcc0f78ee3831306bab9fd12c369f0b2bb494ad8',
     'src/core/trenchcuas.ts': 'b8b90b30550a504b4308d4f3d13fc805a3f495f74d49dc1cad5e16cf9c5f4759',
     'src/core/trenchmap.ts': '1b1953fa50c7c8acd7d864cca8899bff159c2a9c729443a8e05c7edbb3a90206',
     'src/core/trenchwar.ts': 'd3808e2486229ddeade00b396d48f1eba32c03d2aace34241d0971eaa5ee08a8',
-    'src/landfallfront.ts': '53f6673fe6a43c00d8e614211b718ec118300916dab332d74c49534d077c1f41',
+    'src/landfallfront.ts': '878c9428f29d8c17868e7034e98d2af9f5978b35434b2badbffff5770f699528',
     'src/ui/landfall.ts': '0b1d4ce557f760102e76f1412bd7e561f949393f5865c6819477e47da924fe74',
     'src/view/assaultcar.ts': 'f7cec87e72f6a8e2d0333747007cc59687519200719c0c941d6b7020a68445aa',
     'src/missions/trench.ts': '632f30045e364193d3c8d0a0e6c438002eda2234e90cbb7c5dcffd3007b9a5d1',
@@ -131,9 +131,9 @@ describe('건드리지 않은 것', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면만 0.27.1이고 서버와 꾸러미는 그대로다', () => {
+  it('화면만 0.28.0이고 서버와 꾸러미는 그대로다', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
-    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.27.1', '0.21.0', '0.16.0', ['three']]);
+    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.28.0', '0.21.0', '0.16.0', ['three']]);
   });
   it('새 절은 하나고 맨 끝에 있으며 모양을 지킨다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);

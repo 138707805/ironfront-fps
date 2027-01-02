@@ -30,7 +30,7 @@ export const SLOWMO = 0.22;
 export const IMPACT = AT.beach + 0.5;
 const RUNUP = 4;
 const CLIMB = 1.7;
-/** 해변에 후방 램프를 대려고 제자리에서 도는 구간 */
+/** 궤도를 세우고 브레이크를 잡는 구간. 차는 뱃머리를 해변에 둔 채 서고, 후방 램프가 바다 쪽으로 내려온다. */
 export const PIVOT = [IMPACT + CLIMB, AT.ramp - 0.2] as const;
 /** 물결(core/landingwave)의 시계가 실제보다 빨리 흐르는 배율. 우리 차도 같은 빠르기로 물을 가른다. */
 const HURRY = 2;
@@ -85,8 +85,8 @@ const AFTER = (LANDING_ACT.sec - TOUCH) / (AT.end - IMPACT - slowBy(AT.end));
 export const SEAT = { x: -2.5, y: 1.52, z: 1.1 } as const;
 /** 해치 위로 내민 머리 */
 export const TOP = { x: -1.7, y: 4.05, z: 0.1 } as const;
-/** 조작이 시작되는 자리: 램프 문턱 바로 안쪽의 갑판 */
-export const EXIT = { x: CRAFTS[0].x + 3.8, y: CRAFT.deck, z: CRAFTS[0].z } as const;
+/** 조작이 시작되는 자리: 후방 램프 문턱 바로 안쪽의 갑판. 차체 뒤쪽(바다 쪽)이라 적의 총이 차체에 막힌다. */
+export const EXIT = { x: CRAFTS[0].x - 3.8, y: CRAFT.deck, z: CRAFTS[0].z } as const;
 const EYE = 1.6;
 /** 플레이어 카메라와 같은 화각 */
 const FOV = 75;
@@ -183,11 +183,10 @@ export class Landfall {
     if (!this.active) return this.over ? 1 : 0;
     return clamp((this.t - AT.slow - slowBy(this.t)) / (AT.end - AT.slow - slowBy(AT.end)), 0, 1);
   }
-  private turned(i: number): number {
-    if (!this.active) return 1;
-    return smooth(PIVOT[0], PIVOT[1], this.t + (i ? LEAD : 0));
-  }
-  /** 차체의 자세. away: 바다에서 기다리는 거리(다중 시점). still: 움직임 줄이기. */
+  /**
+   * 차체의 자세. 차는 뱃머리(-x)를 해변(+x)에 둔 채 물에서 올라와 그대로 선다. 돌아서지 않는다.
+   * away: 바다에서 기다리는 거리(다중 시점). still: 움직임 줄이기.
+   */
   pose(i: number, time: number, away?: number, still = false): Pose {
     const c = CRAFTS[i]!;
     const far = away ?? this.off(i);
@@ -198,13 +197,14 @@ export class Landfall {
     // 닿는 순간 앞이 번쩍 들렸다가 앞으로 숙이고, 멈추면 가라앉는다
     const jolt = since > 0 && since < 2.4 ? Math.exp(-since * 2.6) * Math.sin(since * 9) * (still ? 0.02 : 0.085) : 0;
     const nose = since > 0 ? smooth(0, 0.5, since) * (1 - smooth(CLIMB, CLIMB + 0.8, since)) * -0.055 : 0;
-    const turned = away !== undefined ? (away > 0.5 ? 0 : 1) : this.turned(i);
-    const spin = turned > 0 && turned < 1 ? Math.sin(time * 31) * 0.006 * (still ? 0 : 1) : 0;
+    // 브레이크를 잡는 동안 궤도가 모래를 긁는 잔떨림
+    const stop = this.active ? smooth(PIVOT[0], PIVOT[0] + 0.2, this.t + (i ? LEAD : 0)) * (1 - smooth(PIVOT[1], PIVOT[1] + 0.25, this.t + (i ? LEAD : 0))) : 0;
+    const spin = stop > 0 ? Math.sin(time * 31) * 0.005 * stop * (still ? 0 : 1) : 0;
     return {
       x: c.x - far, y: -DRAFT * afloat + (Math.sin(time * 1.35 + p) * 0.16 + Math.sin(time * 2.3 + p * 1.7) * 0.05) * k + spin, z: c.z + Math.sin(time * 0.6 + p) * 0.35 * k,
-      yaw: Math.PI * (1 - turned) + Math.sin(time * 0.5 + p) * 0.035 * k,
-      // 뱃머리(-x)가 해변(+x)을 보는 동안에는 앞뒤 기울기의 부호가 뒤집힌다
-      pitch: (Math.sin(time * 1.1 + p) * 0.045 + Math.sin(time * 1.9 + p) * 0.015) * k + (jolt + nose) * (turned < 0.5 ? -1 : 1), roll: Math.sin(time * 0.85 + p * 1.3) * 0.06 * k + spin, afloat,
+      yaw: Math.PI + Math.sin(time * 0.5 + p) * 0.035 * k,
+      // 뱃머리(-x)가 해변(+x)을 보는 동안에는 앞뒤 기울기의 부호가 뒤집힌다. 돌아서지 않으므로 늘 그 부호다
+      pitch: (Math.sin(time * 1.1 + p) * 0.045 + Math.sin(time * 1.9 + p) * 0.015) * k - (jolt + nose), roll: Math.sin(time * 0.85 + p * 1.3) * 0.06 * k + spin, afloat,
     };
   }
 
@@ -247,7 +247,7 @@ export class Landfall {
       x: hull.x + q.x * c + q.z * s, y: hull.y + q.y + lift, z: hull.z + side,
       yaw: q.yaw + hull.yaw, pitch: q.pitch + hull.pitch * 0.6 * ahead, roll: q.roll - hull.roll * 0.7 * ahead * c, fov: q.fov,
     };
-    const exit: Look = { x: EXIT.x, y: EXIT.y + EYE, z: EXIT.z, yaw: -Math.PI / 2, pitch: 0, roll: 0, fov: FOV };
+    const exit: Look = { x: EXIT.x, y: EXIT.y + EYE, z: EXIT.z, yaw: Math.PI / 2, pitch: 0, roll: 0, fov: FOV };
     const k = this.over ? 1 : smooth(AT.slow - 0.1, AT.end - 0.25, this.t);
     return k ? mix(seat, exit, k) : seat;
   }

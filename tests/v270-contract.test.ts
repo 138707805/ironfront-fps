@@ -147,7 +147,7 @@ describe('건드리지 않은 것', () => {
   const SHA: Record<string, string> = {
     'src/audio.ts': '35a49bc5ab94950e28c02c4fd60b445bb38892b5df7a61e011c79b89235d2a39',
     'src/main.ts': '5fa199126f410cf4295987953ead34b61e4ce0d9c9aef0857612d674f97c92ba',
-    'src/landfallfront.ts': '53f6673fe6a43c00d8e614211b718ec118300916dab332d74c49534d077c1f41',
+    'src/landfallfront.ts': '878c9428f29d8c17868e7034e98d2af9f5978b35434b2badbffff5770f699528',
     'src/ui/landfall.ts': '0b1d4ce557f760102e76f1412bd7e561f949393f5865c6819477e47da924fe74',
     'src/view/assaultcar.ts': 'f7cec87e72f6a8e2d0333747007cc59687519200719c0c941d6b7020a68445aa',
     'src/landingfront.ts': '6175dcfb5484174947b4fe5867dd445e74c52dd887f3baab7c631a5d281582a8',
@@ -173,7 +173,7 @@ describe('건드리지 않은 것', () => {
   it.each(Object.entries(SHA))('%s는 글자 하나 그대로다', (f, want) => expect(sha(read(f))).toBe(want));
   it.each([
     ['normandy', 48, 'a1f4b5d019c1a6955e9784baafc6d60be35af208b0fd367b8b5ab811d6da8d0d'],
-    ['src/core', 139, '5bc87bedb5d344de2ed479e8d7c62929a64574327f44230b72d1adda8d2c8bd6'],
+    ['src/core', 140, '790c47d7921a6d829779b556ab8cdd92ad1ed80a2940b5a1c935231cbf0ef392'],
     ['src/missions', 21, '7abc86b3464e2963994563565c1822f7390b017f70207e0e7d7b2815ff5ca4b1'],
   ] as const)('%s의 코드 %d개도 그대로다', (dir, n, want) => {
     const files = walk(dir).filter((f) => /\.(ts|html|css)$/.test(f)).sort();
@@ -194,9 +194,9 @@ describe('건드리지 않은 것', () => {
 
 describe('판 번호와 안내문', () => {
   const row = (k: string): string => section.split('\n').find((l) => l.startsWith(`| ${k} |`)) ?? '';
-  it('화면만 0.27.1이고 서버와 꾸러미는 그대로다', () => {
+  it('화면만 0.28.0이고 서버와 꾸러미는 그대로다', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
-    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.27.1', '0.21.0', '0.16.0', ['three']]);
+    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.28.0', '0.21.0', '0.16.0', ['three']]);
   });
   it('새 절이 맨 끝에 하나 있고 꼴이 맞다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);

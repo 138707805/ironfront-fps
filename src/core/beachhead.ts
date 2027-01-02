@@ -2,6 +2,7 @@ import { makeBody } from './physics';
 import { POSTS } from './assault';
 import { lob } from './explosion';
 import { BREAKERS, MORTAR, SHORE, WALL, WRECKS } from './landmap';
+import { CRAFT, CRAFTS } from './landing';
 import { clamp, damp, lerp, type Team, type Vec3 } from './math';
 import { chestOf } from './pillbox';
 import { NESTS } from './resistance';
@@ -80,9 +81,12 @@ export function shielded(at: Vec3, solids: readonly Solid[], toward: Vec3 = { x:
   const hit = rayWorld(o, { x: (toward.x - at.x) / l, y: 0, z: (toward.z - at.z) / l }, reach, solids);
   return !!hit?.solid && !hit.solid.ramp;
 }
+/** 플레이어가 탄 상륙돌격차의 몸 안: 그 차체는 엄폐물이 아니라 타고 내린 차다 */
+const ownCraft = (x: number, z: number): boolean => CRAFTS.some((c) => Math.abs(x - c.x) < CRAFT.len / 2 + 1.2 && Math.abs(z - c.z) < CRAFT.wid / 2 + 0.8);
 /** 이름표: 멈춰 선 장갑차와 방파제 블록은 따로 부른다 */
 function nameOf(s: Solid): string {
   const [x, z] = [(s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2];
+  if (s.mat === 'metal' && CRAFTS.some((c) => Math.abs(c.x - x) < 7.2 && Math.abs(c.z - z) < 3)) return '상륙돌격차';
   if (s.mat === 'metal' && WRECKS.some((w) => Math.abs(w.x - x) < 7.2 && Math.abs(w.z - z) < 3)) return '멈춰 선 장갑차';
   if (BREAKERS.some((b) => Math.abs(b.x - x) < 0.2 && Math.abs(b.z - z) < 0.2)) return '방파제 블록';
   return s.mat === 'sand' ? '모래주머니' : s.mat === 'concrete' ? '콘크리트 방벽' : s.mat === 'metal' ? '철재 장애물' : '엄폐물';
@@ -93,7 +97,7 @@ export function nextShelter(me: Vec3, solids: readonly Solid[], limit = Infinity
     const x = s.x0 - 0.75;
     if (s.ramp || Math.abs(s.y0 - me.y) > 0.5 || s.y1 - me.y < 0.75 || s.y1 - me.y > 5 || s.z1 - s.z0 < 0.9 || x < me.x + 2 || x > Math.min(limit, me.x + 24)) return [];
     const z = clamp(me.z, s.z0 + 0.45, s.z1 - 0.45);
-    if (Math.abs(z - me.z) > 14) return [];
+    if (Math.abs(z - me.z) > 14 || ownCraft(x, z)) return [];
     return [{ s, x, z, cost: Math.hypot(x - me.x, z - me.z) + Math.abs(z - me.z) * 0.6 }];
   }).sort((a, b) => a.cost - b.cost);
   const spot = list.find(({ x, z }) => !solids.some((o) => inside(o, x, me.y + 0.5, z, 0.32)) && shielded({ x, y: me.y, z }, solids));
