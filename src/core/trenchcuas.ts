@@ -5,7 +5,7 @@ import { clamp, dirFromAngles, mulberry32, type Rng, type Vec3 } from './math';
 import { blocked, type Solid } from './solids';
 import { BOT_VS_PLAYER, type Sim } from './sim';
 import { COVER_NAME, coverAt, TrenchMission, type Cover } from './trench';
-import { DEPTH, DUGOUTS, LINE, underRoof } from './trenchmap';
+import { DEPTH, DUGOUTS, LINE, ROOFS, underRoof } from './trenchmap';
 
 /**
  * 참호 입구로 파고드는 드론과 그것을 막는 진지.
@@ -97,7 +97,7 @@ export function mouthFor(s: number, roll = 0): Mouth {
 }
 /** 참호를 가로지르는 덮개 위로는 넘어간다 */
 export function altAt(x: number, z: number, low: number): number {
-  const near = DUGOUTS.some((r) => x > r.x0 - 1.8 && x < r.x1 + 1.8 && z > r.z0 - 1 && z < r.z1 + 1 && (r.z0 < 0 || r.z0 > 2));
+  const near = ROOFS.some((r) => x > r.x0 - 1.8 && x < r.x1 + 1.8 && z > r.z0 - 1 && z < r.z1 + 1 && (r.z0 < 0 || r.z0 > 2));
   return near ? 3.5 : low;
 }
 

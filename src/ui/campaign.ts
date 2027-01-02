@@ -12,6 +12,7 @@ import { briefMap, frontMap } from './briefmap';
 import { Overlays } from './overlays';
 import { showTab, wireTabs } from './tabs';
 import { tap } from './tap';
+import { TITLE_SHEETS } from './title';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const badge = (by: string): string => `<b class="badge" data-team="${teamOf(by)}">${by}</b>`;
@@ -59,7 +60,7 @@ export class CampaignUi {
   private readonly brief = $<HTMLDialogElement>('campaign-brief');
   private readonly debrief = $<HTMLDialogElement>('debrief');
   private readonly journal = $<HTMLDialogElement>('journal');
-  private readonly overlays = new Overlays(['codex', 'loadout', 'campaign-select', 'campaign-brief', 'debrief', 'mv-debrief', 'mv-failed', 'campaign6-debrief', 'campaign6-failed', 'campaign6-ending', 'journal', 'naval-brief', 'naval-result', 'airdef-brief', 'airdef-result', 'mp-lobby', 'mp-game', 'mp-pause', 'mp-result'].map((id) => $<HTMLDialogElement>(id)));
+  private readonly overlays = new Overlays(['codex', 'loadout', ...TITLE_SHEETS, 'campaign-select', 'campaign-brief', 'debrief', 'mv-debrief', 'mv-failed', 'campaign6-debrief', 'campaign6-failed', 'campaign6-ending', 'journal', 'naval-brief', 'naval-result', 'airdef-brief', 'airdef-result', 'mp-lobby', 'mp-game', 'mp-pause', 'mp-result'].map((id) => $<HTMLDialogElement>(id)));
   private readonly talk = $('dialogue');
   private line: Line | null = null;
   private goals = '';

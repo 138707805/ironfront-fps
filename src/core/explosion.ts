@@ -1,5 +1,5 @@
 import { clamp, type Vec3 } from './math';
-import { blocked, topAt, type Solid, type Solids } from './solids';
+import { blocked, topAt, type Solid, type Solids, floorAt } from './solids';
 
 export const GRENADE = {
   fuse: 2.1,
@@ -59,7 +59,7 @@ export function stepGrenade(g: Grenade, dt: number, solids: Solids): boolean {
   for (const [p, v] of [['x', 'vx'], ['z', 'vz'], ['y', 'vy']] as const) {
     const prev = g[p];
     g[p] += g[v] * dt;
-    const floor = solids.land?.height(g.x, g.z) ?? 0;
+    const floor = solids.land?.height(g.x, g.z) ?? floorAt(g.x, g.z, solids.pits);
     if (g.y < floor + (p === 'y' ? r : -0.3) || inside(g.x, g.y, g.z)) {
       g[p] = p === 'y' ? Math.max(floor + r, prev) : prev;
       if (Math.abs(g[v]) > 1.5) bounced = true;

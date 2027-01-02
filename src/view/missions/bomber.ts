@@ -3,13 +3,20 @@ import { BACKLIGHT } from '../../core/backlight';
 import { BOMBER, MATES, type Bomber } from '../../core/bomber';
 import type { Fates } from '../../core/drophit';
 import { POSTS } from '../../core/gunners';
-import { damp, lerp, wrapAngle, type Vec3 } from '../../core/math';
+import { damp, lerp, mulberry32, wrapAngle, type Vec3 } from '../../core/math';
+import { BOX } from '../../core/mayday';
 import { GeoBuilder } from '../build';
-import { Discs, Fleet, marksOf, rivet, Shots, Swarm, type Pose } from '../planes';
+import { Discs, farTransportGeo, Fleet, marksOf, rivet, Shots, Swarm, type Pose } from '../planes';
 import { Clouds, CloudSea } from '../sky';
 
 const RAIDERS = 9;
 const BOMBS = 5;
+/** 가까운 동료와 바깥 편대를 한 줄로 */
+const WINGS: readonly Vec3[] = [...MATES, ...BOX];
+/** 그 너머에 떠 있는 다른 상자 편대의 윤곽: 네 무리에 열두 대씩. 적기가 오는 정면 위는 비운다. */
+const rng = mulberry32(6);
+const FAR: readonly Vec3[] = ([[-330, -24, -210], [360, -40, -90], [-290, 34, 300], [310, 30, 360]] as const).flatMap(([x, y, z]) =>
+  Array.from({ length: 12 }, (_, i) => ({ x: x + ((i % 3) - 1) * 46 + rng() * 8, y: y + Math.floor(i / 6) * 15 + rng() * 4, z: z + (Math.floor(i / 3) % 4) * 52 + Math.abs((i % 3) - 1) * 24 })));
 const { iron: IRON, edge: EDGE, bolt: BOLT } = BACKLIGHT.gun;
 /** 역광에서 도장과 리벳이 읽히게 기체의 그늘면을 살짝 띄운다 */
 const lift = (hex: number) => (m: THREE.Material): void => {
@@ -84,9 +91,10 @@ const bombGeo = (): THREE.BufferGeometry => {
 /** 제6막의 하늘: 구름 바다 위를 나는 편대와 터렛. 앞이 -z이고 구름이 뒤로 흐른다. */
 export class BomberView {
   readonly group = new THREE.Group();
-  private readonly discs = new Discs(4 * (MATES.length + 1) + RAIDERS);
-  private readonly bombers = new Fleet('bomber', MATES.length + 1, this.discs, lift(BACKLIGHT.hull.bomber));
+  private readonly discs = new Discs(4 * (WINGS.length + 1) + RAIDERS);
+  private readonly bombers = new Fleet('bomber', WINGS.length + 1, this.discs, lift(BACKLIGHT.hull.bomber));
   private readonly marks = marksOf(this.bombers);
+  private readonly far = new Swarm(farTransportGeo(), FAR.length, { emissive: BACKLIGHT.hull.bomber, haze: 0.6 });
   private readonly raiders = new Fleet('raider', RAIDERS, this.discs, lift(BACKLIGHT.hull.raider));
   private readonly shots = new Shots(90, 15);
   /** 동료 사수들의 총열과 탄. 꼬리가 총구 뒤로 삐져나오지 않게 짧다. */
@@ -96,7 +104,7 @@ export class BomberView {
   readonly clouds: Clouds;
   private readonly turret = new THREE.Group();
   private readonly guns = new THREE.Mesh(gunGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, emissive: BACKLIGHT.gun.emissive, roughness: BACKLIGHT.gun.roughness, metalness: BACKLIGHT.gun.metalness }));
-  private readonly bombs = new THREE.InstancedMesh(bombGeo(), new THREE.MeshLambertMaterial({ vertexColors: true }), BOMBS * (MATES.length + 1));
+  private readonly bombs = new THREE.InstancedMesh(bombGeo(), new THREE.MeshLambertMaterial({ vertexColors: true }), BOMBS * (WINGS.length + 1));
   private readonly bank = new Map<number, { yaw: number; bank: number }>();
   private kick = 0;
   private fallT = -1;
@@ -114,7 +122,7 @@ export class BomberView {
     this.group.add(new THREE.HemisphereLight(BACKLIGHT.hemi.sky, BACKLIGHT.hemi.ground, BACKLIGHT.hemi.power));
     this.bombs.frustumCulled = false;
     this.bombs.visible = false;
-    this.group.add(this.sea.mesh, this.clouds.mesh, this.bombers.mesh, this.marks, this.raiders.mesh, this.discs.mesh, this.shots.mesh, this.posts.mesh, this.wing.mesh, this.turret, this.bombs);
+    this.group.add(this.sea.mesh, this.clouds.mesh, this.bombers.mesh, this.marks, this.far.mesh, this.raiders.mesh, this.discs.mesh, this.shots.mesh, this.posts.mesh, this.wing.mesh, this.turret, this.bombs);
   }
 
   point(p: Vec3): THREE.Vector3 {
@@ -133,7 +141,7 @@ export class BomberView {
 
   /** 동료 폭격기가 지금 떠 있는 자리와 자세. 맞은 기체는 줄에서 벗어나 떨어진다. */
   mate(i: number, b: Bomber, losses: Fates, time: number): Pose {
-    const p = MATES[i]!;
+    const p = WINGS[i]!;
     const t = losses.tumble(i);
     // 편대는 줄에 매단 듯 조금씩 오르내린다. 많이 깎이면 뒤처진 기체가 기운다.
     const hurt = i === 2 ? 1 - Math.min(1, b.formation / 60) : 0;
@@ -157,13 +165,16 @@ export class BomberView {
     this.discs.begin();
     this.bombers.begin();
     this.bombers.put({ x: 0, y: 0, z: 0, yaw: 0 }, time * 23);
-    MATES.forEach((_, i) => {
+    WINGS.forEach((_, i) => {
       const t = losses.tumble(i);
       // 번호가 자리마다 정해져 있어, 터진 기체도 차례는 지키고 크기만 없앤다
       this.bombers.put(this.mate(i, b, losses, time), t?.stage === 'gone' ? null : (time * 23 + i) * (t ? 0.35 : 1), t?.stage === 'gone' ? 1e-4 : 1);
     });
     this.bombers.end();
     this.marks.count = this.bombers.mesh.count;
+    this.far.begin();
+    FAR.forEach((p, i) => this.far.put({ ...p, y: p.y + Math.sin(time * 0.3 + i) * 1.4, yaw: 0, bank: Math.sin(time * 0.27 + i * 1.3) * 0.02 }));
+    this.far.end();
     this.raiders.begin();
     for (const p of b.raiders) {
       if (p.state === 'gone') continue;
@@ -190,11 +201,11 @@ export class BomberView {
   private rain(dt: number, losses: Fates): void {
     this.fallT += dt;
     if (this.fallT > 8) this.fallT = -1;
-    [{ x: 0, y: 0, z: 0 }, ...MATES].forEach((p, i) => {
+    [{ x: 0, y: 0, z: 0 }, ...WINGS].forEach((p, i) => {
       for (let k = 0; k < BOMBS; k++) {
-        const t = Math.max(0, this.fallT - k * 0.22 - i * 0.12);
+        const t = Math.max(0, this.fallT - k * 0.22 - (i % 5) * 0.12);
         const s = t && !(i && losses.hit(i - 1)) ? 1 : 0.0001;
-        this.m.makeRotationX(-Math.min(1.35, t * 0.5)).scale(new THREE.Vector3(s, s, s)).setPosition(p.x + (k % 2 ? 0.5 : -0.5), p.y - 1.4 - 4.9 * t * t, p.z + t * t * 1.4);
+        this.m.makeRotationX(-Math.min(1.35, t * 0.5)).scale(new THREE.Vector3(s, s, s)).setPosition(p.x + (k % 2 ? 0.5 : -0.5), p.y - 1.4 - 12 * t * t, p.z + t * t * 2.2);
         this.bombs.setMatrixAt(i * BOMBS + k, this.m);
       }
     });

@@ -81,6 +81,9 @@ export const BOMBER_WAVES: readonly (readonly { from: number; up: number; n: num
 export const BOMBER_TOTAL = BOMBER_WAVES.flat().reduce((n, g) => n + g.n, 0);
 /** 이 파도를 막으면 활주로 위다 */
 export const BOMB_RUN = 4;
+/** 폭탄 투하: 활주로까지 다가가는 시간, 투하 지점을 지나는 시간(초), 놓치면 잃는 편대 내구도 */
+export const SIGHT = { lead: 3.2, open: 6, miss: 10 } as const;
+export type SightStage = 'approach' | 'open' | 'dropped' | 'missed';
 
 export type RaiderState = 'attack' | 'break' | 'turn' | 'falling' | 'gone';
 export interface Raider extends Mover {
@@ -100,7 +103,8 @@ export interface Flak extends Vec3 {
 }
 export type BomberEvent =
   | { t: 'shot'; side: 1 | -1 }
-  | { t: 'overheat' | 'cooled' | 'bombs' | 'done' | 'fail' }
+  /** approach: 투하 지점으로 들어선다, open: 지금 누르면 떨어진다, missed: 지나쳤다, bombs: 내가 떨어뜨렸다 */
+  | { t: 'overheat' | 'cooled' | 'approach' | 'open' | 'missed' | 'bombs' | 'done' | 'fail' }
   | { t: 'wave'; no: number; count: number; clock: number }
   | { t: 'hit'; who: Raider; at: Vec3 }
   /** by: 떨어뜨린 동료의 차례. 내가 떨어뜨렸으면 없다. */
@@ -133,6 +137,10 @@ export class Bomber {
   failed = false;
   /** 폭탄을 떨어뜨렸는지 */
   bombed = false;
+  /** 폭격 조준. 아직 그 파도가 아니면 null. */
+  sight: { stage: SightStage; t: number } | null = null;
+  /** 떨어뜨린 폭탄이 표적 가운데에 얼마나 가까운지 0..1 */
+  precision = 0;
   /** 떨어져 나간 동료. 적기는 빈자리 대신 내 기체를 노린다. */
   readonly gone = new Set<number>();
   /** 내 총에 맞은 동료들의 누적 손해와 맞은 횟수. 적기가 깎는 편대 내구도와는 따로 센다. */
@@ -170,6 +178,22 @@ export class Bomber {
   get status(): '과열' | '식는 중' | '사격 가능' {
     return this.overheated ? '과열' : this.heat > 4 && !this.firing ? '식는 중' : '사격 가능';
   }
+  /** 투하 창: 열렸는지, 닫히기까지와 열리기까지 남은 시간(초), 표적이 조준선을 지나는 자리 -1..1 */
+  get dropWindow(): { open: boolean; left: number; lead: number; mark: number } {
+    const s = this.sight;
+    const open = s?.stage === 'open';
+    return { open, left: open ? SIGHT.open - s.t : 0, lead: s?.stage === 'approach' ? SIGHT.lead - s.t : 0, mark: open ? (s.t / SIGHT.open) * 2 - 1 : -1 };
+  }
+  /** 폭탄을 떨어뜨린다. 투하 지점 위가 아니면 false. */
+  drop(): boolean {
+    if (!this.dropWindow.open || this.over) return false;
+    this.precision = 1 - Math.abs(this.dropWindow.mark);
+    this.sight = { stage: 'dropped', t: 0 };
+    this.bombed = true;
+    this.rest = BOMBER.run;
+    this.events.push({ t: 'bombs' });
+    return true;
+  }
   aim(yaw: number, pitch: number): void {
     this.want = { yaw: wrapAngle(yaw), pitch: clamp(pitch, ...BOMBER.pitch) };
   }
@@ -201,15 +225,39 @@ export class Bomber {
     for (const p of this.raiders) this.fly(p, dt);
     if (this.over) return;
     if ((this.flakT -= dt) <= 0) this.flak();
+    if (this.pass(dt)) return;
     this.waveT += dt;
     const alive = this.alive.length;
     if (alive && (this.waveT < BOMBER.limit || this.wave >= this.waves)) return;
     if ((this.rest -= dt) > 0 && !alive) return;
+    // 네 번째 파도를 다 막지 못했어도 활주로는 지나간다
+    if (this.wave === BOMB_RUN && !this.sight) return this.approach();
     if (this.wave < this.waves) return this.launch();
     if (alive) return;
     this.done = true;
     this.trigger = false;
     this.events.push({ t: 'done' });
+  }
+  private approach(): void {
+    this.sight = { stage: 'approach', t: 0 };
+    this.events.push({ t: 'approach' });
+  }
+  /** 활주로 위를 지난다. 그동안은 다음 파도가 오지 않는다. */
+  private pass(dt: number): boolean {
+    const s = this.sight;
+    if (s?.stage !== 'approach' && s?.stage !== 'open') return false;
+    s.t += dt;
+    if (s.stage === 'approach' && s.t >= SIGHT.lead) {
+      this.sight = { stage: 'open', t: 0 };
+      this.events.push({ t: 'open' });
+    } else if (s.stage === 'open' && s.t >= SIGHT.open) {
+      this.sight = { stage: 'missed', t: 0 };
+      this.rest = BOMBER.rest;
+      this.events.push({ t: 'missed' });
+      // 살아남은 활주로의 대공포가 편대를 긁는다. 이것만으로 지지는 않는다.
+      this.damageFormation(Math.min(SIGHT.miss, this.formation - 1));
+    }
+    return true;
   }
   private slew(dt: number): void {
     const max = BOMBER.slew * dt;
@@ -297,10 +345,7 @@ export class Bomber {
     this.events.push({ t: 'kill', who: p, left: this.total - this.kills - this.wingKills, ...(by !== undefined && { by }) });
     if (this.alive.length) return;
     this.rest = this.wave >= this.waves ? BOMBER.outro : BOMBER.rest;
-    if (this.wave !== BOMB_RUN || this.bombed) return;
-    this.bombed = true;
-    this.rest = BOMBER.run;
-    this.events.push({ t: 'bombs' });
+    if (this.wave === BOMB_RUN && !this.sight) this.approach();
   }
 
   private markOf(p: Raider): Vec3 {
@@ -395,6 +440,7 @@ export class Bomber {
     return list.length;
   }
   complete(): void {
+    if (!this.bombed) [this.bombed, this.precision, this.sight] = [true, 1, { stage: 'dropped', t: 0 }];
     while (!this.over) {
       if (this.alive.length) this.shootDown(this.alive.length);
       else if (this.wave < this.waves) this.launch();

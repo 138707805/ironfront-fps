@@ -97,6 +97,8 @@ export class Hud {
   /** 보이는 적의 머리 위에 세우는 표시 */
   private readonly foes: HTMLElement[];
   private lensFov = 0;
+  /** 총 대신 잡고 있는 것. 탄약 칸이 총의 탄약 대신 이것을 적는다. */
+  gear: { name: string; count: string; busy: string | null; low: boolean } | null = null;
   private readonly deploy = $('respawn').querySelector('canvas')!.getContext('2d')!;
   private readonly spots: Record<SpawnId, HTMLButtonElement>;
   private readonly callouts: { el: HTMLElement; who: Speaker; until: number }[] = [];
@@ -340,16 +342,17 @@ export class Hud {
     text($('hp'), String(hp));
     $('hpbar').style.transform = `scaleX(${hp / 100})`;
     $('hp').parentElement!.classList.toggle('low', hp <= 35);
-    text($('ammo'), `${g.slot.mag}/${g.slot.reserve}`);
-    $('ammo').classList.toggle('low', g.slot.mag <= g.def.mag * 0.2);
-    text($('wname'), g.reloadT > 0 ? '재장전 중' : `${g.def.name} ${g.def.label}`);
+    const { gear } = this;
+    text($('ammo'), gear ? gear.count : `${g.slot.mag}/${g.slot.reserve}`);
+    $('ammo').classList.toggle('low', gear ? gear.low : g.slot.mag <= g.def.mag * 0.2);
+    text($('wname'), gear ? gear.busy ?? gear.name : g.reloadT > 0 ? '재장전 중' : `${g.def.name} ${g.def.label}`);
     // 손에 든 것. 총이 없는 막에서는 던질 것을 보여 준다.
     const chip = $('t-swap');
-    chip.parentElement!.classList.toggle('loading', g.reloadT > 0);
-    const held = sim.unarmed ? sim.throwable : g.def.id;
+    chip.parentElement!.classList.toggle('loading', gear ? !!gear.busy : g.reloadT > 0);
+    const held = gear ? gear.name : sim.unarmed ? sim.throwable : g.def.id;
     if (chip.dataset.held !== held) {
       chip.dataset.held = held;
-      chip.innerHTML = sim.unarmed ? `${lob(sim.throwable)}<span>${THROWABLES[sim.throwable].label}</span>` : `${svg(g.def.id)}<span>${g.def.label}</span>`;
+      chip.innerHTML = gear ? `<span>${gear.name}</span>` : sim.unarmed ? `${lob(sim.throwable)}<span>${THROWABLES[sim.throwable].label}</span>` : `${svg(g.def.id)}<span>${g.def.label}</span>`;
     }
     const key = `${g.cur}|${sim.grenadeCount}`;
     if (key !== this.slotKey) {

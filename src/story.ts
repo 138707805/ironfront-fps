@@ -296,6 +296,10 @@ export type Line = readonly [by: string, text: string];
 /** 상륙 90초의 무전. 숫자는 그 작전이 가진 오프닝 세 마디(DAWN·TIDE)의 차례다. */
 /** 제7막: 맞은 수송기의 초록 불에 점프마스터가 외친다 */
 export const BAIL_OUT: Scene = { id: 'c14-drop-bail', title: '기울어진 기체', major: true, lines: [['승무원', '맞았다! 엔진 하나 나갔다! 뛰어! 뛰어!']] };
+/** 제7막: 초록 불에도 서 있을 때의 마지막 재촉, 기체가 무너질 때, 추락한 뒤의 카드 */
+export const LAST_CALL: Scene = { id: 'c30-drop-last', title: '마지막 재촉', major: true, lines: [['승무원', '뭐 해! 지금 안 뛰면 기체랑 같이 떨어진다!']] };
+export const DOOMED: Scene = { id: 'c30-drop-doom', title: '추락', major: true, lines: [['승무원', '날개가 날아갔다! 메이데이! 떨어진다!']] };
+export const CRASHED = { title: '수송기와 함께 추락', text: ['노바', '초록 불에 뛰어내리지 못했다. 다음에는 망설이지 마라.'] as Line } as const;
 export const LANDING_RADIO: readonly { readonly at: number; readonly line: Line | 0 | 1 | 2 }[] = [
   { at: 0, line: ['노바', '전 배 저속. 무전은 짧게.'] },
   { at: 4, line: 0 },
@@ -991,7 +995,7 @@ export const CAMPAIGN10 = {
         ['수달', '날개 앞을 겨눠. 표시가 뜨면 거기다.'],
         ['까치', '옆 기체 사수들이랑 다 이어졌어.'],
       ],
-      forces: { ally: '아군 편대 폭격기 5대', enemy: '적 요격기 여섯 파도 24기' },
+      forces: { ally: '아군 편대 폭격기 18대', enemy: '적 요격기 여섯 파도 24기' },
       goals: ['적 요격기 여섯 파도 24기 격퇴', '편대 유지', '편대 절반 이상 보존*'],
     },
     7: {

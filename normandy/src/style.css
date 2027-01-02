@@ -2135,7 +2135,7 @@ body:not(.touch) .js-assist {
   --x: 116px;
   --y: 162px;
 }
-#t-jump {
+:is(#t-jump, #t-vault) {
   --x: 36px;
   --y: 210px;
 }
@@ -2677,7 +2677,7 @@ body:not(.touch) #btn-pause {
   #t-reload {
     --y: 132px;
   }
-  #t-jump {
+  :is(#t-jump, #t-vault) {
     --y: 184px;
   }
   #t-grenade {
@@ -2783,4 +2783,43 @@ body:not(.touch) #btn-pause {
   #radio {
     transform: none;
   }
+}
+/* 넘을 것이 정면에 있으면 점프 단추가 뛰어넘기로 바뀐다 */
+#touch #t-vault {
+  display: none;
+  color: var(--ink, #1b1e22);
+  background: rgba(255, 196, 92, 0.94);
+  border-color: #fff;
+}
+.vaultable #touch #t-vault {
+  display: grid;
+}
+.vaultable #touch #t-jump {
+  visibility: hidden;
+}
+#vault-tip {
+  position: fixed;
+  z-index: 6;
+  top: calc(50% + 74px);
+  left: 50%;
+  display: none;
+  translate: -50% 0;
+  padding: 4px 12px;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(16, 20, 26, 0.78);
+  border-bottom: 2px solid #ffc45c;
+  pointer-events: none;
+}
+#vault-tip kbd {
+  margin-right: 4px;
+  padding: 1px 7px;
+  font: inherit;
+  color: #1b1e22;
+  background: #ffc45c;
+}
+.vaultable:not(.touch) #vault-tip {
+  display: block;
 }

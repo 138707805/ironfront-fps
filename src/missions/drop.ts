@@ -7,7 +7,7 @@ import { EXTRA_LOSS, join, NET, netAim, PlaneHit, type HitEvent } from '../core/
 import { MOONLIT } from '../core/environment';
 import { Losses, type LossEvent } from '../core/losses';
 import { clamp, damp, lerp, mulberry32, smooth, wrapAngle, yawTo, type Vec3 } from '../core/math';
-import { BAIL_OUT, CAMPAIGN10, type Scene } from '../story';
+import { BAIL_OUT, CAMPAIGN10, DOOMED, LAST_CALL, type Scene } from '../story';
 import { DropUi } from '../ui/missions';
 import { setAir } from '../view/atmosphere';
 import type { DropView } from '../view/missions/drop';
@@ -16,6 +16,8 @@ import { r2, rnd, SkyMission } from './base';
 
 /** 땅에 닿은 뒤 일어서서 총을 들기까지(초) */
 const RISE = 1.5;
+/** 앞선 대원 셋이 문을 빠져나가는 데 걸리는 시간(초). 그동안은 문가를 비워 준다. */
+const MATES_OUT = 2;
 /** 문 안에서 둘러볼 수 있는 폭 */
 const CABIN = { yaw: 1.25, pitch: [-0.75, 0.6] } as const;
 const NO_SKY = { planes: 0, farPlanes: 0, chutes: 0, landed: 0, horde: 0, sticks: 0 } as const;
@@ -50,6 +52,10 @@ export class DropFront extends SkyMission<DropView> {
   private flutter = 0;
   /** 마지막으로 둘러본 뒤 고개를 돌려주기까지(초) */
   private gaze = 0;
+  /** 다음 난기류와 문밖을 스치는 예광탄까지, 추락하는 기내의 다음 불꽃까지(초) */
+  private bumpT = 1;
+  private volleyT = 1;
+  private blazeT = 0;
 
   get clock(): number {
     const drop = this.rules!;
@@ -79,6 +85,7 @@ export class DropFront extends SkyMission<DropView> {
     this.fight = new Skirmish();
     this.pilot = null;
     this.rise = -1;
+    [this.bumpT, this.volleyT, this.blazeT] = [1, 1, 0];
     game.deploy('field', 0, () => this.fight, this.env);
     this.dress('drop', 'drop');
     this.lens(2600);
@@ -95,7 +102,10 @@ export class DropFront extends SkyMission<DropView> {
     const playing = game.phase === 'playing';
     if (drop.phase !== 'ground') {
       if (playing) this.control(drop, dt);
+      const left = drop.left;
       drop.step(dt);
+      // 남은 시간을 초마다 센다
+      if (playing && left !== null && drop.left !== null && Math.ceil(left) !== Math.ceil(drop.left)) game.sound.countTick(left < 4);
       for (const e of drop.events.splice(0)) this.on7(e, drop);
     } else if (this.rise >= 0 && this.rise < RISE) {
       this.rise += dt;
@@ -114,11 +124,50 @@ export class DropFront extends SkyMission<DropView> {
     for (const f of this.echoes) if ((f.wait -= dt) <= 0) this.crash(f);
     this.echoes = this.echoes.filter((f) => f.wait > 0);
     if (this.hit.hit && drop.phase !== 'ground') this.leak(drop, dt);
-    if (drop.phase !== 'ground') this.barrage(drop, dt);
+    if (drop.phase === 'plane') this.turbulence(drop, dt);
+    else if (drop.phase === 'crash') this.blaze(drop, dt);
+    if (drop.phase !== 'ground' && !drop.wrecked) this.barrage(drop, dt);
     if (playing) this.noise(drop, dt);
   }
   /** 다른 수송기의 자리 */
   private at = (id: number): Vec3 => this.view!.transport(id, this.fates, this.game.world.time.value);
+  /** 기내가 덜컹이고, 문 바로 앞을 예광탄이 훑고 올라간다 */
+  private turbulence(drop: Drop, dt: number): void {
+    const { game } = this;
+    if (!this.view) return;
+    if ((this.bumpT -= dt) <= 0) {
+      this.bumpT = 0.9 + Math.random() * 1.5;
+      this.jolt(0.34 + Math.random() * 0.22);
+      if (Math.random() < 0.5) game.sound.rattle();
+      // 천장 틈에서 먼지가 떨어진다
+      const p = this.view.indoors(rnd(1.8), 2.3, 0.3 + Math.random() * 0.8);
+      for (let i = 0; i < 5; i++) game.fx.emit({ x: p.x + rnd(0.2), y: p.y, z: p.z + rnd(0.2), vx: DROP.plane.speed + rnd(0.3), vy: -0.3 - Math.random() * 0.4, life: 0.9, size: 0.07, grow: 0.1, color: 0xa09888, alpha: 0.5 });
+    }
+    if (drop.door < 0.6 || (this.volleyT -= dt) > 0) return;
+    this.volleyT = 0.5 + Math.random() * 0.8;
+    const far = -7 - Math.random() * 16;
+    const at = rnd(7);
+    for (let i = 0; i < 4; i++) {
+      const [from, to] = [this.view.indoors(at + i * 1.3 - 5, -46, far - 6), this.view.indoors(at + i * 1.3 + 4, 26, far)];
+      game.fx.tracerLine(from, to, i % 2 ? 0xff5a20 : 0xffc43a, 1.6);
+    }
+    game.sound.whiz(-far, clamp(at / 7, -1, 1));
+  }
+  /** 곤두박질치는 기내: 불길이 문과 천장으로 번지고 경보가 그치지 않는다 */
+  private blaze(drop: Drop, dt: number): void {
+    const { game } = this;
+    if (drop.wrecked || !this.view) return;
+    this.jolt(0.55 + Math.min(0.35, drop.t * 0.1));
+    if ((this.blazeT -= dt) > 0) return;
+    this.blazeT = 0.05;
+    for (let i = 0; i < 7; i++) {
+      // 대부분은 내가 보는 문틀을 타고 오른다
+      const p = i < 5 ? this.view.indoors((i % 2 ? 1 : -1) * (0.45 + Math.random() * 0.5), Math.random() * 2.1, -0.95) : this.view.indoors(rnd(3.4), 0.2 + Math.random() * 2.2, Math.random() < 0.5 ? -0.7 : 1.9);
+      game.fx.emit({ x: p.x, y: p.y, z: p.z, vx: drop.vx + rnd(1), vy: drop.vy + 1.6, vz: rnd(0.6), life: 0.28 + Math.random() * 0.25, size: 0.55, grow: 0.7, color: i % 2 ? 0xff5a14 : 0xffb040, alpha: 0.9, add: 0.9 });
+      if (i < 2) game.fx.emit({ x: p.x, y: p.y, z: p.z, vx: drop.vx, vy: drop.vy + 1, life: 0.9, size: 0.6, grow: 1.1, color: 0x1d1a19, alpha: 0.55 });
+    }
+    if (Math.floor(drop.t / 0.3) !== Math.floor((drop.t - 0.05) / 0.3)) game.sound.alarm();
+  }
   /** 편대 둘레에서 터지는 대공포와 땅에서 솟는 예광탄. 나를 노리는 예광탄은 규칙(core/drop)이 따로 쏜다. */
   private barrage(drop: Drop, dt: number): void {
     this.burn(dt, this.fates, this.at);
@@ -151,7 +200,7 @@ export class DropFront extends SkyMission<DropView> {
     const lumps = 3 + Math.floor(Math.random() * 3);
     for (let i = 0; i < lumps; i++) {
       const [x, y, z] = [rnd(3.4 * size), rnd(2.6 * size), rnd(3.4 * size)];
-      for (let j = 0; j < 3; j++) fx.emit({ x: p.x + x + rnd(size), y: p.y + y + rnd(size), z: p.z + z + rnd(size), vx: x * 0.8, vy: y * 0.6 - 0.3, vz: z * 0.8, life: 2.2 + Math.random() * 1.8, size: 2.3 * size, grow: 1.9, color: j ? 0x17171a : 0x3a3634, alpha: 0.8, drag: 0.9 });
+      for (let j = 0; j < 3; j++) fx.emit({ x: p.x + x + rnd(size), y: p.y + y + rnd(size), z: p.z + z + rnd(size), vx: x * 0.8, vy: y * 0.6 - 0.3, vz: z * 0.8, life: 3 + Math.random() * 2.4, size: 2.3 * size, grow: 1.9, color: j ? 0x17171a : 0x3a3634, alpha: 0.8, drag: 0.9 });
     }
     for (let i = 0; i < 4; i++) fx.emit({ x: p.x + rnd(size), y: p.y + rnd(size), z: p.z + rnd(size), life: 0.22 + Math.random() * 0.2, size: (3.4 - i * 0.5) * size, grow: 3, color: i % 2 ? 0xffc23a : 0xff6a1a, alpha: 0.95, add: 0.9 });
     this.sparks(p, 4);
@@ -167,8 +216,9 @@ export class DropFront extends SkyMission<DropView> {
     if (e === 'stall') return drop.phase === 'plane' ? sound.stall() : undefined;
     if (e === 'shout') return game.talk.force(BAIL_OUT, this.clock);
     if (e === 'bail') {
-      drop.jump(true);
-      return;
+      ui.warn('마지막 경고 — 지금 뛰세요', drop.time, 3.4);
+      sound.warn(1.4);
+      return game.talk.force(LAST_CALL, this.clock);
     }
     if (!this.view) return;
     const at = this.view.engine();
@@ -238,7 +288,7 @@ export class DropFront extends SkyMission<DropView> {
   /** 다른 수송기가 맞고, 줄을 벗어나고, 들판에 부딪힌다 */
   private wing({ t, id }: LossEvent, k: number): void {
     const { game, ui } = this;
-    if (!this.view || this.rules!.phase === 'ground') return;
+    if (!this.view || this.rules!.phase === 'ground' || this.rules!.phase === 'crash') return;
     const at = this.at(id);
     const [d, pan] = game.distPan(at.x, at.y, at.z);
     if (t === 'blast') {
@@ -256,11 +306,13 @@ export class DropFront extends SkyMission<DropView> {
   private control(drop: Drop, dt: number): void {
     const { input } = this.game;
     const { state, pressed } = input;
-    if (drop.phase === 'plane') {
+    if (drop.phase === 'plane' || drop.phase === 'crash') {
       state.yaw = clamp(state.yaw, -CABIN.yaw, CABIN.yaw);
       state.pitch = clamp(state.pitch, ...CABIN.pitch);
       if (!pressed.fire) return;
       pressed.fire = false;
+      // 곤두박질치는 기내에서는 몸이 벽에 눌려 문까지 갈 수 없다
+      if (drop.phase === 'crash') return;
       if (!drop.jump()) {
         this.game.sound.dry();
         this.ui.say('초록 불을 기다리세요', drop.time, 1.4);
@@ -289,9 +341,13 @@ export class DropFront extends SkyMission<DropView> {
       sound.props('transport', (1 - drop.door * 0.25) * (1 - lame));
       return sound.rush(0.12 + drop.door * 0.7, 0.4);
     }
-    if (drop.phase === 'ground') {
+    if (drop.phase === 'ground' || drop.wrecked) {
       sound.props(null);
       return sound.rush(null);
+    }
+    if (drop.phase === 'crash') {
+      sound.props('transport', 0.7);
+      return sound.rush(1, 0.5 + Math.min(0.5, drop.t * 0.14));
     }
     sound.props(drop.t < 5 ? 'transport' : null, 0.7 - drop.t * 0.14);
     sound.rush(lerp(0.95, 0.28, drop.canopy) * lerp(0.6, 1, smooth(0, 120, drop.alt)), lerp(0.9, 0.35, drop.canopy));
@@ -324,8 +380,24 @@ export class DropFront extends SkyMission<DropView> {
         return sound.leap();
       }
       case 'canopy':
-        this.jolt(0.9);
+        // 천이 바람을 물며 몸이 위로 채인다
+        this.jolt(1);
+        sound.flap(2, 0);
+        for (let i = 0; i < 14; i++) fx.emit({ x: drop.x + rnd(1.2), y: drop.alt + 3 + Math.random() * 3, z: drop.z + rnd(1.2), vx: drop.vx + rnd(5), vy: drop.vy + 9, vz: drop.vz + rnd(5), life: 0.4, size: 0.06, grow: 0.2, color: 0xd8e2ea, alpha: 0.6 });
         return sound.canopy(0, 0);
+      case 'doom': {
+        if (!this.view) return;
+        ui.warn('탈출 실패 — 추락', drop.time, 9);
+        ui.pulse();
+        for (const [x, y, z, k] of [[-3, 1, -7, 1.3], [3, 2.4, -5, 1.5], [0.6, 2.2, -2.4, 0.7]] as const) this.blast(this.view.indoors(x, y, z), k);
+        this.jolt(1);
+        sound.rip();
+        sound.explosion(3, -0.3, true);
+        sound.dive(0);
+        return game.talk.force(DOOMED, this.clock);
+      }
+      case 'wreck':
+        return this.wreck(drop);
       case 'lit':
         ui.warn('서치라이트 · 예광탄', drop.time);
         return sound.warn(0.4);
@@ -347,6 +419,21 @@ export class DropFront extends SkyMission<DropView> {
         return this.landed(drop, e.error, e.inside);
     }
   }
+  /** 기체가 땅에 부딪혀 터진다. 나는 살아남지 못한다. */
+  private wreck(drop: Drop): void {
+    const { game } = this;
+    for (const [x, z, wait] of [[0, 0, 0], [9, -6, 0.35], [-12, 5, 0.8], [18, 4, 1.3]] as const) {
+      const p = { x: drop.x + x, y: 1, z: drop.z + z };
+      if (wait) this.echoes.push({ ...p, wait });
+      else this.crash(p);
+    }
+    game.sound.explosion(2, 0, true);
+    game.sound.hurt(true);
+    game.trauma = 1;
+    game.talk.stop(this.clock);
+    game.hud.banner('수송기와 함께 추락 — 전사', 'enemy');
+    this.fail();
+  }
   private landed(drop: Drop, error: number, inside: boolean): void {
     const { game, ui } = this;
     this.rise = 0;
@@ -359,6 +446,9 @@ export class DropFront extends SkyMission<DropView> {
       game.fx.emit({ x: drop.x, y: 0.2, z: drop.z, vx: Math.cos(a) * 3.4, vy: 0.8 + Math.random(), vz: Math.sin(a) * 3.4, life: 1.3, size: 0.7, grow: 1.6, color: 0x8d8a80, alpha: 0.4, drag: 2.4 });
     }
     ui.landed(error, inside);
+    // 늘어진 천이 풀썩 주저앉고, 둘레에서 분대가 차례로 땅을 구른다
+    game.sound.flap(3, 0.3);
+    for (let i = 0; i < 10; i++) game.fx.emit({ x: drop.x - 2 + rnd(2), y: 0.6 + Math.random(), z: drop.z + 1.6 + rnd(2), vx: rnd(1.4), vy: 0.3, vz: rnd(1.4), life: 1.6, size: 0.9, grow: 1.2, color: 0x9a978c, alpha: 0.3, drag: 1.6 });
     // 하늘에서 하던 말은 땅에 닿으며 끊긴다
     game.talk.stop(this.clock);
     // 분대도 둘레에 내려앉는다. 일어서는 동안 보병 전장은 멈춰 있다.
@@ -386,13 +476,23 @@ export class DropFront extends SkyMission<DropView> {
     const calm = game.still.matches ? 0 : 1;
     const { hit } = this;
     // 기울어진 바닥에 맞서 몸은 절반쯤만 함께 기운다
-    const lean = drop.phase === 'plane' ? 0.55 : 0.55 * (1 - smooth(0, 0.7, drop.t));
-    tilt.setFromEuler(turn.set(-hit.tilt * lean, 0, -hit.nose * lean));
-    if (drop.phase === 'plane') {
+    const lean = drop.phase === 'plane' || drop.phase === 'crash' ? 0.55 : 0.55 * (1 - smooth(0, 0.7, drop.t));
+    // 추락하는 동안에는 기체와 한몸으로 구른다
+    const { roll, nose } = drop.spin;
+    tilt.setFromEuler(turn.set(-hit.tilt * lean - roll, 0, -hit.nose * lean - nose));
+    if (drop.wrecked) {
+      // 몸을 떠난 눈이 불타는 잔해를 내려다본다
+      const a = 0.9 + drop.t * 0.1;
+      c.position.set(drop.x - Math.cos(a) * 30, 11, drop.z + Math.sin(a) * 30);
+      c.lookAt(drop.x, 3, drop.z);
+      c.rotateZ(rnd(0.02) * s);
+      return game.setFov(70);
+    }
+    if (drop.phase === 'plane' || drop.phase === 'crash') {
       // 문 앞에 서서 흔들리는 기체에 몸을 맡긴다
       const r = Math.max(s, hit.rattle * 0.55 * calm, this.crisis.shock * 0.7 * calm);
-      at.set(Math.sin(t * 1.3) * 0.015 * calm + rnd(0.02) * r, 1.62 + Math.sin(t * 7) * 0.006 * calm + rnd(0.05) * r, lerp(0.42, -0.2, smooth(CRISIS.drop.green, CRISIS.drop.green + 1, drop.t)));
-      at.applyEuler(turn.set(-hit.tilt, 0, -hit.nose));
+      at.set(Math.sin(t * 1.3) * 0.015 * calm + rnd(0.02) * r, 1.62 + Math.sin(t * 7) * 0.006 * calm + rnd(0.05) * r, drop.phase === 'crash' ? 0.42 : lerp(0.42, -0.2, smooth(CRISIS.drop.green + MATES_OUT, CRISIS.drop.green + MATES_OUT + 0.8, drop.t)));
+      at.applyEuler(turn.set(-hit.tilt - roll, 0, -hit.nose - nose));
       c.position.set(drop.x + at.x, drop.alt + at.y, drop.z + at.z);
       c.rotation.set(i.pitch + rnd(0.026) * r, i.yaw + rnd(0.02) * r, Math.sin(t * 0.9) * 0.018 * calm + rnd(0.03) * r, 'YXZ');
       c.quaternion.premultiply(tilt);
@@ -401,11 +501,14 @@ export class DropFront extends SkyMission<DropView> {
     if (drop.phase === 'fall') {
       const k = smooth(0, 0.6, drop.t);
       const swing = drop.canopy * calm;
+      // 낙하산이 펴지는 순간 고개가 꺾였다가 되돌아온다
+      const since = drop.t - DROP.open;
+      const snap = since > 0 ? Math.exp(-since * 2.6) * Math.sin(since * 9) * calm : 0;
       // 자유 낙하 동안에는 몸이 굴렀다가 낙하산이 펴지며 바로 선다
       const tumble = (1 - drop.canopy) * calm * Math.sin(Math.min(1, drop.t / 1.5) * Math.PI);
       c.position.set(drop.x + Math.sin(t * 0.8) * 0.3 * swing, drop.alt + lerp(1.62, 1.55, k), drop.z - (1 - k) * 0.2 + Math.cos(t * 0.7) * 0.25 * swing);
       const roll = (drop.vx * Math.cos(i.yaw) - drop.vz * Math.sin(i.yaw)) * 0.016 * drop.canopy;
-      c.rotation.set(i.pitch - tumble * 0.5 + Math.sin(t * 0.8) * 0.03 * swing + rnd(0.05) * s, i.yaw + rnd(0.04) * s, -roll + Math.sin(t * 0.63) * 0.04 * swing + tumble * 0.4, 'YXZ');
+      c.rotation.set(i.pitch - tumble * 0.5 - snap * 0.22 + Math.sin(t * 0.8) * 0.03 * swing + rnd(0.05) * s, i.yaw + rnd(0.04) * s, -roll + Math.sin(t * 0.63) * 0.04 * swing + tumble * 0.4, 'YXZ');
       c.quaternion.premultiply(tilt);
       return game.setFov(lerp(88, 76, drop.canopy));
     }
@@ -437,14 +540,20 @@ export class DropFront extends SkyMission<DropView> {
   record() {
     const drop = this.rules!;
     const { player: { kills, deaths }, time } = this.game.sim;
-    return { error: r2(Math.max(0, drop.error)), inside: drop.inside ? 1 : 0, kills, deaths, sec: drop.time + time };
+    return { ...(drop.phase === 'crash' && { crashed: 1 }), error: r2(Math.max(0, drop.error)), inside: drop.inside ? 1 : 0, kills, deaths, sec: drop.time + time };
   }
   /* ---------- 자동 검증용 ---------- */
   private get airborne(): Drop | null {
-    return this.on && this.rules!.phase !== 'ground' ? this.rules : null;
+    return this.on && (this.rules!.phase === 'plane' || this.rules!.phase === 'fall') ? this.rules : null;
   }
   private drain(): void {
     for (const e of this.rules!.events.splice(0)) if (this.view || e.t === 'land') this.on7(e, this.rules!);
+  }
+  /** 강하 제한 시각을 지금 넘긴다. 기체가 추락해 실패로 끝난다. */
+  doom(): boolean {
+    if (!this.airborne?.doom()) return false;
+    this.drain();
+    return true;
   }
   jump(): boolean {
     if (!this.airborne?.jump(true)) return false;
@@ -494,7 +603,7 @@ export class DropFront extends SkyMission<DropView> {
     return true;
   }
   complete(): boolean {
-    if (!this.on || this.won) return false;
+    if (!this.on || this.won || this.rules!.phase === 'crash') return false;
     this.land();
     if (this.rise < RISE) {
       this.rise = RISE;
@@ -514,13 +623,13 @@ export class DropFront extends SkyMission<DropView> {
       extraHit: this.on ? extra.lost : 0, extraDown: this.on ? EXTRA_LOSS.filter(({ id }) => extra.down(id)).length : 0,
     };
     const drop = this.on ? this.rules! : null;
-    if (!drop) return { active: false, phase: 'plane', alt: 0, x: 0, z: 0, door: 0, green: false, canopy: 0, distance: 0, error: -1, inside: false, expose: 0, hp: 0, wind: { x: 0, z: 0 }, lights: [], foes: 0, done: false, failed: false, sec: 0, planes, hit, formation: NO_SKY, crisis: { dark: false, lost: 0, shock: 0 } };
+    if (!drop) return { active: false, phase: 'plane', alt: 0, x: 0, z: 0, door: 0, green: false, canopy: 0, distance: 0, error: -1, inside: false, expose: 0, hp: 0, wind: { x: 0, z: 0 }, lights: [], foes: 0, done: false, failed: false, countdown: null, crashed: false, mates: 0, sec: 0, planes, hit, formation: NO_SKY, crisis: { dark: false, lost: 0, shock: 0 } };
     const { sim } = this.game;
     return {
       active: true, phase: drop.phase, alt: r2(drop.alt), x: r2(drop.x), z: r2(drop.z), vx: r2(drop.vx), vy: r2(drop.vy), vz: r2(drop.vz), door: r2(drop.door), green: drop.green, canopy: r2(drop.canopy),
       zone: { ...DROP.zone }, distance: r2(drop.distance), error: r2(drop.error), inside: drop.inside, expose: r2(drop.expose), hp: Math.ceil(drop.hp),
       wind: { x: r2(drop.wind.x), z: r2(drop.wind.z) }, lights: drop.lights.map((l) => ({ x: l.x, z: l.z, tracking: l.tracking })),
-      manned: this.manned, foes: this.fight.foesLeft(sim), kills: sim.player.kills, deaths: sim.player.deaths, done: this.fight.done, failed: sim.winner === 'enemy', sec: r2(drop.time + sim.time), planes, hit, formation: this.view?.formation ?? NO_SKY, crisis: { dark: this.crisis.dark, lost: r2(this.crisis.lost), shock: r2(this.crisis.shock) },
+      manned: this.manned, foes: this.fight.foesLeft(sim), kills: sim.player.kills, deaths: sim.player.deaths, done: this.fight.done, failed: sim.winner === 'enemy' || drop.phase === 'crash', countdown: drop.left === null ? null : r2(drop.left), crashed: drop.wrecked, mates: this.view?.leapt ?? 0, sec: r2(drop.time + sim.time), planes, hit, formation: this.view?.formation ?? NO_SKY, crisis: { dark: this.crisis.dark, lost: r2(this.crisis.lost), shock: r2(this.crisis.shock) },
     };
   }
 }

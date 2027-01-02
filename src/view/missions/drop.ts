@@ -16,6 +16,11 @@ const BEAM = 330;
 /** 함께 뛰는 분대: 나와의 거리와 높이 차. 착지하면 둘레에 모인다. */
 const SQUAD = [[-15, 9, 7], [-29, -7, 13], [-44, 12, 19], [13, -11, -8], [25, 8, -14], [38, -5, -19], [-58, 2, 27]] as const;
 
+/** 내 앞에서 차례로 뛰는 대원: 줄 선 자리, 초록 불 뒤 문으로 나서는 때(초), 공중에서 벌어지는 쪽 */
+const STICK = [{ x: -1.35, z: 0.5, at: 0.25, out: -7 }, { x: -2.2, z: 0.62, at: 0.85, out: 5 }, { x: -3.1, z: 0.55, at: 1.45, out: -12 }] as const;
+/** 줄에서 문턱까지 걸리는 시간(초) */
+const RUN_OUT = 0.5;
+
 /** 수송기 안: +x가 기수, 문은 -z 벽에 있다. 등불 하나가 비추는 명암을 꼭짓점에 구워 넣는다. */
 function cabinGeo(): THREE.BufferGeometry {
   const b = new GeoBuilder();
@@ -86,8 +91,8 @@ export class DropView {
   /** 멎어 가는 왼쪽 프로펠러의 날 */
   private readonly blades: THREE.Mesh;
   private readonly own: THREE.Mesh;
-  private readonly chutes = new Chutes(SQUAD.length + 1);
-  private readonly dolls = new THREE.InstancedMesh(dollGeo(0x3d4b5c, 0x23282d), new THREE.MeshLambertMaterial({ vertexColors: true }), SQUAD.length);
+  private readonly chutes = new Chutes(SQUAD.length + STICK.length + 1);
+  private readonly dolls = new THREE.InstancedMesh(dollGeo(0x3d4b5c, 0x23282d), new THREE.MeshLambertMaterial({ vertexColors: true }), SQUAD.length + STICK.length);
   private readonly beams: THREE.InstancedMesh;
   private readonly zone = new THREE.Group();
   /** 하늘에서 집결지를 알려 주는 빛기둥 */
@@ -97,6 +102,15 @@ export class DropView {
   private readonly q = new THREE.Quaternion();
   private readonly tint = new THREE.Color();
   private planeX = 0;
+  /** 문으로 나서는 대원과, 저마다 문턱을 넘은 때와 자리 */
+  private readonly runners: THREE.InstancedMesh;
+  private readonly leaps: (Vec3 & { at: number })[] = [];
+  private greenAt = -1;
+
+  /** 먼저 뛰어내린 대원 수 */
+  get leapt(): number {
+    return this.leaps.length;
+  }
 
   constructor() {
     const lamps = [{ at: { x: 1.12, y: 1.7, z: -0.55 }, k: 1.5 }, { at: { x: -2.6, y: 2.2, z: 0.8 }, k: 1 }, { at: { x: 3, y: 2.2, z: 0.8 }, k: 0.8 }];
@@ -108,7 +122,10 @@ export class DropView {
     const crew = new GeoBuilder();
     this.cabin.add(this.shell, this.door, this.lamp);
     const mate = dollGeo(0x5b6b78, 0x3b4146);
-    for (const [x, z, r] of [[-1.35, 0.5, 0.5], [-2.2, 0.62, 0.3], [-3.1, 0.55, 0.2], [2.1, 0.75, -1.2], [1.7, 1.75, 3], [-0.7, 1.86, 3.1]] as const) crew.geo(mate, new THREE.Matrix4().makeRotationY(r).setPosition(x, 0, z), 0x5a6670);
+    this.runners = new THREE.InstancedMesh(bake(new GeoBuilder().geo(mate, new THREE.Matrix4(), 0x5a6670).build(), lamps, 0.09), this.shell.material, STICK.length);
+    this.runners.frustumCulled = false;
+    this.cabin.add(this.runners);
+    for (const [x, z, r] of [[2.1, 0.75, -1.2], [1.7, 1.75, 3], [-0.7, 1.86, 3.1]] as const) crew.geo(mate, new THREE.Matrix4().makeRotationY(r).setPosition(x, 0, z), 0x5a6670);
     this.cabin.add(new THREE.Mesh(bake(crew.build(), lamps, 0.09), this.shell.material));
 
     const blades = new GeoBuilder();
@@ -191,8 +208,10 @@ export class DropView {
 
   /** rise: 땅에 닿은 뒤 지난 시간. 하늘에 있으면 0. */
   update(drop: Drop, dt: number, time: number, rise: number, camera: THREE.Camera, losses: Fates, hit: PlaneHit, crisis: Crisis): void {
-    const plane = drop.phase === 'plane';
+    const crash = drop.phase === 'crash';
+    const plane = drop.phase === 'plane' || (crash && !drop.wrecked);
     const down = drop.phase === 'ground';
+    const { roll, nose } = drop.spin;
     this.land.mesh.visible = !down || rise < 1.5;
     this.land.follow(camera.position, -1.2);
     this.cabin.visible = plane;
@@ -201,12 +220,12 @@ export class DropView {
     else this.planeX += dt * 30;
     // 맞은 뒤에는 문이 난 왼쪽으로 기울며 기수를 숙인다
     this.cabin.position.set(this.planeX, this.planeY, DROP.plane.z);
-    this.cabin.rotation.set(-hit.tilt, 0, -hit.nose);
+    this.cabin.rotation.set(-hit.tilt - roll, 0, -hit.nose - nose);
     this.cabin.updateMatrixWorld();
     // 뛰어내린 몸이 동체에 걸리지 않게 비켜 난다
     this.mine.position.copy(this.indoors(2.41, 1.3, lerp(0.66, 1.9, plane ? 0 : smooth(0, 0.4, drop.t))));
-    this.mine.rotation.set(-hit.nose, -Math.PI / 2, hit.tilt);
-    this.blades.visible = hit.hit && !down;
+    this.mine.rotation.set(-hit.nose - nose, -Math.PI / 2, hit.tilt + roll);
+    this.blades.visible = hit.hit && !down && !drop.wrecked;
     this.blades.rotation.z += dt * 24 * hit.engine;
     this.mine.updateMatrixWorld();
     if (plane) {
@@ -214,7 +233,7 @@ export class DropView {
       this.lamp.position.set(1.12, drop.green ? 1.5 : 1.74, -0.7);
       this.lamp.material.color.copy(drop.green ? BULB.green : BULB.red);
       // 경보등이 돌면 기내가 붉게 깜박이고, 전기가 나간 벽등은 떤다
-      const beat = hit.alarm && (hit.t / PLANE_HIT.beep) % 1 < 0.5;
+      const beat = crash ? (drop.t / 0.3) % 1 < 0.5 : hit.alarm && (hit.t / PLANE_HIT.beep) % 1 < 0.5;
       const dim = crisis.dark ? 0.5 : hit.hit ? (Math.sin(hit.t * 47) * Math.sin(hit.t * 13) > 0.55 ? 0.35 : 0.82) : 1;
       this.shell.material.color.lerp(this.tint.copy(beat ? RED : drop.green ? GREEN : RED).lerp(new THREE.Color(1, 0.94, 0.84), beat ? 0.05 : 0.34).multiplyScalar((beat ? 1.25 : drop.green ? 0.6 : 1) * dim), damp(beat ? 30 : 9, dt));
       // 문밖에서 포탄이 터지는 순간 기내가 하얗게 드러난다
@@ -227,7 +246,7 @@ export class DropView {
     this.exit.visible = drop.phase === 'fall';
     if (!down) {
       const { x, y, z } = this.mine.position;
-      this.fleet.put({ x, y, z, yaw: -Math.PI / 2, pitch: -hit.nose, bank: hit.tilt }, time * 21, MINE, hit.hit ? 0 : -1);
+      if (!drop.wrecked) this.fleet.put({ x, y, z, yaw: -Math.PI / 2, pitch: -hit.nose - nose, bank: hit.tilt + roll }, time * 21, MINE, hit.hit ? 0 : -1);
       WINGS.forEach((_, i) => !losses.down(i) && this.fleet.put(this.transport(i, losses, time), (time * 21 + i) * (losses.hit(i) ? 0.35 : 1)));
       NEAR.forEach((s) => this.fleet.put({ ...armadaAt(s, this.planeX, time), yaw: -Math.PI / 2 }, time * 21 + s.phase));
     }
@@ -249,6 +268,7 @@ export class DropView {
     this.own.position.set(drop.x - flat * 2.2, drop.alt - (down ? lerp(0, -0.05, flat) : 0), drop.z + flat * 1.6);
     this.own.rotation.set(Math.sin(time * 0.8) * 0.05 * (1 - flat), down ? this.own.rotation.y : camera.rotation.y, Math.cos(time * 0.7) * 0.05 * (1 - flat));
     this.own.scale.set(0.2 + 0.8 * open, (0.6 + 0.4 * open) * (1 - flat * 0.95), 0.2 + 0.8 * open);
+    this.file(drop);
     this.squad(drop, time, rise);
 
     drop.lights.forEach((l, i) => {
@@ -298,6 +318,28 @@ export class DropView {
     });
     this.sticks.end();
   }
+  /** 초록 불에 앞선 대원들이 줄에서 문으로 달려가 차례로 뛰어내린다 */
+  private file(drop: Drop): void {
+    if (drop.time < this.greenAt || !drop.green) {
+      this.greenAt = Infinity;
+      this.leaps.length = 0;
+    }
+    if (drop.green && this.greenAt === Infinity) this.greenAt = drop.time;
+    const t = drop.green ? drop.time - this.greenAt : 0;
+    // 기체가 무너지면 남은 대원도 문까지 가지 못한다
+    const stuck = drop.phase === 'crash';
+    STICK.forEach(({ x, z, at }, i) => {
+      const k = stuck ? 0 : clamp((t - at) / RUN_OUT, 0, 1);
+      if (k === 1 && this.leaps.length === i) {
+        const p = this.indoors(-0.5, 0, -0.9);
+        this.leaps.push({ x: p.x, y: p.y, z: p.z, at: drop.time });
+      }
+      const gone = this.leaps.length > i;
+      // 문 왼쪽 가장자리로 빠져나가 문 앞에 선 나와 겹치지 않는다
+      this.runners.setMatrixAt(i, this.m.makeRotationFromEuler(new THREE.Euler(-0.3 * k, 0.5 - k * 0.5, 0)).setPosition(lerp(x, -0.5, k), gone ? -99 : Math.abs(Math.sin(k * 9)) * 0.05, lerp(z, -0.8, k)));
+    });
+    this.runners.instanceMatrix.needsUpdate = true;
+  }
   /** 앞서거니 뒤서거니 내려오는 분대의 낙하산 */
   private squad(drop: Drop, time: number, rise: number): void {
     this.chutes.begin();
@@ -307,7 +349,7 @@ export class DropView {
     SQUAD.forEach(([dx, dz, dy], i) => {
       // 먼저 뛴 분대원은 문이 열렸을 때부터 창밖에 보인다
       const t = T + (dy < 0 ? 2.4 : -dy * 0.12);
-      if (t <= 0 || drop.phase === 'plane') return;
+      if (t <= 0 || drop.phase === 'plane' || drop.phase === 'crash') return;
       const k = down ? 0.55 : lerp(1, 0.55, clamp(1 - drop.alt / DROP.alt, 0, 1));
       const y = Math.max(0, drop.alt + dy * (0.35 + 0.65 * k));
       const x = drop.x + dx * k;
@@ -318,6 +360,19 @@ export class DropView {
       if (rise < 30) this.chutes.put(x, y, z, i * 1.3, sway, open, flat, clothOf(i, false));
       if (down && rise > 0.3) return;
       this.dolls.setMatrixAt(n++, this.m.makeRotationFromEuler(new THREE.Euler(sway.x, i * 1.3, sway.z)).setPosition(x, y, z));
+    });
+    // 내 앞에서 뛴 대원: 잠깐 곤두박질치다 낙하산이 펴지고, 곁에서 함께 내려온다
+    this.leaps.forEach((p, i) => {
+      const t = drop.time - p.at + (down ? drop.t : 0);
+      const open = smooth(1.3, 2.2, t);
+      const y = Math.max(0, p.y - (t < 1.7 ? 5.4 * t * t : 15.6 + (t - 1.7) * DROP.sink));
+      const out = STICK[i]!.out * smooth(0.6, 5, t);
+      const x = p.x + 9 * (1 - Math.exp(-0.5 * t)) + out;
+      const z = p.z - 2.4 * Math.min(t, 1.6) + out * 0.7;
+      const flat = y ? 0 : 1;
+      const roll = (1 - open) * t;
+      if (open && rise < 30) this.chutes.put(x, y, z, i * 2.1, { x: Math.sin(time + i) * 0.1 * (1 - flat), z: 0 }, open, flat, clothOf(i, false));
+      if (y) this.dolls.setMatrixAt(n++, this.m.makeRotationFromEuler(new THREE.Euler(-0.9 * roll, i * 2.1, 0.5 * roll)).setPosition(x, y, z));
     });
     this.dolls.count = n;
     this.dolls.visible = n > 0;

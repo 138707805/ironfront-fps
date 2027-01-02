@@ -24,6 +24,7 @@ import { blocked, rayWorld, type Land, type Material, type RayHit, type Solid } 
 import { targetPoint, type Order, type OrderType } from './squad';
 import { THROWABLES, type ThrowableId } from './throwables';
 import { Uplink } from './uplink';
+import { Vault, vaultPlan, type VaultPlan } from './vault';
 import { damageAt, Loadout, scatter, spreadOf, type WeaponId } from './weapons';
 import { SQUADS, type ActNo } from '../story';
 
@@ -172,7 +173,7 @@ export type GameEvent =
   /** leapt: 슬점으로 날았다 */
   | { t: 'land'; speed: number; leapt: boolean }
   | { t: 'end'; winner: Team }
-  | { t: 'dry' | 'reload' | 'reloaded' | 'switch' | 'jump' | 'slide' | 'slidejump' | 'bounce' };
+  | { t: 'dry' | 'reload' | 'reloaded' | 'switch' | 'jump' | 'slide' | 'slidejump' | 'vault' | 'bounce' };
 
 export interface LiveGrenade extends Grenade {
   by: Soldier;
@@ -239,6 +240,8 @@ export class Sim {
   private scorchT = 0;
   /** 총 대신 다른 것을 든 임무: 방아쇠·재장전·교체·수류탄을 임무가 맡는다 */
   unarmed = false;
+  /** 창문이나 담장을 넘고 있는 중. 아니면 null. */
+  vault: Vault | null = null;
   pathBudget = 0;
   readonly rng: Rng;
   private supplyT = 0;
@@ -263,7 +266,7 @@ export class Sim {
    */
   constructor(layout: Layout, readonly nav: Nav, seed: number, readonly demo = false, public fitting: Fitting = noFitting(), readonly act: ActNo | 0 = 0, readonly mission: Mission | null = null) {
     this.jammers = (act === 2 ? JAMMERS : []).map(makeJammer);
-    this.solids = Object.assign([...layout.solids, ...this.jammers.map((j) => j.def.solid)], layout.land && { land: layout.land });
+    this.solids = Object.assign([...layout.solids, ...this.jammers.map((j) => j.def.solid)], layout.land && { land: layout.land }, layout.pits && { pits: layout.pits });
     this.smoke = new SmokeField(this.solids);
     this.flash = new FlashField(this.solids);
     this.fire = new FireField(this.solids);
@@ -659,9 +662,29 @@ export class Sim {
     return true;
   }
 
+  /** 지금 정면의 창문·담장을 넘을 수 있으면 그 길. Space와 뛰어넘기 단추가 점프 대신 이 길을 탄다. */
+  get vaultable(): VaultPlan | null {
+    const p = this.player;
+    return p.alive && p.grounded && p.slideT <= 0 && !this.vault ? vaultPlan(p, p.yaw, this.solids) : null;
+  }
+  /** 뛰어넘기를 시작하거나 잇는다. 그동안은 걷지도 쏘지도 못한다. */
+  private vaulting(p: Soldier, i: PlayerInput, dt: number): boolean {
+    if (!this.vault) {
+      const plan = i.jump ? this.vaultable : null;
+      if (!plan) return false;
+      this.vault = new Vault(plan);
+      this.events.push({ t: 'vault' });
+    }
+    // 맞았거나 뒤로 당기면 물러선다
+    if (i.mz < -0.5 || (this.vault.t > 0.05 && this.time - p.hurtAt < 0.05)) this.vault.retreat();
+    p.ads = Math.max(0, p.ads - dt * 6);
+    if (this.vault.step(p, dt, this.solids)) this.vault = null;
+    return true;
+  }
   private stepPlayer(dt: number, i: PlayerInput): void {
     const p = this.player;
     if (!p.alive) {
+      this.vault = null;
       // 기다리는 사이 거점을 빼앗기면 본부로 되돌린다
       if (this.spawnPick && !this.pickSpawn(this.spawnPick)) this.spawnPick = 'hq';
       if ((p.respawnT -= dt) <= 0) this.spawn(p);
@@ -671,6 +694,7 @@ export class Sim {
     p.pitch = i.pitch;
     const g = p.loadout;
     if (g.update(dt) === 'reloaded') this.events.push({ t: 'reloaded' });
+    if (this.vaulting(p, i, dt)) return;
 
     const sprint = i.sprint && (i.mz > 0.3 || (!!i.dash && Math.hypot(i.mx, i.mz) > 0.3)) && !i.fire && !i.ads;
     const cos = Math.cos(i.yaw);
@@ -1033,6 +1057,6 @@ export class Sim {
 // shortcut: 엄폐물이 부서져도 길찾기 격자는 그대로라 봇이 빈자리를 돌아간다, 파괴물이 길목을 막는 맵이 생기면 해당 칸만 다시 굽는다
 /** extra: 맵에 더 세우는 입체 (캠페인의 중계기) */
 export function makeNav(layout: Layout, extra: readonly Solid[] = []): Nav {
-  return new Nav([...layout.solids, ...extra], HALF_X, HALF_Z, layout.bases.ally, layout.land);
+  return new Nav([...layout.solids, ...extra], HALF_X, HALF_Z, layout.bases.ally, layout.land, layout.pits);
 }
 export { PHYS };

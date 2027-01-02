@@ -15,19 +15,19 @@ export const PLANE_HIT = {
   bank: 0.24,
   nose: 0.12,
   settle: 2.8,
-  /** 초록 불이 켜지고 점프마스터가 떠밀기까지. DROP.shove(12초)보다 훨씬 이르다. */
+  /** 초록 불이 켜지고 점프마스터가 마지막으로 재촉하기까지. 강하 제한 시각(DROP.shove)보다 이르다. */
   bail: 2.7,
 } as const;
 const H = PLANE_HIT;
 
-/** stall: 엔진이 멎었다, shout: 초록 불에 점프마스터가 외친다, bail: 떠민다 */
+/** stall: 엔진이 멎었다, shout: 초록 불에 점프마스터가 외친다, bail: 마지막 재촉. v0.30.0부터는 떠밀지 않는다. */
 export type HitEvent = 'hit' | 'stall' | 'beep' | 'shout' | 'bail';
 
 export class PlaneHit {
   hit = false;
   /** 맞은 뒤 지난 시간 */
   t = 0;
-  /** 점프마스터가 떠밀었다 */
+  /** 점프마스터가 마지막으로 재촉했다 */
   forced = false;
   light: 'red' | 'green' = 'red';
   private inside = true;
@@ -90,7 +90,7 @@ export const EXTRA_LOSS: readonly LossPlan[] = ([[1, 7, 1], [3, 10.6, -1], [4, 1
 
 /** 겹치지 않는 두 손실 표를 화면이 하나처럼 읽는다 */
 export type Fates = Pick<Losses, 'plan' | 'hit' | 'down' | 'tumble'>;
-export const join = (a: Losses, b: Losses): Fates => ({
+export const join = (a: Fates, b: Fates): Fates => ({
   plan: [...a.plan, ...b.plan],
   hit: (id) => a.hit(id) || b.hit(id),
   down: (id) => a.down(id) || b.down(id),

@@ -11,10 +11,13 @@ export const DROP = {
   alt: 250,
   /** 수송기가 동쪽(+x)으로 나는 속도와 지나는 자리 */
   plane: { x: -128, z: 34, speed: 13 },
-  /** 문이 열리기 시작하고 다 열리는 때, 초록 불, 스스로 떠밀리는 때(초) */
+  /** 문이 열리기 시작하고 다 열리는 때, 초록 불, 강하 제한 시각(초). 그때까지 서 있으면 기체와 함께 떨어진다. */
   door: [1.4, 3.6],
   green: 5.6,
   shove: 12,
+  /** 추락: 기체가 땅으로 빨려드는 가속도와 구르는 빠르기 */
+  plunge: 24,
+  roll: 0.24,
   /** 낙하산이 펴지기까지, 그 전과 뒤의 하강 속도 */
   open: 1.5,
   free: 19,
@@ -55,9 +58,10 @@ export interface Light extends Vec3 {
   dir: Vec3;
   tracking: boolean;
 }
-export type DropPhase = 'plane' | 'fall' | 'ground';
+export type DropPhase = 'plane' | 'fall' | 'ground' | 'crash';
 export type DropEvent =
-  | { t: 'door' | 'green' | 'jump' | 'canopy' | 'lit' | 'dark' }
+  /** doom: 제한 시각을 넘겨 기체가 무너진다, wreck: 땅에 부딪혔다 */
+  | { t: 'door' | 'green' | 'jump' | 'canopy' | 'lit' | 'dark' | 'doom' | 'wreck' }
   | { t: 'tracer'; from: Vec3; to: Vec3; near: boolean }
   | { t: 'hurt'; hp: number }
   | { t: 'land'; x: number; z: number; error: number; inside: boolean; speed: number };
@@ -97,13 +101,24 @@ export class Drop {
   private readonly wind0: number;
   /** 맞은 기체가 처진 높이(m). 막이 위급상황(core/crisis)을 켰을 때만 는다. */
   sag = 0;
+  /** 기체가 땅에 부딪혔는지 */
+  wrecked = false;
 
-  /** plan: 초록 불과 스스로 떠밀리는 때(초) */
+  /** plan: 초록 불과 강하 제한 시각(초) */
   constructor(private readonly rng: Rng, private readonly plan: { green: number; shove: number } = DROP) {
     this.wind0 = rng() * Math.PI * 2;
     this.sweep(0);
   }
 
+  /** 초록 불 뒤 뛰어내릴 수 있는 남은 시간(초). 재고 있지 않으면 null. */
+  get left(): number | null {
+    return this.phase === 'plane' && this.green ? Math.max(0, this.plan.shove - this.t) : null;
+  }
+  /** 떨어지는 기체가 구르고 숙인 각(라디안) */
+  get spin(): { roll: number; nose: number } {
+    const t = this.phase === 'crash' ? this.t : 0;
+    return { roll: DROP.roll * t * t, nose: Math.min(0.7, 0.24 * t) };
+  }
   get wind(): { x: number; z: number } {
     return windAt(this.alt, this.wind0);
   }
@@ -136,13 +151,14 @@ export class Drop {
 
   step(dt: number): void {
     const n = Math.max(1, Math.ceil(dt * 30));
-    for (let i = 0; i < n && this.phase !== 'ground'; i++) this.tick(dt / n);
+    for (let i = 0; i < n && this.phase !== 'ground' && !this.wrecked; i++) this.tick(dt / n);
   }
   private tick(dt: number): void {
     this.time += dt;
     this.t += dt;
     this.sweep(dt);
     if (this.phase === 'plane') this.ride(dt);
+    else if (this.phase === 'crash') this.plunge(dt);
     else this.fall(dt);
   }
   private ride(dt: number): void {
@@ -155,7 +171,27 @@ export class Drop {
       this.green = true;
       this.events.push({ t: 'green' });
     }
-    if (this.t >= this.plan.shove) this.jump();
+    if (this.t >= this.plan.shove) this.doom();
+  }
+  /** 끝내 뛰어내리지 않았다. 남은 날개가 부서지고 기체가 불길 속에 곤두박질친다. */
+  doom(): boolean {
+    if (this.phase !== 'plane') return false;
+    this.phase = 'crash';
+    this.t = 0;
+    this.green = true;
+    this.vx = DROP.plane.speed;
+    this.events.push({ t: 'doom' });
+    return true;
+  }
+  private plunge(dt: number): void {
+    this.vx += 9 * dt;
+    this.vy -= DROP.plunge * dt;
+    this.x += this.vx * dt;
+    this.alt = Math.max(0, this.alt + this.vy * dt);
+    if (this.alt) return;
+    this.wrecked = true;
+    this.hp = 0;
+    this.events.push({ t: 'wreck' });
   }
   private fall(dt: number): void {
     const was = this.canopy;

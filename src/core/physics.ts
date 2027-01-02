@@ -1,6 +1,6 @@
 import { clamp } from './math';
 import { cool, glide, launch, noSlideJump, settle, touchdown, type SlideJump } from './slidejump';
-import { topAt, type Land, type Solid, type Solids } from './solids';
+import { floorAt, topAt, type Land, type Solid, type Solids } from './solids';
 
 export const PHYS = {
   gravity: 16,
@@ -72,7 +72,7 @@ export function targetSpeed(i: Pick<MoveInput, 'sprint' | 'ads'>): number {
 }
 
 export function groundUnder(x: number, z: number, maxY: number, solids: Solids): number {
-  let g = solids.land?.height(x, z) ?? 0;
+  let g = solids.land?.height(x, z) ?? floorAt(x, z, solids.pits);
   for (const s of solids) {
     if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
     const top = topAt(s, x, z);

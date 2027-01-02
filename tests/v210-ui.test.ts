@@ -41,8 +41,8 @@ describe('화면', () => {
   it.each([['mp-close', '닫기'], ['mp-pause-open', '일시정지'], ['mp-fire', '발사']])('그림 단추 %s의 이름은 「%s」다', (id, name) => expect(buttonOf(id)).toContain(`aria-label="${name}"`));
   it('타이틀 단추의 글이 정한 그대로다', () => {
     const b = buttonOf('mp-open');
-    expect(b).toContain('class="play tide"');
-    expect(b).toContain('<span>멀티플레이 — 방 코드</span><small>최대 4인 · 2대2 작은 맵 · 0원</small>');
+    expect(b).toContain('class="play"');
+    expect(b).toContain('<span>멀티 대전</span><small>2대2 팀전 · 방 코드</small>');
   });
   it('예전 타이틀 단추가 모두 그대로다', () => {
     expect(html).toContain('<a class="play tide" href="normandy/" data-testid="title-normandy"');
@@ -207,7 +207,7 @@ describe('쓰지 않는 말과 바깥 주소', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면과 서버의 판 번호가 0.21.0이다', () => expect([APP_VERSION, VERSION]).toEqual(['0.29.0', '0.21.0']));
+  it('화면과 서버의 판 번호가 0.21.0이다', () => expect([APP_VERSION, VERSION]).toEqual(['0.30.0', '0.21.0']));
   it('새 절은 하나고 맨 끝에 있다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);
     expect(section.length).toBeGreaterThan(3000);

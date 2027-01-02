@@ -192,4 +192,4 @@ describe('Ctrl+W 셋째 겹: 전체화면과 자판 잠금', () => {
   });
 });
 
-it('판 번호는 0.29.0이다', () => expect(APP_VERSION).toBe('0.29.0'));
+it('판 번호는 0.30.0이다', () => expect(APP_VERSION).toBe('0.30.0'));

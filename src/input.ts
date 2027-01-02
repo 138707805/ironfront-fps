@@ -32,6 +32,10 @@ export const AUTO_KEY = 'KeyT';
 export const NVG_KEY = 'KeyN';
 /** 참호의 안티드론 장비와 공격 드론 */
 export const CUAS_KEYS = { jammer: 'KeyJ', netgun: 'Digit3', shotgun: 'Digit4', interceptor: 'KeyT', cdef: 'KeyK', drone: 'KeyV', detonate: 'Space' } as const;
+/** 참호전의 손에 익은 세 글쇠: 기관총 잡기·내리기, 대피, 대전차 무기 꺼내기·바꾸기. WASD에서 손을 떼지 않고 닿는다. */
+/** 제6막의 폭탄 투하. Space도 투하 지점 위에서는 같은 일을 한다. */
+export const BOMB_KEY = 'KeyF';
+export const TRENCH_KEYS = { hmg: 'KeyE', shelter: 'KeyQ', at: 'KeyF' } as const;
 /** 참호전의 아군 포격 요청: 한 번 눌러 겨누고 다시 눌러 부른다 */
 export const ARTILLERY_KEY = 'KeyH';
 /** 닫힌 문의 브리칭: 폭약과 발차기 */
@@ -43,6 +47,8 @@ export const RAID_KEYS = { thermal: NVG_KEY, scout: 'KeyV', lure: 'KeyL', body: 
 export const CT_KEYS = { flash: 'KeyT', smoke: 'KeyY' } as const;
 /** 터치 단추가 대신하는 글쇠 */
 const KEYS_OF = [
+  ['t-bomb-drop', BOMB_KEY],
+  ['t-hmg', TRENCH_KEYS.hmg], ['t-shelter', TRENCH_KEYS.shelter], ['t-at', TRENCH_KEYS.at],
   ['t-jammer-gun', CUAS_KEYS.jammer], ['t-netgun', CUAS_KEYS.netgun], ['t-adshotgun', CUAS_KEYS.shotgun], ['t-interceptor', CUAS_KEYS.interceptor], ['t-cdef', CUAS_KEYS.cdef], ['t-fpv-drone', CUAS_KEYS.drone], ['t-fpv-detonate', CUAS_KEYS.detonate], ['t-artillery', ARTILLERY_KEY], ['t-atk-attach', ATTACH_KEY], ['t-breach', BREACH_KEY], ['t-kick', KICK_KEY],
   ['t-defense-shield', SHIELD_KEY], ['t-defense-auto', AUTO_KEY], ['t-nvg', NVG_KEY],
   ['t-mountain-left', 'KeyA'], ['t-mountain-right', 'KeyD'], ['t-mountain-brake', 'Space'], ['t-mountain-board', MG_KEY],
@@ -371,7 +377,7 @@ export class Input {
         el.blur();
       });
     }
-    button('t-jump', () => (s.jump = true));
+    for (const id of ['t-jump', 't-vault']) button(id, () => (s.jump = true));
     button('t-slide', () => (s.slide = true));
     button('t-reload', () => (s.reload = true));
     button('t-grenade', () => this.lob());

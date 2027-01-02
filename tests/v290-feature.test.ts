@@ -671,15 +671,15 @@ describe('새 단추와 글쇠, 검증용 상태', () => {
 
 /* ====================== ⑥ 판과 안내문 ====================== */
 describe('판과 안내문', () => {
-  it('화면만 0.29.0이고 서버와 꾸러미는 그대로다', () => {
+  it('화면만 0.30.0이고 서버와 꾸러미는 그대로다', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
-    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.29.0', '0.21.0', '0.16.0', ['three']]);
+    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.30.0', '0.21.0', '0.16.0', ['three']]);
   });
   it('README의 새 절이 맨 끝에 하나 있고, 쓰지 않는 말이 없다', () => {
     const readme = read('README.md');
     const HEAD = 'v0.29.0에서 바뀐 것\n------------------\n';
     expect(readme.split(HEAD)).toHaveLength(2);
-    const section = readme.slice(readme.indexOf(HEAD));
+    const section = readme.slice(readme.indexOf(HEAD), readme.indexOf('v0.30.0에서 바뀐 것\n'));
     expect(section.match(/에서 바뀐 것\n-{10,}/g)).toHaveLength(1);
     for (const s of ['**배포하지 않았습니다.**', '### 이번 판의 한계']) expect(section).toContain(s);
     expect(section).not.toMatch(/https?:\/\/|^ {0,3}## /m);
