@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DEPTH } from '../core/naval3';
+import { bedAt } from '../core/naval3';
 import { mulberry32 } from '../core/math';
 import { dress, SKIN } from '../render/pbr';
 import { GeoBuilder } from './build';
@@ -236,12 +236,6 @@ export function slbmGeo(): THREE.BufferGeometry {
 
 /* ---------- 바다 밑 ---------- */
 export const BED = { half: 860, z0: -2360, z1: 460 } as const;
-/** 바닥의 높이: 두 벽 사이로 난 골짜기와 낮은 둔덕 */
-export function bedAt(x: number, z: number): number {
-  const roll = Math.sin(x * 0.011 + z * 0.006) * 14 + Math.sin(x * 0.027 - z * 0.017 + 2) * 8 + Math.sin(z * 0.043 + x * 0.031) * 3.6;
-  const wall = Math.max(0, (Math.abs(x + Math.sin(z * 0.0045) * 70) - 560) / 220);
-  return -DEPTH.floor - 14 + roll + Math.min(1, wall) ** 1.3 * (230 + Math.sin(z * 0.013 + Math.sign(x)) * 60 + roll * 2);
-}
 /** 골짜기 한 장. 비탈은 바위, 바닥은 모래. */
 export function bedGeo(nx: number, nz: number): THREE.BufferGeometry {
   const { half, z0, z1 } = BED;

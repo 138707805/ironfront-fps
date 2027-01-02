@@ -769,6 +769,8 @@ export class MountainTel extends MountainOp {
   /** 레이저 0..1, 지금 비추고 있는지 */
   lock = 0;
   lasing = false;
+  /** 레이저를 켰는지. E는 시설에 손댈 때도 누르므로 holding과 따로 센다: 하늘이 열렸고 손이 시설에 가 있지 않을 때만 켜진다. */
+  beam = false;
   sorties: number = TEL.sorties;
   /** 항공기가 오기까지 남은 시간 */
   eta = 0;
@@ -836,7 +838,7 @@ export class MountainTel extends MountainOp {
     }
     if (this.stage === 'search') this.search(sim, dt);
     if (this.stage === 'mark' || this.stage === 'inbound') this.lase(sim, dt);
-    else this.lasing = false;
+    else this.beam = this.lasing = false;
     if (this.stage === 'inbound' && (this.eta -= dt) <= 0) {
       this.stage = 'bomb';
       this.eta = TEL.drop;
@@ -880,7 +882,8 @@ export class MountainTel extends MountainOp {
   }
   private lase(sim: Sim, dt: number): void {
     // 레이더가 살아 있으면 항공기를 부를 수 없어 비춰도 소용이 없다
-    this.lasing = this.holding && (!this.raid || this.raid.open) && this.dist(sim) < TEL.range && this.off(sim) < TEL.aim && this.open(sim);
+    this.beam = this.holding && (!this.raid || (this.raid.open && !this.raid.reach(sim.player)));
+    this.lasing = this.beam && this.dist(sim) < TEL.range && this.off(sim) < TEL.aim && this.open(sim);
     this.lock = clamp(this.lock + (this.lasing ? dt / TEL.lock : -dt * TEL.slip), 0, 1);
     if (this.stage === 'mark') {
       if (this.lock < 1) return;
@@ -899,7 +902,7 @@ export class MountainTel extends MountainOp {
   /** 명중. 발사대가 부서지고 퇴출 지점이 열린다. */
   strike(): void {
     this.destroyed = true;
-    this.moving = this.lasing = false;
+    this.moving = this.beam = this.lasing = false;
     this.stage = 'clear';
     this.events.push({ t: 'hit', at: this.at });
     this.clear();

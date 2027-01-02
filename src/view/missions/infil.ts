@@ -117,7 +117,8 @@ export interface TelPose {
   heading?: number;
   traveled?: number;
   erect: number;
-  holding: boolean;
+  /** 레이저를 켰는지. 시설을 무력화하느라 E를 누른 것은 들지 않는다 */
+  beam: boolean;
   lasing: boolean;
   eta: number;
 }
@@ -204,7 +205,7 @@ export class TelView {
     this.paint.color.setHex(destroyed ? 0x33291f : 0xffffff);
 
     // 레이저: 눈 오른쪽 아래에서 발사대까지. 비껴가면 허공으로 뻗는다.
-    const aiming = m.holding && (phase === 'mark' || phase === 'inbound');
+    const aiming = m.beam && (phase === 'mark' || phase === 'inbound');
     this.laser.visible = this.dot.visible = aiming;
     if (aiming) {
       const d = dirFromAngles(eye.yaw, eye.pitch);

@@ -129,6 +129,10 @@ export class LastFront extends NavalFront<Last, LastView> {
       case 'tick':
         if (e.left > COUNT.half && e.left % 10) return;
         return sound.countTick(e.left <= COUNT.ten);
+      case 'quarters':
+        hud.banner('전투배치 발령', 'enemy');
+        sound.quarters();
+        return void radio.say('quarters');
       case 'half':
         return void radio.say('half');
       case 'ten':
@@ -284,6 +288,7 @@ export class LastFront extends NavalFront<Last, LastView> {
     const { prey } = g;
     return {
       under: g.under, left: r2(g.left), of: COUNT.sec, tubes: g.tubesLeft, depth: Math.round(g.me.y), torpedoes: g.torps, guiding: !!g.led, decoys: g.luresLeft, threats: g.eels.filter((e) => !e.lure).length,
+      quarters: { on: g.quarters.on, at: r2(g.quarters.at), light: r2(g.quarters.light) },
       track: r2(g.track.k), spears: g.spearsLeft, window: prey ? r2(Math.max(0, SLBM.out - prey.t)) : null, risers: g.risers.map((r) => ({ id: r.id, state: r.state, alt: Math.round(r.y) })), tally: { ...g.tally },
     };
   }

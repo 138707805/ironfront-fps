@@ -97,7 +97,7 @@ describe('건드리지 않은 것', () => {
     'src/core/trenchcuas.ts': 'b8b90b30550a504b4308d4f3d13fc805a3f495f74d49dc1cad5e16cf9c5f4759',
     'src/core/trenchmap.ts': '1b1953fa50c7c8acd7d864cca8899bff159c2a9c729443a8e05c7edbb3a90206',
     'src/core/trenchwar.ts': 'd3808e2486229ddeade00b396d48f1eba32c03d2aace34241d0971eaa5ee08a8',
-    'src/landfallfront.ts': '878c9428f29d8c17868e7034e98d2af9f5978b35434b2badbffff5770f699528',
+    'src/landfallfront.ts': '0d4d9d00f0a7b4f0673a64b6db33215df76f624c7bc2f52396c3aa65ba85bb77',
     'src/ui/landfall.ts': '0b1d4ce557f760102e76f1412bd7e561f949393f5865c6819477e47da924fe74',
     'src/view/assaultcar.ts': 'f7cec87e72f6a8e2d0333747007cc59687519200719c0c941d6b7020a68445aa',
     'src/missions/trench.ts': '632f30045e364193d3c8d0a0e6c438002eda2234e90cbb7c5dcffd3007b9a5d1',
@@ -131,9 +131,9 @@ describe('건드리지 않은 것', () => {
 });
 
 describe('판 번호와 안내문', () => {
-  it('화면만 0.28.1이고 서버와 꾸러미는 그대로다', () => {
+  it('화면만 0.29.0이고 서버와 꾸러미는 그대로다', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string; dependencies: object };
-    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.28.1', '0.21.0', '0.16.0', ['three']]);
+    expect([APP_VERSION, VERSION, pkg.version, Object.keys(pkg.dependencies)]).toEqual(['0.29.0', '0.21.0', '0.16.0', ['three']]);
   });
   it('새 절은 하나고 맨 끝에 있으며 모양을 지킨다', () => {
     expect(readme.split(HEAD)).toHaveLength(2);

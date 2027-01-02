@@ -667,7 +667,7 @@ describe('바다와 파도(render/ocean · view/coast · view/landingwave)', () 
 
 /* ====================== 판과 안내문 ====================== */
 describe('판과 안내문', () => {
-  it('판 번호는 0.28.1이다', () => expect(APP_VERSION).toBe('0.28.1'));
+  it('판 번호는 0.29.0이다', () => expect(APP_VERSION).toBe('0.29.0'));
   it('README: 새 절이 맨 끝에 하나 있고 꼴이 맞다', () => {
     const readme = read('README.md');
     const HEAD = 'v0.28.0에서 바뀐 것\n------------------\n';

@@ -1,6 +1,6 @@
 import { SEA_DAWN } from '../core/environment';
 import { clamp, type Rng } from '../core/math';
-import { DAWN, DECK_GUN, Strait, VLS, type StraitEvent } from '../core/naval1';
+import { DAWN, DECK_GUN, REPAIR, Strait, VLS, type StraitEvent } from '../core/naval1';
 import { bearingOf, far, flat, yawOf } from '../core/navalop';
 import type { SeaView } from '../view/missions/navalsea';
 import * as THREE from 'three';
@@ -18,6 +18,7 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
   readonly act = 1;
   readonly env = SEA_DAWN;
   private tracerT = 0;
+  private pumpT = 0;
 
   protected load(): Promise<SeaView> {
     return this.kit.sea();
@@ -30,7 +31,7 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
     this.sync(g.aim.yaw, g.aim.pitch);
     this.fov = FOV.bridge;
     this.radio.say('strait');
-    this.kit.ui.say(this.game.input.touch ? '화면을 끌어 주포를 겨누고 [주포]로 쏩니다' : '마우스로 주포를 겨누고 좌클릭으로 쏩니다', 0, 5);
+    this.kit.ui.say(this.game.input.touch ? '화면을 끌어 겨누고 [주포]로 세 포문을 함께 쏩니다' : '마우스로 겨누고 좌클릭으로 세 포문을 함께 쏩니다', 0, 5);
   }
 
   protected control(g: Strait, dt: number): void {
@@ -42,13 +43,20 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
     g.point(state.yaw, state.pitch);
     this.sync(g.aim.yaw, g.aim.pitch);
     g.me.helm = state.mx;
-    const held = state.fire || input.held('Space') || this.auto;
+    const held = state.fire || input.pressed.fire || input.held('Space') || this.auto;
     const hand = g.ciws.mode === 'manual';
     g.trigger = hand && held;
     if (!hand && held) g.fire();
     if (taps.has('KeyE')) this.launch(g);
     if (taps.has('KeyR')) this.toggle(g);
     if (taps.has('KeyF')) g.chaff();
+    if (taps.has('KeyQ')) this.mend(g);
+  }
+  private mend(g: Strait): boolean {
+    const wait = g.repairT;
+    const ok = g.repair();
+    if (!ok && !g.over && (wait > 0 || !g.body.broken)) this.kit.ui.warn(g.mendT > 0 ? '응급수리 중' : wait > 0 ? `응급수리반 정비 ${Math.ceil(wait)}초` : '고칠 곳이 없습니다', g.time, 1.2);
+    return ok;
   }
   private launch(g: Strait): boolean {
     const ok = g.launch();
@@ -70,13 +78,26 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
     if (ciws.firing && this.view && (this.tracerT -= dt) <= 0) {
       this.tracerT = 0.03;
       const from = this.view.ciwsMuzzle();
-      const prey = g.crows.find((c) => c.id === ciws.target);
+      const { prey } = g;
       const d = prey ? Math.max(1, flat(prey, g.me)) : 700;
       const [yaw, pitch] = prey ? [yawOf(from, prey), Math.atan2(prey.y - from.y, d)] : [g.aim.yaw, g.aim.pitch];
-      const [y, p] = [yaw + rnd(0.012), pitch + rnd(0.01)];
-      fx.tracerLine(from, { x: from.x - Math.sin(y) * Math.cos(p) * d, y: from.y + Math.sin(p) * d, z: from.z - Math.cos(y) * Math.cos(p) * d }, 0xffc65a);
-      if (Math.random() < 0.4) fx.muzzle(from, 1.4, 0);
+      // 굵은 예광탄 줄기가 표적을 따라가고, 그 언저리에서 탄이 튄다
+      for (const [fat, wide, color] of [[2.6, 0.006, 0xffd98a], [1.3, 0.016, 0xff8a3a]] as const) {
+        const [y, p] = [yaw + rnd(wide), pitch + rnd(wide * 0.8)];
+        fx.tracerLine(from, { x: from.x - Math.sin(y) * Math.cos(p) * d, y: from.y + Math.sin(p) * d, z: from.z - Math.cos(y) * Math.cos(p) * d }, color, fat);
+      }
+      if (Math.random() < 0.6) fx.muzzle(from, 2.2, 0);
+      if (Math.random() < 0.3) this.puff(from, 0.9, false, false, 0, 1);
+      if (prey && Math.random() < 0.4) this.sparks({ x: prey.x + rnd(5), y: prey.y + rnd(3), z: prey.z + rnd(5) }, 3);
     }
+    // 응급수리: 불붙은 자리에 물줄기를 뿌린다
+    if (g.mendT <= 0 || !this.view) return;
+    if ((this.pumpT -= dt) <= 0) {
+      this.pumpT = 0.62;
+      sound.pump(true);
+    }
+    const spot = this.view.wound(Math.floor(Math.random() * Math.max(1, g.body.fires.length)));
+    for (const k of [-1, 1]) fx.emit({ x: spot.x + k * 5, y: spot.y + 1.5, z: spot.z + 4, vx: -k * 6 + rnd(1), vy: 6 + rnd(1), vz: -5 + rnd(1), life: 0.9, size: 0.7, grow: 1.9, color: 0xe6f2f6, alpha: 0.6, gravity: 12 });
   }
 
   protected hear(e: StraitEvent, g: Strait): void {
@@ -86,28 +107,46 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
     switch (e.t) {
       case 'phase':
         if (e.phase === 'sweep') return;
+        // 첫 파도의 배너와 사이렌은 전투배치가 맡는다
+        if (e.phase === 'boats') return ui.say('적 고속정 편대 접근', g.time, 3);
         if (e.phase !== 'clear') {
           radio.say(e.phase);
-          hud.banner({ boats: '적 고속정 편대', frigates: '적 호위함 접근', flag: '봉쇄 기함 검은닻' }[e.phase], 'enemy');
+          hud.banner({ frigates: '적 호위함 접근', flag: '봉쇄 기함 검은닻' }[e.phase], 'enemy');
           sound.siren();
         }
         return;
       case 'contact':
         sound.contact();
         return void radio.say('sweep', { b: `${bearingOf(yawOf(g.me, e.foe))}도`, r: far(flat(g.me, e.foe)) });
+      case 'quarters':
+        sound.quarters();
+        hud.banner('전투배치 발령', 'enemy');
+        radio.say('quarters');
+        return void (g.phase === 'boats' && e.why === 'contact' && radio.say('boats'));
       case 'gun': {
-        const at = this.view!.gunMuzzle(true);
-        fx.muzzle(at, 7, 0);
+        const at = this.view!.gunMuzzle(e.no);
+        fx.muzzle(at, 9, 0);
         for (let i = 0; i < 8; i++) this.puff({ x: at.x + rnd(1.4), y: at.y + rnd(0.8), z: at.z - 3 }, 2.6, false, i < 3, -6, 1.7);
-        sound.deckGun();
-        return this.jolt(0.34);
+        sound.deckGun(0, (e.no % 2 ? -0.25 : 0.25) * Math.min(1, e.no));
+        // 포문이 잇따라 나갈수록 함체가 크게 울린다
+        return this.jolt(0.34 + e.no * 0.08);
       }
+      case 'foegun': {
+        const { x, z } = e.foe;
+        fx.muzzle(new THREE.Vector3(x, 13, z), 26, 0, 0.12);
+        return sound.deckGun(...game.distPan(x, 13, z));
+      }
+      case 'shelldown':
+        this.flak(e.at, 1.1);
+        return ui.say('CIWS가 적 포탄을 떨어뜨렸습니다', g.time, 1.2);
       case 'splash': {
-        this.column(e.at, 2.1);
+        // 먼 탄착도 눈에 띄게 멀수록 크게 솟는다
+        this.column(e.at, clamp(flat(e.at, g.me) / 300, 2.1, 6));
         return sound.shellFall(...game.distPan(e.at.x, e.at.y, e.at.z));
       }
       case 'burst':
         this.boom(e.at, e.direct ? 3.4 : 2.4);
+        if (!e.direct) this.column(e.at, 3);
         ui.hit(false);
         ui.say(e.direct ? `명중 · ${e.foe.name}` : `근접 신관 · ${e.foe.name}`, g.time, 1.2);
         return sound.hit(false);
@@ -121,7 +160,7 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
         this.jolt(0.4);
         return void radio.say('fired');
       case 'dry':
-        ui.warn({ gun: '주포 탄 없음', missile: '대함 미사일 없음', chaff: '채프 없음', ciws: 'CIWS 탄약 없음' }[e.what], g.time, 1.4);
+        ui.warn({ gun: '주포 탄 없음', missile: '대함 미사일 없음', chaff: '채프 없음', ciws: 'CIWS 탄약 없음', repair: '응급수리반이 더 없습니다' }[e.what], g.time, 1.4);
         return sound.dry();
       case 'hit':
         this.boom(e.at, 5, true);
@@ -148,7 +187,15 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
       case 'chaff': {
         sound.chaff();
         const c = g.clouds.at(-1)!;
-        for (let i = 0; i < 46; i++) fx.emit({ x: c.x + rnd(16), y: c.y + rnd(9), z: c.z + rnd(16), vx: rnd(4), vy: rnd(2) - 1.2, vz: rnd(4), life: 2.6 + Math.random() * 2.2, size: i % 3 ? 0.55 : 5, grow: i % 3 ? 0 : 2.6, color: i % 3 ? 0xffffff : 0xcfd6dc, alpha: i % 3 ? 0.95 : 0.3, add: i % 3 ? 0.8 : 0, drag: 0.4 });
+        // 발사기에서 세 발이 솟아 차례로 터지고, 은박이 반짝이며 가라앉는다
+        const from = this.view!.ciwsMuzzle();
+        const pods = [-1, 0, 1].map((k) => ({ x: c.x + k * 15, y: c.y + 4 - Math.abs(k) * 5, z: c.z - k * 9 }));
+        for (const p of pods) {
+          fx.tracerLine(from, p, 0xffe9c0, 2);
+          fx.muzzle(new THREE.Vector3(p.x, p.y, p.z), 9, 0, 0.1);
+          this.sparks(p, 10);
+        }
+        for (let i = 0; i < 84; i++) fx.emit({ x: pods[i % 3]!.x + rnd(11), y: pods[i % 3]!.y + rnd(8), z: pods[i % 3]!.z + rnd(11), vx: rnd(4), vy: rnd(2) - 1.2, vz: rnd(4), life: 2.6 + Math.random() * 2.2, size: i % 3 ? 0.55 : 5, grow: i % 3 ? 0 : 2.6, color: i % 3 ? 0xffffff : 0xcfd6dc, alpha: i % 3 ? 0.95 : 0.3, add: i % 3 ? 0.8 : 0, drag: 0.4 });
         return ui.say(`채프 살포 · 남은 ${e.n}`, g.time, 1.4);
       }
       case 'decoyed':
@@ -159,8 +206,15 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
         this.jolt(e.by === 'missile' ? 1 : 0.55);
         sound.clang(0, 0);
         ui.pulse();
-        ui.warn(e.by === 'missile' ? '미사일 피격 — 침수' : '함포 피격', g.time, 1.8);
-        return void radio.say('hit');
+        ui.warn(e.by === 'missile' ? `미사일 피격 — 화재·침수 · ${game.input.touch ? '[수리]' : '[Q] 응급수리'}` : '함포 피격', g.time, e.by === 'missile' ? 3.2 : 1.8);
+        return void radio.say(e.by === 'missile' ? 'ablaze' : 'hit');
+      case 'repair':
+        sound.steam();
+        ui.say(`응급수리반 투입 · 남은 ${e.left}회`, g.time, 2);
+        return void radio.say('mending');
+      case 'mended':
+        ui.say('불을 끄고 물을 막았습니다', g.time, 2);
+        return void radio.say('mended');
       case 'near':
         this.column(e.at, 2.6);
         sound.shellFall(...game.distPan(e.at.x, e.at.y, e.at.z));
@@ -211,6 +265,7 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
     if (kind === 'gun') return this.drain(g.fire());
     if (kind === 'missile') return this.drain(this.launch(g));
     if (kind === 'chaff') return this.drain(g.chaff());
+    if (kind === 'repair') return this.drain(this.mend(g));
     if (kind === 'ciws') {
       if (g.ciws.mode === 'auto') this.toggle(g);
       return this.grip(true);
@@ -226,10 +281,11 @@ export class StraitFront extends NavalFront<Strait, SeaView> {
     const { threat, ciws, lock, tally } = g;
     const s = g.solution();
     return {
-      flood: r2(g.body.flood), aim: { yaw: r2(g.aim.yaw), pitch: r2(g.aim.pitch) }, gun: { reload: r2(g.gunT), ready: g.gunT <= 0, every: DECK_GUN.reload, fall: { x: r2(s.x), z: r2(s.z), sec: r2(s.sec), foe: s.id } },
+      flood: r2(g.body.flood), aim: { yaw: r2(g.aim.yaw), pitch: r2(g.aim.pitch) }, fires: g.body.fires.length, quarters: { on: g.quarters.on, at: r2(g.quarters.at), light: r2(g.quarters.light) }, repair: { left: g.repairs, of: REPAIR.ammo, wait: r2(g.repairT), busy: g.mendT > 0 },
+      gun: { reload: r2(g.gunT), ready: g.gunT <= 0, every: DECK_GUN.reload, guns: DECK_GUN.guns, queued: g.salvo.left, fall: { x: r2(s.x), z: r2(s.z), sec: r2(s.sec), foe: s.id } },
       missiles: { left: g.missiles, of: VLS.ammo, flying: g.shots.length }, lock: { gauge: r2(clamp(lock.gauge, 0, 1)), target: g.trackName(lock.track) },
       ciws: { mode: ciws.mode, ammo: Math.ceil(ciws.ammo), heat: r2(ciws.heat), hot: ciws.hot, firing: ciws.firing }, chaff: g.chaffs, foes: g.up.map((f) => ({ id: f.id, name: f.name, hp: Math.ceil(f.hp), dist: Math.round(flat(f, g.me)) })),
-      threats: g.crows.filter((c) => !c.lure).length, eta: threat ? r2(threat.eta) : null, tally: { ...tally },
+      threats: g.crows.filter((c) => !c.lure).length, shells: g.rain.length, eta: threat ? r2(threat.eta) : null, tally: { ...tally },
     };
   }
 }

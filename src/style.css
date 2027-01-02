@@ -9939,13 +9939,14 @@ body.landing #timing-tip {
 body:not([data-view="navalop"]) :is(.naval-key, .keys.navalop, .touch-help.navalop),
 [data-view="navalop"] #touch > :not(#look, #stick, .naval-key),
 [data-view="navalop"] #pause :is(.keys, .touch-help):not(.navalop),
-body:not([data-sub="naval-op-1"]) :is(#t-naval-gun, #t-naval-missile, #t-naval-ciws, #t-naval-chaff, .navalop.n1),
-body:not([data-sub="naval-op-2"]) :is(#t-naval-passive, #t-naval-active, #t-naval-helo, .navalop.n2),
+body:not([data-sub="naval-op-1"]) :is(#t-naval-gun, #t-naval-missile, #t-naval-ciws, #t-naval-chaff, #t-naval-repair, .navalop.n1),
+body:not([data-sub="naval-op-2"]) :is(#t-naval-passive, #t-naval-helo, #t-naval-rocket, #t-naval-evade, #t-naval-faster, #t-naval-slower, #t-naval-port, #t-naval-starboard, .navalop.n2),
+body:not([data-sub="naval-op-2"], [data-sub="naval-op-3"]) #t-naval-active,
 body:not([data-sub="naval-op-3"]) :is(#t-naval-dive, #t-naval-rise, #t-naval-crash, .navalop.n3),
 body:not([data-sub="naval-op-4"], [data-sub="naval-op-sky"]) .navalop.n4,
 body:is([data-sub="naval-op-1"], [data-sub="naval-op-sky"]) :is(#t-naval-torpedo, #t-naval-decoy),
 body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
-[data-sub="naval-op-sky"] #stick,
+:is([data-sub="naval-op-sky"], [data-sub="naval-op-2"]) #stick,
 #navalop-hud > [hidden],
 #navalop-hud .arms p[hidden],
 #navalop-hud .arms .bar[hidden],
@@ -9954,6 +9955,15 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
 }
 #navalop-hud {
   --row: 26px;
+}
+/* 전투배치의 붉은 등: 화면 가장자리부터 물든다 */
+#navalop-hud #navalop-quarters {
+  inset: 0;
+  width: auto;
+  height: auto;
+  background: radial-gradient(ellipse at center, rgba(255, 30, 10, 0.06) 34%, rgba(190, 8, 0, 0.56) 100%);
+  opacity: 0;
+  pointer-events: none;
 }
 #navalop-marks,
 #navalop-fall {
@@ -10133,6 +10143,74 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
 #navalop-hud .scope .me {
   fill: #eafff2;
   stroke: none;
+}
+#navalop-hud .scope .spokes {
+  stroke: rgba(125, 255, 176, 0.16);
+}
+#navalop-hud .scope .rng {
+  font: 700 5.800px var(--num);
+  fill: rgba(190, 255, 216, 0.82);
+  stroke: none;
+  text-anchor: end;
+}
+#navalop-hud .scope .wave {
+  stroke: #d6ffe8;
+  stroke-width: 1.6;
+}
+#navalop-hud .scope .echo {
+  --d: #ff6a4d;
+  fill: var(--d);
+  stroke: #fff;
+  stroke-width: 0.7;
+}
+#navalop-hud .scope .echo:is([data-kind="ship"], [data-kind="buoy"]) {
+  --d: #7ab8ff;
+}
+#navalop-hud .scope .echo[data-kind="eel"] {
+  --d: #ffb03a;
+}
+#navalop-hud .scope .echo[data-kind="rock"] {
+  --d: #8ea69a;
+}
+/* 속력 텔레그래프: 네 칸 가운데 지금 칸이 밝다 */
+#navalop-telegraph {
+  left: calc(214px + var(--sl));
+  width: 176px;
+  padding: 7px 10px 9px;
+}
+#navalop-telegraph p {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  margin: 0 0 5px;
+}
+#navalop-telegraph p span {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 25px;
+  text-align: center;
+  color: var(--dim);
+  background: rgba(125, 255, 176, 0.1);
+}
+#navalop-telegraph p .on {
+  color: #06240f;
+  background: #7dffb0;
+}
+#navalop-telegraph b {
+  font-size: 17px;
+}
+#navalop-telegraph em {
+  display: block;
+  font-size: 13.5px;
+  font-style: normal;
+  font-weight: 700;
+  color: #b9ffd6;
+}
+#navalop-telegraph[data-state="on"] em {
+  color: #ffe08a;
+}
+#navalop-telegraph[data-state="wait"] em {
+  color: var(--dim);
 }
 #navalop-hud .dot {
   --d: #ff6a4d;
@@ -10350,12 +10428,39 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
   --x: 14px;
   --y: 196px;
 }
-#t-naval-passive,
+#t-naval-rocket,
+#t-naval-repair,
 [data-sub="naval-op-3"] #t-naval-decoy {
   --x: 83px;
   --y: 214px;
 }
-#touch :is(#t-naval-crash, #t-naval-chaff) {
+#t-naval-passive,
+[data-sub="naval-op-3"] #t-naval-active {
+  --x: 152px;
+  --y: 214px;
+}
+#t-naval-evade {
+  --x: 14px;
+  --y: 265px;
+}
+/* 스틱 자리의 네 단추: 아래가 키, 위가 속력 */
+#touch :is(#t-naval-faster, #t-naval-slower, #t-naval-port, #t-naval-starboard) {
+  left: calc(var(--x) + var(--sl));
+  right: auto;
+  border-radius: 14px;
+}
+:is(#t-naval-port, #t-naval-slower) {
+  --x: 12px;
+  --y: 70px;
+}
+:is(#t-naval-starboard, #t-naval-faster) {
+  --x: 82px;
+  --y: 70px;
+}
+:is(#t-naval-slower, #t-naval-faster) {
+  --y: 140px;
+}
+#touch :is(#t-naval-crash, #t-naval-chaff, #t-naval-evade) {
   background: rgba(196, 128, 24, 0.7);
 }
 :is(#naval-brief, #naval-result) {
@@ -10373,8 +10478,9 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
   margin-top: 22px;
 }
 @media (min-width: 761px) and (min-height: 481px) {
+  /* 때맞춤 안내(196~232px)와 겹치지 않는다 */
   [data-view="navalop"] #banner {
-    top: calc(196px + var(--st));
+    top: calc(244px + var(--st));
   }
 }
 @media (max-width: 760px) and (min-height: 481px) {
@@ -10410,6 +10516,30 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
   }
   #navalop-hud .scope svg {
     height: calc(100% - 18px);
+  }
+  #navalop-telegraph {
+    left: calc(12px + var(--sl));
+    top: auto;
+    bottom: calc(212px + var(--sb));
+    width: 134px;
+    padding: 4px 6px 5px;
+  }
+  #navalop-telegraph p {
+    gap: 2px;
+    margin-bottom: 2px;
+  }
+  #navalop-telegraph p span {
+    font-size: 12.5px;
+    line-height: 21px;
+  }
+  #navalop-telegraph b {
+    font-size: 14px;
+  }
+  #navalop-telegraph em {
+    font-size: 12.5px;
+  }
+  #navalop-hud .scope .rng {
+    font-size: 8.500px;
   }
   #navalop-hud .hull {
     left: calc(138px + var(--sl));
@@ -10581,6 +10711,30 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
   #navalop-hud .scope svg {
     height: calc(100% - 17px);
   }
+  #navalop-telegraph {
+    left: calc(154px + var(--sl));
+    top: auto;
+    bottom: calc(76px + var(--sb));
+    width: 140px;
+    padding: 4px 6px 5px;
+  }
+  #navalop-telegraph p {
+    gap: 2px;
+    margin-bottom: 2px;
+  }
+  #navalop-telegraph p span {
+    font-size: 12.5px;
+    line-height: 21px;
+  }
+  #navalop-telegraph b {
+    font-size: 14px;
+  }
+  #navalop-telegraph em {
+    font-size: 12.5px;
+  }
+  #navalop-hud .scope .rng {
+    font-size: 8.500px;
+  }
   #navalop-hud .hull {
     left: calc(130px + var(--sl));
     top: calc(8px + var(--st));
@@ -10705,6 +10859,10 @@ body:not([data-sub="naval-op-sky"]) #t-naval-intercept,
   }
   [data-view="navalop"] #banner {
     top: calc(100px + var(--st));
+  }
+  /* 때맞춤 안내와 경보 줄 아래로 비킨다 */
+  body:has(#timing-tip:not([hidden]))[data-view="navalop"] #banner {
+    top: calc(128px + var(--st));
   }
   /* 초읽기 아래로 비킨다 */
   :is([data-sub="naval-op-4"], [data-sub="naval-op-sky"]) #timing-tip {

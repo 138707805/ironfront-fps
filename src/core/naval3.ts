@@ -1,5 +1,5 @@
 import { clamp, damp, wrapAngle, type Rng, type Vec3 } from './math';
-import { ahead, flat, relative, swing, yawOf, type NavalRules, type Spot } from './navalop';
+import { ahead, ECHO, Echoes, flat, Quarters, relative, swing, yawOf, type Echo, type NavalRules, type Spot } from './navalop';
 
 /** 제3막 「소리 없는 항로」의 국면 */
 export const ROUTE_PHASES = ['depart', 'picket', 'harbor', 'identify', 'clear'] as const;
@@ -32,6 +32,17 @@ export const GOAL = { z: -1750, boss: { x: 90, y: 96, z: -1800 }, range: 330, co
 /** 초계 구축함의 순찰 길: [이름, 가운데 x, z, 오가는 폭] */
 export const PATROLS = [['초계함 하나', -60, -560, 330], ['초계함 둘', 80, -1040, 360], ['문지기', 40, -1500, 240]] as const;
 
+/** 우리 능동 소나: 다시 쏘기까지, 물결의 빠르기와 닿는 거리, 자리가 드러나는 시간, 단번에 오르는 발각 */
+export const SONAR = { reload: 6, wave: 620, range: ECHO.range, exposed: 10, give: 34 } as const;
+/** 핑을 들은 구축함의 어뢰: 빠르기, 트는 빠르기, 깊이를 쫓는 빠르기, 달리는 시간, 피해, 맞는 거리, 쏘는 거리, 기만기에 꾀이는 거리와 확률, 다시 쏘기까지 */
+export const STING = { speed: 21, turn: 0.4, sink: 9, life: 60, damage: 30, r: 17, range: 1300, lure: 480, sure: 0.9, every: 14 } as const;
+/** 바닥의 높이: 두 벽 사이로 난 골짜기와 낮은 둔덕 */
+export function bedAt(x: number, z: number): number {
+  const roll = Math.sin(x * 0.011 + z * 0.006) * 14 + Math.sin(x * 0.027 - z * 0.017 + 2) * 8 + Math.sin(z * 0.043 + x * 0.031) * 3.6;
+  const wall = Math.max(0, (Math.abs(x + Math.sin(z * 0.0045) * 70) - 560) / 220);
+  return -DEPTH.floor - 14 + roll + Math.min(1, wall) ** 1.3 * (230 + Math.sin(z * 0.013 + Math.sign(x)) * 60 + roll * 2);
+}
+
 export interface Hunter extends Spot {
   id: number;
   name: string;
@@ -56,7 +67,21 @@ export interface WireFish extends Vec3 {
   wired: boolean;
   hot: boolean;
 }
+/** 핑을 듣고 쏜 적 어뢰 */
+export interface Sting extends Vec3 {
+  id: number;
+  yaw: number;
+  t: number;
+  lure: (Vec3 & { t: number }) | null;
+  /** 이미 가려 본 기만기 */
+  tried: Vec3 | null;
+}
 export type RouteEvent =
+  | { t: 'sonar'; n: number; dist: number }
+  | { t: 'echo' }
+  | { t: 'quarters' }
+  | { t: 'hostile'; yaw: number }
+  | { t: 'lured' }
   | { t: 'phase'; phase: RoutePhase }
   | { t: 'layer'; under: boolean }
   | { t: 'loud' }
@@ -66,7 +91,7 @@ export type RouteEvent =
   | { t: 'caught'; by: Hunter | null }
   | { t: 'drop'; at: Vec3 }
   | { t: 'blast'; at: Vec3; dist: number }
-  | { t: 'hurt'; at: Vec3; by: 'charge' | 'crush' }
+  | { t: 'hurt'; at: Vec3; by: 'charge' | 'crush' | 'torp' }
   | { t: 'crash' }
   | { t: 'creak'; k: number }
   | { t: 'battery' }
@@ -100,6 +125,14 @@ export class Route implements NavalRules {
   hunters: Hunter[] = PATROLS.map(([name, x, z, span], i) => ({ id: i + 1, name, x: x - span * (i % 2 ? 1 : -1) * 0.8, z, yaw: i % 2 ? -Math.PI / 2 : Math.PI / 2, v: 9, hp: 100, state: 'patrol', t: 0, leg: i % 2 ? 1 : -1, home: { x, z }, span, pingT: 2 + i * 1.7, wave: -1, datum: { x, z } }));
   fish: WireFish[] = [];
   torps: number = WIRE.ammo;
+  /** 우리 능동 소나: 남은 충전, 물결의 반지름(없으면 -1), 자리가 드러난 시간 */
+  pingT = 0;
+  wave = -1;
+  exposed = 0;
+  readonly echoes = new Echoes();
+  readonly quarters = new Quarters();
+  eels: Sting[] = [];
+  private stingT = 0;
   puppets: (Vec3 & { t: number })[] = [];
   puppetsLeft: number = PUPPET.ammo;
   charges: (Vec3 & { deep: number; wait: number })[] = [];
@@ -117,7 +150,7 @@ export class Route implements NavalRules {
   private deadT = 0;
   private alarmT = 0;
   private next = 10;
-  readonly tally = { torps: 0, sunk: 0, caught: 0, crashes: 0 };
+  readonly tally = { torps: 0, sunk: 0, caught: 0, crashes: 0, pings: 0 };
 
   constructor(private readonly rng: Rng) {}
 
@@ -139,6 +172,10 @@ export class Route implements NavalRules {
   /** 이끌고 있는 어뢰 */
   get led(): WireFish | null {
     return this.fish.find((f) => f.wired) ?? null;
+  }
+  /** 쫓아오는 가장 가까운 적 어뢰 */
+  get danger(): (Sting & { dist: number }) | null {
+    return this.eels.filter((e) => !e.lure).map((e) => ({ ...e, dist: flat(e, this.me) })).sort((a, b) => a.dist - b.dist)[0] ?? null;
   }
   /** 가야 할 곳 */
   get goal(): Vec3 {
@@ -200,12 +237,89 @@ export class Route implements NavalRules {
     return true;
   }
 
+  /* ---------- 능동 소나 ---------- */
+  /** 지금 깊이에서 물결이 부딪히는 비탈. 15도마다 한 곳. */
+  private shore(): (Spot & { kind: 'rock' })[] {
+    const out: (Spot & { kind: 'rock' })[] = [];
+    for (let i = 0; i < 24; i++) {
+      for (let d = 60; d <= SONAR.range; d += 40) {
+        const p = ahead(this.me, (i * Math.PI) / 12, d);
+        if (bedAt(p.x, p.z) < 6 - this.me.y) continue;
+        out.push({ ...p, kind: 'rock' });
+        break;
+      }
+    }
+    return out;
+  }
+  /** 핑을 쏜다. 거리까지 알지만, 들은 구축함이 이 자리로 달려오며 어뢰를 쏜다. */
+  ping(): boolean {
+    const { me } = this;
+    if (this.over || this.pingT > 0) return false;
+    Object.assign(this, { pingT: SONAR.reload, wave: 0, exposed: SONAR.exposed });
+    this.tally.pings++;
+    const foes = this.active.filter((h) => flat(h, me) < SONAR.range).sort((a, b) => flat(a, me) - flat(b, me));
+    this.echoes.ping(me, SONAR.wave, SONAR.range, [...foes.map(({ x, z, name }) => ({ x, z, name, kind: 'foe' as const })), ...this.eels.map(({ x, z }) => ({ x, z, name: '어뢰', kind: 'eel' as const })), ...this.buoys.map(({ x, z }) => ({ x, z, kind: 'buoy' as const })), { x: GOAL.boss.x, z: GOAL.boss.z, kind: 'boss' }, ...this.shore()]);
+    this.detect = Math.min(100, this.detect + SONAR.give * (foes.length ? 1 : 0.4));
+    for (const h of foes) h.datum = { x: me.x, z: me.z };
+    const [near] = foes;
+    this.events.push({ t: 'sonar', n: foes.length, dist: near ? flat(near, me) : 0 });
+    if (!near) return true;
+    Object.assign(near, { state: 'hunt', t: 0 });
+    if (this.stingT <= 0 && flat(near, me) < STING.range) this.sting(near);
+    return true;
+  }
+  /** 구축함이 핑이 들린 자리로 어뢰를 쏜다 */
+  sting(h: Spot): void {
+    this.stingT = STING.every;
+    this.eels.push({ id: this.next++, x: h.x, y: -5, z: h.z, yaw: yawOf(h, this.me), t: 0, lure: null, tried: null });
+    this.events.push({ t: 'hostile', yaw: yawOf(this.me, h) });
+    if (!this.quarters.on) this.battle();
+  }
+  /** 적과 처음 맞닥뜨렸거나 맞았다 */
+  private battle(): void {
+    if (this.quarters.call(this.time)) this.events.push({ t: 'quarters' });
+  }
+  private chase(dt: number): void {
+    const { me } = this;
+    this.eels = this.eels.filter((e) => {
+      e.t += dt;
+      const p = this.puppets.at(-1);
+      if (p && !e.lure && e.tried !== p && flat(p, e) < STING.lure) {
+        e.tried = p;
+        if (this.rng() < STING.sure) {
+          e.lure = p;
+          this.events.push({ t: 'lured' });
+        }
+      }
+      const to = e.lure ?? { x: me.x, y: -me.y, z: me.z };
+      e.yaw = swing(e.yaw, yawOf(e, to), STING.turn * dt);
+      Object.assign(e, ahead(e, e.yaw, STING.speed * dt));
+      // 깊이를 따라오는 것은 느리다. 긴급 잠항으로 떨쳐 낼 수 있다.
+      e.y += clamp(to.y - e.y, -STING.sink * dt, STING.sink * dt);
+      if (e.t > STING.life) return false;
+      if (Math.hypot(e.x - to.x, e.y - to.y, e.z - to.z) > STING.r) return true;
+      const at = { x: e.x, y: e.y, z: e.z };
+      this.events.push({ t: 'boom', at });
+      if (e.lure) return false;
+      this.hp = Math.max(0, this.hp - STING.damage);
+      this.events.push({ t: 'hurt', at, by: 'torp' });
+      this.battle();
+      return false;
+    });
+  }
+
   step(dt: number): void {
     if (this.over) return;
     this.time += dt;
     this.fireT = Math.max(0, this.fireT - dt);
     this.puppetT = Math.max(0, this.puppetT - dt);
     this.alarmT = Math.max(0, this.alarmT - dt);
+    this.pingT = Math.max(0, this.pingT - dt);
+    this.quarters.step(dt);
+    this.exposed = Math.max(0, this.exposed - dt);
+    this.stingT = Math.max(0, this.stingT - dt);
+    if (this.wave >= 0 && (this.wave += SONAR.wave * dt) > SONAR.range * 1.1) this.wave = -1;
+    if (this.echoes.step(dt).some((e: Echo) => e.kind !== 'rock')) this.events.push({ t: 'echo' });
     this.sail(dt);
     this.press(dt);
     let gain = 0;
@@ -214,6 +328,7 @@ export class Route implements NavalRules {
     this.gauge(gain, dt);
     this.rain(dt);
     this.run(dt);
+    this.chase(dt);
     this.puppets = this.puppets.filter((p) => (p.t += dt) < PUPPET.life);
     if (this.hp <= 0 && !this.failed) this.lose('hull');
     if (!this.failed) this.route(dt);
@@ -341,6 +456,7 @@ export class Route implements NavalRules {
     const to = lure ? at : ahead(me, me.yaw, me.v * 3);
     for (let i = 0; i < RAIN.n; i++) this.charges.push({ x: to.x + (this.rng() - 0.5) * 84, y: 6, z: to.z + (this.rng() - 0.5) * 84, deep: me.y + (this.rng() - 0.5) * 26, wait: 0.9 + i * RAIN.gap });
     this.events.push({ t: 'caught', by: h });
+    if (!this.quarters.on) this.battle();
   }
   private rain(dt: number): void {
     this.charges = this.charges.filter((c) => {
@@ -357,6 +473,7 @@ export class Route implements NavalRules {
       if (dist < RAIN.r) {
         this.hp = Math.max(0, this.hp - RAIN.damage * (1 - dist / RAIN.r));
         this.events.push({ t: 'hurt', at, by: 'charge' });
+        this.battle();
       }
       return false;
     });
@@ -428,25 +545,28 @@ export class Route implements NavalRules {
     Object.assign(this.me, { x: p === 'identify' ? GOAL.boss.x : 0, z: at, yaw: 0, y: p === 'depart' ? WHALE.start : 140 });
     if (p === 'identify') this.me.lever = 0.3;
     this.charges = [];
+    this.eels = [];
     this.detect = 0;
     this.enter(p);
     return true;
   }
   /** 어뢰를 채우고 가장 가까운 구축함 쪽으로 겨눈다 */
   ready(): boolean {
-    this.fireT = this.puppetT = this.crash.reload = 0;
+    this.fireT = this.puppetT = this.crash.reload = this.pingT = 0;
     const h = this.active.sort((a, b) => flat(a, this.me) - flat(b, this.me))[0];
     if (h) this.aim.yaw = yawOf(this.me, h);
     return !!h;
   }
-  blips(range = 900): { a: number; k: number; kind: 'foe' | 'buoy' | 'boss' | 'torp'; conf: number }[] {
+  /** 원형 화면의 점. 스크루 소리로 듣는 적함·적 어뢰·전략잠수함은 방위만 안다(k 없음). 거리는 능동 소나의 반향으로 안다. */
+  blips(range = 900): { a: number; k: number | null; kind: 'foe' | 'buoy' | 'boss' | 'torp' | 'eel'; conf: number }[] {
     const { me } = this;
-    const dot = (p: Spot, kind: 'foe' | 'buoy' | 'boss' | 'torp', conf = 1) => ({ a: relative(me, me.yaw, p), k: Math.min(1, flat(p, me) / range), kind, conf });
+    const dot = (p: Spot, kind: 'foe' | 'buoy' | 'boss' | 'torp' | 'eel', conf = 1) => ({ a: relative(me, me.yaw, p), k: kind === 'buoy' || kind === 'torp' ? Math.min(1, flat(p, me) / range) : null, kind, conf });
     return [
       ...this.active.filter((h) => flat(h, me) < range * 1.25).map((h) => dot(h, 'foe', h.state === 'hunt' ? 1 : 0.8)),
       ...this.buoys.filter((b) => flat(b, me) < range).map((b) => dot(b, 'buoy')),
       ...(flat(GOAL.boss, me) < range ? [dot(GOAL.boss, 'boss')] : []),
       ...this.fish.map((f) => dot(f, 'torp')),
+      ...this.eels.filter((e) => !e.lure).map((e) => dot(e, 'eel')),
     ];
   }
   record(): Record<string, number> {

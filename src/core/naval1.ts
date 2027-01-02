@@ -1,6 +1,6 @@
 import { gap, unit } from './flight';
 import { clamp, dirFromAngles, wrapAngle, type Rng, type Vec3 } from './math';
-import { ahead, Body, flat, relative, swing, yawOf, type NavalRules } from './navalop';
+import { ahead, Body, flat, Quarters, relative, swing, yawOf, type NavalRules } from './navalop';
 
 /** 제1막 「해협 돌파」의 국면 */
 export const STRAIT_PHASES = ['sweep', 'boats', 'frigates', 'flag', 'clear'] as const;
@@ -13,16 +13,19 @@ export const DAWN = {
   /** 함교의 눈높이와, 뱃머리에서 포탑까지 */
   eye: 21, gun: 47, muzzle: 8.6,
 } as const;
-/** 주포: 탄속, 사거리, 장전(초), 흩어짐(m), 직격과 근접 신관의 피해, 신관이 터지는 여유 거리, 조준선이 표적의 거리를 잡아 주는 각 */
-export const DECK_GUN = { speed: 430, min: 220, max: 3000, reload: 1.35, spread: 5, hit: 44, near: 20, fuse: 15, lay: 0.13 } as const;
+/** 주포: 탄속, 사거리, 장전(초), 흩어짐(m), 포탄 하나의 직격과 근접 신관의 피해, 신관이 터지는 여유 거리, 조준선이 표적의 거리를 잡아 주는 각.
+ *  guns·gap·fan: 한 번에 쏘는 포문 수, 포문 사이의 간격(초), 탄착이 옆으로 벌어지는 폭(m). loose: 빈 바다로 쏠 때의 폭 */
+export const DECK_GUN = { speed: 430, min: 220, max: 3000, reload: 1.35, spread: 5, hit: 20, near: 10, fuse: 15, lay: 0.13, guns: 3, gap: 0.17, fan: 8, loose: 70 } as const;
 /** 대함·대공 겸용 미사일: 쏘아 올리는 시간(초), 순항 빠르기와 높이, 락온에 걸리는 시간과 각, 연달아 쏠 때 남는 락온 */
 export const VLS = { ammo: 14, rise: 1.15, climb: 78, speed: 235, low: 9, turn: 2.6, lock: 1.5, cone: 0.17, keep: 0.62, gap: 0.55, damage: 130, blast: 16, range: 3400 } as const;
-/** 근접포: 저절로 쏘는 거리와 손으로 쏘는 거리·각, 초당 격추 확률량, 탄약과 과열 */
-export const CIWS = { ammo: 900, rate: 60, auto: 620, manual: 1000, cone: 0.075, work: 0.4, hand: 1.15, heat: 0.21, cool: 0.24, ready: 0.35 } as const;
+/** 근접포: 저절로 쏘는 거리와 손으로 쏘는 거리·각, 초당 격추 확률량, 탄약과 과열. shell: 적 포탄을 끊어 쏘는 거리 */
+export const CIWS = { shell: 320, ammo: 900, rate: 60, auto: 620, manual: 1000, cone: 0.075, work: 0.4, hand: 1.15, heat: 0.21, cool: 0.24, ready: 0.35 } as const;
 /** 채프: 수, 다시 뿌리기까지, 떠 있는 시간, 가장 잘 듣는 거리와 그 확률 */
 export const CHAFF = { ammo: 7, reload: 2.4, life: 5, near: 170, far: 900, sure: 0.88, weak: 0.3 } as const;
 /** 적의 대함 미사일 */
-export const CROW = { speed: 150, low: 7, damage: 19, holes: 1, reach: 16, terminal: 900 } as const;
+export const CROW = { speed: 150, low: 7, damage: 19, holes: 1, fires: 1, reach: 16, terminal: 900 } as const;
+/** 응급수리: 횟수, 다시 나서기까지, 걸리는 시간(초), 그동안 1초에 퍼내는 물과 되살리는 선체 */
+export const REPAIR = { ammo: 3, reload: 16, sec: 3, pump: 0.09, hull: 2.5 } as const;
 
 export type FoeKind = 'boat' | 'frigate' | 'flag';
 interface FoeSpec {
@@ -52,7 +55,7 @@ export const WAVES: Readonly<Record<'boats' | 'frigates' | 'flag', readonly (rea
   flag: [['flag', 0.05, 3000], ['boat', 0.62, 2500], ['boat', -0.55, 2600]],
 };
 /** 파도를 넘길 때마다 채워 주는 탄 */
-export const RELOAD = { missiles: 5, chaff: 2, rounds: 320, hp: 8 } as const;
+export const RELOAD = { missiles: 5, chaff: 2, rounds: 320, hp: 8, repairs: 1 } as const;
 /** 레이더가 처음 한 바퀴 도는 시간 */
 export const SWEEP = 5.5;
 
@@ -101,6 +104,14 @@ export interface Crow extends Shell {
   /** 이미 겪은 채프 */
   tried: number;
 }
+/** 날아오는 적 포탄 */
+export interface Rain extends Shell {
+  id: number;
+  from: Vec3;
+  sec: number;
+  range: number;
+  worn: number;
+}
 export interface Track {
   id: number;
   at: 'ship' | 'crow';
@@ -108,13 +119,16 @@ export interface Track {
 export type StraitEvent =
   | { t: 'phase'; phase: StraitPhase }
   | { t: 'contact'; foe: Foe }
-  | { t: 'gun'; at: Vec3; sec: number }
+  | { t: 'quarters'; why: 'contact' | 'hit' }
+  /** no: 몇 번째 포문인지 */
+  | { t: 'gun'; at: Vec3; sec: number; no: number }
+  | { t: 'foegun'; foe: Foe }
   | { t: 'splash'; at: Vec3 }
   | { t: 'burst'; at: Vec3; foe: Foe; direct: boolean }
   | { t: 'beep'; full: boolean }
   | { t: 'locked'; name: string }
   | { t: 'launch'; at: Vec3 }
-  | { t: 'dry'; what: 'gun' | 'missile' | 'chaff' | 'ciws' }
+  | { t: 'dry'; what: 'gun' | 'missile' | 'chaff' | 'ciws' | 'repair' }
   | { t: 'hit'; foe: Foe; at: Vec3 }
   | { t: 'stopped'; at: Vec3; foe: Foe }
   | { t: 'sunk'; foe: Foe; left: number }
@@ -124,6 +138,9 @@ export type StraitEvent =
   | { t: 'decoyed'; at: Vec3 }
   | { t: 'hurt'; at: Vec3; by: 'missile' | 'gun' }
   | { t: 'near'; at: Vec3 }
+  | { t: 'shelldown'; at: Vec3 }
+  | { t: 'repair'; left: number }
+  | { t: 'mended' }
   | { t: 'hot' }
   | { t: 'supply' }
   | { t: 'done' }
@@ -151,6 +168,14 @@ export class Strait implements NavalRules {
   shells: Shell[] = [];
   shots: Shot[] = [];
   crows: Crow[] = [];
+  rain: Rain[] = [];
+  readonly quarters = new Quarters();
+  /** 일제사격에서 아직 나가지 않은 포문과 다음 포문까지 */
+  readonly salvo = { left: 0, t: 0 };
+  repairs: number = REPAIR.ammo;
+  /** 다시 수리하기까지, 지금 하는 수리가 끝나기까지 */
+  repairT = 0;
+  mendT = 0;
   /** 채프 구름 */
   clouds: (Vec3 & { t: number; no: number })[] = [];
   gunT = 0;
@@ -166,7 +191,7 @@ export class Strait implements NavalRules {
   private next = 1;
   private beepT = 0;
   private restT = 0;
-  readonly tally = { fired: 0, hits: 0, missiles: 0, struck: 0, sunk: 0, downed: 0, decoyed: 0, hurt: 0 };
+  readonly tally = { fired: 0, hits: 0, missiles: 0, struck: 0, sunk: 0, downed: 0, decoyed: 0, hurt: 0, repairs: 0 };
 
   constructor(private readonly rng: Rng) {}
 
@@ -221,19 +246,30 @@ export class Strait implements NavalRules {
     const dist = flat(at, this.gun());
     return { x: at.x, y: 0, z: at.z, sec: lay(dist, DAWN.muzzle).sec, id: near ? this.focus!.id : null, dist };
   }
+  /** 일제사격. 첫 포문은 바로, 나머지는 잇따라 나간다. */
   fire(): boolean {
     if (this.over || this.gunT > 0) return false;
+    this.gunT = DECK_GUN.reload;
+    Object.assign(this.salvo, { left: DECK_GUN.guns, t: 0 });
+    this.volley(0);
+    return true;
+  }
+  private volley(dt: number): void {
+    const { salvo } = this;
+    for (salvo.t -= dt; salvo.left && salvo.t <= 0; salvo.t += DECK_GUN.gap) this.shoot(DECK_GUN.guns - salvo.left--);
+  }
+  /** no번 포문 하나. 포문마다 지금의 조준으로 다시 겨눈다. */
+  private shoot(no: number): void {
     const s = this.solution();
     const from = this.gun();
-    const to = { x: s.x + (this.rng() - 0.5) * DECK_GUN.spread * 2, z: s.z + (this.rng() - 0.5) * DECK_GUN.spread * 2 };
+    const wide = ahead({ x: 0, z: 0 }, yawOf(from, s) + Math.PI / 2, (no % 2 ? -1 : 1) * Math.ceil(no / 2) * (s.id ? DECK_GUN.fan : DECK_GUN.loose));
+    const to = { x: s.x + wide.x + (this.rng() - 0.5) * DECK_GUN.spread * 2, z: s.z + wide.z + (this.rng() - 0.5) * DECK_GUN.spread * 2 };
     // 배를 노릴 때는 물낯이 아니라 선체를 겨눈다
     const { pitch } = lay(flat(from, to), from.y - (s.id ? 5 : 0));
     const d = dirFromAngles(yawOf(from, to), pitch);
     this.shells.push({ ...from, vx: d.x * DECK_GUN.speed, vy: d.y * DECK_GUN.speed, vz: d.z * DECK_GUN.speed, t: 0 });
-    this.gunT = DECK_GUN.reload;
     this.tally.fired++;
-    this.events.push({ t: 'gun', at: from, sec: s.sec });
-    return true;
+    this.events.push({ t: 'gun', at: from, sec: s.sec, no });
   }
 
   /* ---------- 락온과 미사일 ---------- */
@@ -337,9 +373,17 @@ export class Strait implements NavalRules {
     ciws.firing = false;
     const hand = ciws.mode === 'manual';
     const can = !ciws.hot && ciws.ammo > 0;
+    let rate: number = CIWS.rate;
     if (can && (!hand || this.trigger)) {
       const near = crows.filter((c) => !c.lure && (hand ? this.off(c) < CIWS.cone && flat(c, me) < CIWS.manual : flat(c, me) < CIWS.auto)).sort((a, b) => flat(a, me) - flat(b, me))[0];
-      ciws.firing = hand || !!near;
+      // 미사일이 없으면 떨어지는 적 포탄을 짧게 끊어 쏜다
+      const shell = near || hand ? null : this.rain.find((r) => flat(r, me) < CIWS.shell);
+      if (shell) {
+        ciws.target = shell.id;
+        shell.worn = Math.min(1, shell.worn + dt * 2);
+        rate /= 5;
+      }
+      ciws.firing = hand || !!near || !!shell;
       if (near) {
         ciws.target = near.id;
         near.worn += (hand ? CIWS.hand : CIWS.work) * dt;
@@ -347,7 +391,7 @@ export class Strait implements NavalRules {
       }
     }
     if (ciws.firing) {
-      ciws.ammo = Math.max(0, ciws.ammo - CIWS.rate * dt);
+      ciws.ammo = Math.max(0, ciws.ammo - rate * dt);
       ciws.heat = Math.min(1, ciws.heat + CIWS.heat * dt);
       if (!ciws.ammo) this.events.push({ t: 'dry', what: 'ciws' });
       if (ciws.heat >= 1) {
@@ -365,12 +409,50 @@ export class Strait implements NavalRules {
     this.events.push({ t: 'splashed', at: { x: c.x, y: c.y, z: c.z }, by });
   }
 
+  /** 근접포가 지금 쏘는 것 */
+  get prey(): Crow | Rain | null {
+    return [...this.crows, ...this.rain].find((c) => c.id === this.ciws.target) ?? null;
+  }
+
+  /* ---------- 전투배치와 응급수리 ---------- */
+  private alarm(why: 'contact' | 'hit'): void {
+    if (this.quarters.call(this.time)) this.events.push({ t: 'quarters', why });
+  }
+  /** 응급수리반을 보낸다: 불을 끄고 물을 퍼내고 구멍을 막는다 */
+  repair(): boolean {
+    if (this.over || this.repairT > 0 || !this.body.broken) return false;
+    if (!this.repairs) {
+      this.events.push({ t: 'dry', what: 'repair' });
+      return false;
+    }
+    this.repairs--;
+    this.tally.repairs++;
+    this.repairT = REPAIR.reload;
+    this.mendT = REPAIR.sec;
+    this.events.push({ t: 'repair', left: this.repairs });
+    return true;
+  }
+  private mend(dt: number): void {
+    const { body } = this;
+    this.repairT = Math.max(0, this.repairT - dt);
+    if (this.mendT <= 0) return;
+    body.flood = Math.max(0, body.flood - REPAIR.pump * dt);
+    body.hp = Math.min(100, body.hp + REPAIR.hull * dt);
+    if ((this.mendT -= dt) > 0) return;
+    body.fires = [];
+    body.leaks = [];
+    this.events.push({ t: 'mended' });
+  }
+
   /* ---------- 파도 ---------- */
   private enter(phase: StraitPhase): void {
     this.phase = phase;
     this.restT = 0;
     this.events.push({ t: 'phase', phase });
-    if (phase === 'clear') return void this.events.push({ t: 'done' });
+    if (phase === 'clear') {
+      this.quarters.stand();
+      return void this.events.push({ t: 'done' });
+    }
     if (phase === 'sweep') return;
     for (const [kind, slot, d] of WAVES[phase]) this.spawn(kind, slot, d);
   }
@@ -380,6 +462,7 @@ export class Strait implements NavalRules {
     const f: Foe = { id: this.next++, kind, name: kind === 'flag' ? s.name : `${s.name} ${this.foes.filter((o) => o.kind === kind).length + 1}`, x: at.x, y: 0, z: at.z, yaw: Math.PI + slot, speed: s.speed, vx: 0, vz: 0, hp: s.hp, max: s.hp, state: 'up', t: 0, fire: 0, slot, dir: slot >= 0 ? -1 : 1, shootT: 3 + this.rng() * 5, gunT: 4 + this.rng() * 3, guardT: 0 };
     this.foes.push(f);
     this.events.push({ t: 'contact', foe: f });
+    if (!this.quarters.on) this.alarm('contact');
     return f;
   }
 
@@ -390,13 +473,17 @@ export class Strait implements NavalRules {
     this.vlsT = Math.max(0, this.vlsT - dt);
     this.chaffT = Math.max(0, this.chaffT - dt);
     this.sail(dt);
+    this.volley(dt);
     for (const f of this.foes) this.crew(f, dt);
     this.fly(dt);
     this.clouds = this.clouds.filter((c) => (c.t += dt) < CHAFF.life);
     this.jamAll();
     this.come(dt);
+    this.pour(dt);
     this.guns(dt);
     this.lockOn(dt);
+    this.quarters.step(dt);
+    this.mend(dt);
     this.body.step(dt);
     if (this.body.lost) {
       this.failed = this.body.lost;
@@ -415,6 +502,7 @@ export class Strait implements NavalRules {
       this.chaffs = Math.min(CHAFF.ammo, this.chaffs + RELOAD.chaff);
       this.ciws.ammo = Math.min(CIWS.ammo, this.ciws.ammo + RELOAD.rounds);
       this.body.hp = Math.min(100, this.body.hp + RELOAD.hp);
+      this.repairs = Math.min(REPAIR.ammo, this.repairs + RELOAD.repairs);
       this.events.push({ t: 'supply' });
     }
     this.enter(to);
@@ -457,19 +545,35 @@ export class Strait implements NavalRules {
     }
     if (s.gun && range < 2600 && (f.gunT -= dt) <= 0) {
       f.gunT = s.gun * (0.8 + this.rng() * 0.4);
-      this.shelled(range);
+      const from = { x: f.x, y: 11, z: f.z };
+      this.rain.push({ id: this.next++, from, ...from, vx: 0, vy: 0, vz: 0, t: 0, sec: range / DECK_GUN.speed, range, worn: 0 });
+      this.events.push({ t: 'foegun', foe: f });
     }
   }
-  /** 적 함포: 키를 꺾고 있으면 덜 맞는다 */
-  private shelled(range: number): void {
+  /** 적 포탄이 포물선을 그리며 떨어진다 */
+  private pour(dt: number): void {
+    const { me } = this;
+    this.rain = this.rain.filter((r) => {
+      const k = (r.t += dt) / r.sec;
+      if (k >= 1) return void this.shelled(r);
+      const arch = (G * r.sec * r.sec) / 2;
+      Object.assign(r, { vx: (me.x - r.from.x) / r.sec, vy: (arch * (1 - 2 * k)) / r.sec, vz: (me.z - r.from.z) / r.sec });
+      Object.assign(r, { x: r.from.x + r.vx * r.t, y: r.from.y + arch * k * (1 - k), z: r.from.z + r.vz * r.t });
+      return true;
+    });
+  }
+  /** 적 함포의 탄착: 키를 꺾고 있으면 덜 맞고, 근접포가 갉은 만큼 공중에서 터진다 */
+  private shelled(r: Rain): void {
     const { me } = this;
     const dodge = Math.abs(me.helm) > 0.4 ? 0.4 : 1;
-    const hit = this.rng() < (range < 1500 ? 0.34 : 0.2) * dodge;
+    const hit = this.rng() < (r.range < 1500 ? 0.34 : 0.2) * dodge;
+    if (hit && this.rng() < r.worn * 0.3) return void this.events.push({ t: 'shelldown', at: { x: r.x, y: Math.max(20, r.y), z: r.z } });
     const p = ahead(me, me.yaw + this.rng() * 6.28, hit ? 8 : 45 + this.rng() * 40);
     if (!hit) return void this.events.push({ t: 'near', at: { x: p.x, y: 0, z: p.z } });
     this.body.hit(3);
     this.tally.hurt++;
     this.events.push({ t: 'hurt', at: { x: p.x, y: 9, z: p.z }, by: 'gun' });
+    this.alarm('hit');
   }
   /** 적 미사일 한 발. i: 한꺼번에 쏠 때의 차례 */
   sting(f: Foe, i = 0): Crow {
@@ -501,9 +605,10 @@ export class Strait implements NavalRules {
         this.events.push({ t: 'splash', at });
         continue;
       }
-      this.body.hit(CROW.damage, CROW.holes);
+      this.body.hit(CROW.damage, CROW.holes, CROW.fires);
       this.tally.hurt++;
       this.events.push({ t: 'hurt', at, by: 'missile' });
+      this.alarm('hit');
     }
   }
   /** 우리 포탄과 미사일 */
@@ -606,6 +711,7 @@ export class Strait implements NavalRules {
     if (!p || this.over) return false;
     this.foes = [];
     this.crows = [];
+    this.rain = [];
     this.shells = [];
     this.shots = [];
     if (p === 'clear') this.tally.sunk = Math.max(this.tally.sunk, 9);
@@ -630,6 +736,6 @@ export class Strait implements NavalRules {
   }
   record(): Record<string, number> {
     const { fired, hits, ...t } = this.tally;
-    return { sec: this.time, ...t, fired, accuracy: fired ? hits / fired : 0, hp: Math.ceil(this.hp), flood: Math.round(this.body.flood * 100) };
+    return { sec: this.time, ...t, fired, accuracy: fired ? hits / fired : 0, hp: Math.ceil(this.hp), flood: Math.round(this.body.flood * 100), fires: this.body.fires.length };
   }
 }

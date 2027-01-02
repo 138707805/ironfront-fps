@@ -203,7 +203,7 @@ export class MountainUi {
     this.heat.classList.toggle('raw', !post);
     if (!r) return;
     if (motion.vulnerable) {
-      // 하는 일의 갈래마다 네 칸의 이름이 다르다: 폭탄 설치는 무릎·거치·결선·점등, 무력화는 패널·절단·분리·확인
+      // 하는 일의 갈래마다 네 칸의 이름이 다르다: 폭탄은 무릎·거치·결선·점등, 해킹은 단말·케이블·해킹·접속, 대공 진지는 덮개·레버·신관·차단 (core/plantmotion)
       workSteps(motion).forEach((c, i) => (this.steps.children[i]!.className = c));
       const names = workNames(motion.kind);
       names.forEach((name, i) => text(this.steps.children[i] as HTMLElement, name));

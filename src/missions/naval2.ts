@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SEA_NOON } from '../core/environment';
 import { clamp, type Rng } from '../core/math';
-import { ACTIVE, CONTACT, Escort, type EscortEvent } from '../core/naval2';
+import { ACTIVE, CONTACT, Escort, ROCKET, TELEGRAPH, type EscortEvent } from '../core/naval2';
 import { bearingOf, far, flat, relative, yawOf } from '../core/navalop';
 import { setAir } from '../view/atmosphere';
 import type { SeaView } from '../view/missions/navalsea';
@@ -33,7 +33,7 @@ export class EscortFront extends NavalFront<Escort, SeaView> {
     this.idle = -1.2;
     this.fov = CHASE.fov;
     this.radio.say('escort');
-    this.kit.ui.say(this.game.input.touch ? '왼쪽 스틱으로 배를 몰고, [헬기]로 접촉을 확인하세요' : 'W S 속력 · A D 키 · T 헬기로 접촉을 확인하세요', 0, 5);
+    this.kit.ui.say(this.game.input.touch ? '왼쪽 단추로 속력과 키를 잡고, [헬기]로 접촉을 확인하세요' : 'W S 속력 단계 · A D 키 · T 헬기로 접촉을 확인하세요', 0, 5);
   }
 
   protected control(g: Escort, dt: number): void {
@@ -43,12 +43,18 @@ export class EscortFront extends NavalFront<Escort, SeaView> {
     const { contact } = g;
     this.settleAim(g.me.yaw - (contact ? clamp(relative(g.me, g.me.yaw, contact.at), -0.75, 0.75) : 0), CHASE.pitch, dt);
     state.pitch = clamp(state.pitch, -0.7, 0.12);
-    g.steer(state.mx, g.me.lever + (state.mz * dt) / LEVER);
+    g.aim.yaw = state.yaw;
+    // 터치 단추도 같은 글쇠를 누른다
+    g.helm(Number(this.held('KeyD', 'ArrowRight')) - Number(this.held('KeyA', 'ArrowLeft')));
+    const step = Number(taps.has('KeyW') || taps.has('ArrowUp')) - Number(taps.has('KeyS') || taps.has('ArrowDown'));
+    if (step) g.telegraph(g.order + step);
     if (taps.has('KeyQ')) this.listen(g);
     if (taps.has('KeyR')) this.ping(g);
     if (taps.has('KeyE')) this.attack(g);
     if (taps.has('KeyT')) this.helo(g);
     if (taps.has('KeyF')) g.decoy();
+    if (taps.has('Space')) this.rocket(g);
+    if (taps.has('KeyC')) this.evade(g);
   }
   private listen(g: Escort): boolean {
     if (g.mode === 'passive') this.kit.ui.say('이미 수동 소나로 듣고 있습니다', g.time, 1.2);
@@ -71,10 +77,21 @@ export class EscortFront extends NavalFront<Escort, SeaView> {
     return ok;
   }
 
+  private rocket(g: Escort): boolean {
+    const ok = g.rocket();
+    if (!ok && g.rockets) this.kit.ui.warn(g.rocketT > 0 ? `대잠 로켓 장전 ${Math.ceil(g.rocketT)}초` : g.incoming || g.contact ? `로켓 사거리 ${far(ROCKET.range)} 밖이거나 위치가 흐립니다` : '노릴 어뢰나 접촉이 없습니다', g.time, 1.2);
+    return ok;
+  }
+  private evade(g: Escort): boolean {
+    const ok = g.evade();
+    if (!ok) this.kit.ui.warn(g.convoy.evade ? '선단이 이미 회피 중입니다' : `선단 회피 대기 ${Math.ceil(g.convoy.wait)}초`, g.time, 1.2);
+    return ok;
+  }
+
   protected hum(g: Escort, dt: number): void {
     const { sound, fx } = this.game;
     const { me, helo, danger } = g;
-    sound.engine(0.24 + (me.v / 16) * 0.5, 0.4);
+    sound.engine(0.24 + (Math.abs(me.v) / 16) * 0.5, 0.4);
     sound.depths(g.mode === 'passive' ? 0.75 : 0.3, g.hush);
     sound.chopper(helo.step === 'deck' ? 0 : clamp(1 - flat(helo, me) / 700, 0.12, 0.8));
     const near = danger ? clamp(1 - danger.dist / 900, 0, 1) : g.contact ? g.contact.conf * 0.22 : 0;
@@ -102,8 +119,36 @@ export class EscortFront extends NavalFront<Escort, SeaView> {
         return void radio.say('whisper', { b: deg(e.yaw) });
       case 'mode':
         return ui.say(e.mode === 'passive' ? '수동 소나 · 은신' : '능동 소나 · 위치 노출', g.time, 1.8);
+      case 'telegraph':
+        sound.order();
+        return ui.say(`속력 · ${TELEGRAPH[e.no]!.name}`, g.time, 1.2);
+      case 'quarters':
+        hud.banner('전투배치 발령', 'enemy');
+        sound.quarters();
+        return void radio.say('quarters');
+      case 'rocket':
+        sound.rocket();
+        this.flame(e.at, 0.55);
+        this.jolt(0.3);
+        ui.say(`대잠 로켓 ${e.eel ? '· 어뢰 요격' : ''} · 남은 ${g.rockets}`, g.time, 1.6);
+        return void radio.say('rocket');
+      case 'stopped':
+        this.boom({ ...e.at, y: 2 }, 2.4);
+        this.column(e.at, 2.6);
+        ui.hit(true);
+        ui.say('적 어뢰 요격', g.time, 1.8);
+        return void radio.say('stopfish');
+      case 'evade':
+        sound.siren();
+        hud.banner('선단 회피 기동', 'ally');
+        return void radio.say('evade');
+      case 'evaded':
+        ui.say(`${e.ship.name} 어뢰 회피`, g.time, 1.6);
+        return void radio.say('evaded');
       case 'ping':
         sound.sonarPing(true);
+        ui.warn(`위치 노출 ${ACTIVE.exposed}초 — 적 어뢰 주의`, g.time, 2);
+        radio.say('exposed');
         if (!e.n) return void radio.say('noping');
         sound.contact();
         return void (radio.say('ping', { r: far(e.dist) }) || ui.say(`반향 ${e.n} · ${far(e.dist)}`, g.time, 1.6));
@@ -124,7 +169,7 @@ export class EscortFront extends NavalFront<Escort, SeaView> {
       case 'deep':
         return this.burst(e.at, 2.2);
       case 'dry':
-        ui.warn({ torp: '어뢰 없음', charge: '폭뢰 없음', noise: '기만기 없음', helo: '헬기 연료 소진' }[e.what], g.time, 1.4);
+        ui.warn({ torp: '어뢰 없음', charge: '폭뢰 없음', noise: '기만기 없음', helo: '헬기 연료 소진', rocket: '대잠 로켓 없음' }[e.what], g.time, 1.4);
         return sound.dry();
       case 'nofix':
         return ui.warn('위치가 흐립니다 — 헬기나 능동 소나', g.time, 1.4);
@@ -152,7 +197,7 @@ export class EscortFront extends NavalFront<Escort, SeaView> {
         sound.chaff();
         return ui.say(`기만기 투하 · 남은 ${g.decoys}`, g.time, 1.4);
       case 'lured':
-        this.burst(e.at, 1.2);
+        ui.say('어뢰가 기만기로 꺾였습니다', g.time, 2);
         return void radio.say('lured');
       case 'dodged':
         return ui.say('어뢰 회피', g.time, 1.4);
@@ -211,7 +256,7 @@ export class EscortFront extends NavalFront<Escort, SeaView> {
   shoot(kind: string): boolean {
     const g = this.live;
     if (!g) return false;
-    const act = { torpedo: () => this.attack(g), charge: () => this.attack(g), ping: () => this.ping(g), passive: () => this.listen(g), helo: () => this.helo(g), decoy: () => g.decoy() }[kind];
+    const act = { torpedo: () => this.attack(g), charge: () => this.attack(g), ping: () => this.ping(g), passive: () => this.listen(g), helo: () => this.helo(g), decoy: () => g.decoy(), rocket: () => this.rocket(g), evade: () => this.evade(g), ...Object.fromEntries(TELEGRAPH.map(({ id }, i) => [id, () => g.telegraph(i)])) }[kind];
     return !!act && this.drain(act());
   }
   contact() {
@@ -220,8 +265,10 @@ export class EscortFront extends NavalFront<Escort, SeaView> {
     return c ? { id: c.id, name: c.name, bearing: bearingOf(yawOf(g!.me, c.at)), dist: c.ranged ? Math.round(flat(c.at, g!.me)) : null, conf: r2(c.conf), by: c.by } : null;
   }
   protected detail(g: Escort) {
-    const { me, danger, helo } = g;
+    const { me, danger, helo, quarters, convoy, incoming, station } = g;
     return {
+      telegraph: { no: g.order, ...TELEGRAPH[g.order]! }, quarters: { on: quarters.on, at: r2(quarters.at), light: r2(quarters.light) }, rocket: { left: g.rockets, wait: r2(g.rocketT), flying: g.flights.length }, decoy: { left: g.decoys, out: g.noises.length, lured: g.eels.filter((e) => e.lure).length },
+      evade: { on: convoy.evade > 0, left: r2(convoy.evade), wait: r2(convoy.wait) }, incoming: incoming && { target: incoming.name, bearing: bearingOf(yawOf(me, incoming)), gap: Math.round(incoming.gap) }, station: { x: r2(station.x), z: r2(station.z), dist: Math.round(flat(station, me)) }, echoes: g.echoes.list.filter((e) => e.wait <= 0).length,
       flood: r2(g.body.flood), speed: r2(me.v), lever: r2(me.lever), sonar: g.mode, exposed: g.exposed > 0, ping: { reload: r2(g.pingT), every: ACTIVE.reload }, contacts: [...g.contacts.values()].map((c) => ({ id: c.id, conf: r2(c.conf), by: c.by, ranged: c.ranged })),
       torpedoes: g.torps, charges: g.racks, decoys: g.decoys, helo: { step: helo.step, trips: helo.trips }, convoy: { afloat: g.afloat.length, of: g.ships.length }, subs: g.subs.map((s) => ({ id: s.id, name: s.name, state: s.state, hp: Math.ceil(s.hp) })), threats: g.eels.filter((e) => !e.lure).length, nearest: danger ? Math.round(danger.dist) : null, tally: { ...g.tally },
     };

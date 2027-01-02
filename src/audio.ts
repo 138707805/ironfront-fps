@@ -694,6 +694,14 @@ export class Sound {
     this.hiss(o, t, 0.9, 'bandpass', [[0, 780], [0.4, 1500], [0.9, 600]], 0.5, 14, 0.1);
     if (k > 0.6) this.tone(o, t + 0.5, 0.3, 'square', [[0, 96], [0.3, 40]], 0.5, 0.003);
   }
+  /** 전투배치: 빠르게 치는 배의 종과 치솟는 경적 세 번 */
+  quarters(): void {
+    const t = this.now();
+    if (t < 0) return;
+    const o = this.out(0.34, 0, 0.45);
+    for (let i = 0; i < 10; i++) for (const [f, vol] of [[1318, 0.55], [2093, 0.24], [3520, 0.1]] as const) this.tone(o, t + i * 0.16, 0.5, 'sine', [[0, f], [0.5, f * 0.995]], vol, 0.003);
+    for (const at of [0.3, 1.15, 2]) for (const [kind, vol] of [['sawtooth', 0.3], ['square', 0.1]] as const) this.tone(o, t + at, 0.72, kind, [[0, 330], [0.6, 780], [0.72, 700]], vol, 0.05);
+  }
   /** 긴급 잠항 경보: 두 번 우는 낮은 나팔 */
   diveAlarm(): void {
     const t = this.now();

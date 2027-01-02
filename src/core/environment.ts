@@ -1,3 +1,5 @@
+import { clamp, lerp, smooth } from './math';
+
 export type EnvId = 'overcast' | 'dusk' | 'night';
 export type Rgb = readonly [number, number, number];
 
@@ -159,6 +161,18 @@ export function abyssAt(depth: number): Air {
   const mid = mix([0.18, 0.52, 0.58], [0.016, 0.075, 0.12]);
   const high = mix([0.34, 0.7, 0.72], [0.026, 0.12, 0.18]);
   return { ...ABYSS.air, hazeW: haze, haze, hazeE: haze, midW: mid, midE: mid, highW: high, highE: high, zenith: mix([0.62, 0.9, 0.88], [0.045, 0.19, 0.27]), halo: [0, 0, 0], dust: mix([0.7, 0.9, 0.94], [0.32, 0.5, 0.58]) };
+}
+/** 제3막의 시야: 이 깊이까지는 물속이 훤하고, full부터는 코앞만 보인다. fog·deep: 흐릴 때의 안개와 바닥까지 더해지는 안개 */
+export const MURK = { clear: 18, full: 55, fog: 0.0125, deep: 0.0055 } as const;
+/** 깊이(m)에서의 안개와 물빛, 빛이 남은 비율 dim, 윤곽이 겨우 남는 거리 sight(m) */
+export function murkAt(depth: number): { fog: number; dim: number; sight: number; air: Air } {
+  const k = smooth(MURK.clear, MURK.full, depth);
+  const deep = clamp(depth / 260, 0, 1);
+  const fog = lerp(ABYSS.fog, MURK.fog + deep * MURK.deep, k);
+  const dim = 1 - k * (0.26 + 0.42 * deep);
+  const air = abyssAt(depth);
+  for (const c of ['hazeW', 'haze', 'hazeE', 'midW', 'midE', 'highW', 'highE', 'zenith', 'dust'] as const) air[c] = [air[c][0] * dim, air[c][1] * dim, air[c][2] * dim];
+  return { fog, dim, sight: 1.73 / fog, air };
 }
 /** 제9막: 비상등과 작업등뿐인 땅 밑. 지붕이 해를 막아 하늘빛만 줄이면 어두워진다. */
 export const UNDERGROUND: Environment = {

@@ -1,13 +1,14 @@
 import * as THREE from 'three';
+import { ABYSS } from '../../core/environment';
 import { mulberry32, type Vec3 } from '../../core/math';
-import { DEPTH, GOAL, type Route } from '../../core/naval3';
+import { bedAt, DEPTH, GOAL, SONAR, type Route } from '../../core/naval3';
 import { CROWN, type Last } from '../../core/naval4';
 import { ahead, type Spot } from '../../core/navalop';
 import { hullMaterial } from '../../render/pbr';
 import { AIR, AIR_GLSL, HAZE_GLSL } from '../atmosphere';
 import { GeoBuilder, NOISE_GLSL } from '../build';
 import { inst, Lights, m4, pos, pose, quat, size } from '../glow';
-import { BED, bedAt, bedGeo, buoyGeo, chargeGeo, decoyGeo, frigateGeo, HATCH, rockGeo, screwGeo, subGeo, torpedoGeo } from '../navalgeo';
+import { BED, bedGeo, buoyGeo, chargeGeo, decoyGeo, frigateGeo, HATCH, rockGeo, screwGeo, subGeo, torpedoGeo } from '../navalgeo';
 import { Trails } from '../trails';
 
 const SEED = 4107;
@@ -33,18 +34,18 @@ function surfaceMaterial(time: { value: number }): THREE.ShaderMaterial {
   });
 }
 /** 수면에서 비스듬히 내려오는 빛줄기 */
-function rayMaterial(time: { value: number }): THREE.ShaderMaterial {
+function rayMaterial(time: { value: number }, dim: { value: number }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uTime: time, uAir: AIR },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uTime: time, uAir: AIR, uDim: dim },
     vertexShader: /* glsl */ `
       ${AIR_GLSL}
-      attribute vec4 aRay; uniform float uTime; varying vec2 vUv; varying float vK;
+      attribute vec4 aRay; uniform float uTime; uniform float uDim; varying vec2 vUv; varying float vK;
       void main() {
         // 카메라를 따라 접히는 칸 안에 흩어 놓는다
         vec2 c = mod(aRay.xy - cameraPosition.xz + 210.0, 420.0) - 210.0;
         vUv = uv;
         float r = length(c);
-        vK = smoothstep(210.0, 120.0, r) * smoothstep(14.0, 60.0, r) * (0.55 + 0.45 * sin(uTime * 0.5 + aRay.w * 6.28)) * smoothstep(-190.0, -20.0, cameraPosition.y);
+        vK = smoothstep(210.0, 120.0, r) * smoothstep(14.0, 60.0, r) * (0.55 + 0.45 * sin(uTime * 0.5 + aRay.w * 6.28)) * smoothstep(-190.0, -20.0, cameraPosition.y) * uDim;
         vec2 side = normalize(vec2(-c.y, c.x) + 1e-3);
         float down = 1.0 - uv.y;
         vec3 p = vec3(c.x + cameraPosition.x, -down * 170.0, c.y + cameraPosition.z);
@@ -89,7 +90,7 @@ function layerMaterial(time: { value: number }): THREE.ShaderMaterial {
         vec3 ray = vP - cameraPosition;
         float d = length(ray);
         float band = sNoise(vP.xz * vec2(0.03, 0.008) + uTime * 0.09) * 0.6 + sNoise(vP.xz * vec2(0.09, 0.03) - uTime * 0.13) * 0.4;
-        gl_FragColor = vec4(AIR_HIGH_W + vec3(0.03, 0.12, 0.13), smoothstep(0.4, 0.8, band) * 0.36 * smoothstep(330.0, 60.0, d) * smoothstep(6.0, 40.0, d));
+        gl_FragColor = vec4(AIR_HIGH_W + vec3(0.03, 0.12, 0.13), smoothstep(0.4, 0.8, band) * 0.36 * smoothstep(330.0, 60.0, d) * smoothstep(6.0, 40.0, d) * (1.0 - hazeAmount(ray)));
       }`,
   });
 }
@@ -130,6 +131,10 @@ export class DeepView {
   private readonly glow: (Vec3 & { s: number })[] = [];
   private readonly alive = new Set<number>();
   private readonly all: THREE.InstancedMesh[];
+  /** 빛을 받는 것들과 제 색. 깊이 내려가면 함께 어두워진다. */
+  private readonly solids: (readonly [THREE.MeshStandardMaterial | THREE.MeshLambertMaterial, THREE.Color])[];
+  private readonly rays = { value: 1 };
+  private fog: number = ABYSS.fog;
 
   constructor(private readonly time: { value: number }, mobile: boolean) {
     const { group } = this;
@@ -140,11 +145,13 @@ export class DeepView {
     this.surface = new THREE.Mesh(flatSheet, surfaceMaterial(time));
     this.layer = new THREE.Mesh(flatSheet, layerMaterial(time));
     this.layer.renderOrder = 1;
-    const bed = new THREE.Mesh(mobile ? bedGeo(34, 56) : bedGeo(52, 84), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const [ground, stone] = [new THREE.MeshLambertMaterial({ vertexColors: true }), new THREE.MeshLambertMaterial({ color: 0x55645f })];
+    this.solids = [hull, plain, ground, stone].map((m) => [m, m.color.clone()] as const);
+    const bed = new THREE.Mesh(mobile ? bedGeo(34, 56) : bedGeo(52, 84), ground);
     // 바위: 바닥에 반쯤 묻힌다
     const rng = mulberry32(SEED);
     const n = mobile ? 70 : 130;
-    const rocks = inst(rockGeo(), new THREE.MeshLambertMaterial({ color: 0x55645f }), n, group);
+    const rocks = inst(rockGeo(), stone, n, group);
     for (let i = 0; i < n; i++) {
       const [x, z, s] = [(rng() - 0.5) * BED.half * 1.7, BED.z0 + rng() * (BED.z1 - BED.z0), 5 + rng() ** 2 * 26];
       rocks.setMatrixAt(i, m4.compose(pos.set(x, bedAt(x, z) + s * 0.15, z), quat.setFromAxisAngle(size.set(0, 1, 0), rng() * 6.28), size.set(s * (0.8 + rng() * 0.6), s, s * (0.8 + rng() * 0.6))));
@@ -168,7 +175,7 @@ export class DeepView {
     this.charges = inst(chargeGeo(), plain, 14, group);
     this.buoys = inst(buoyGeo(), plain, 6, group);
     this.decoys = inst(decoyGeo(), plain, 8, group);
-    this.waves = inst(new THREE.TorusGeometry(1, 0.012, 4, 80).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }), 8, group);
+    this.waves = inst(new THREE.TorusGeometry(1, 0.012, 4, 80).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }), 14, group);
     this.all = [this.hunters, this.fish, this.charges, this.buoys, this.decoys, this.waves];
     // 빛줄기는 인스턴스마다 자리를 품은 판
     const rays = new THREE.InstancedBufferGeometry();
@@ -178,7 +185,7 @@ export class DeepView {
     rays.attributes.uv = plane.attributes.uv!;
     rays.setAttribute('aRay', new THREE.InstancedBufferAttribute(Float32Array.from({ length: 26 * 4 }, (_, i) => (i % 4 < 2 ? rng() * 420 : i % 4 === 2 ? 14 + rng() * 34 : rng())), 4));
     rays.instanceCount = 26;
-    const shafts = new THREE.Mesh(rays, rayMaterial(time));
+    const shafts = new THREE.Mesh(rays, rayMaterial(time, this.rays));
     shafts.frustumCulled = false;
     shafts.renderOrder = 3;
     group.add(this.surface, this.layer, bed, shafts, motes(time, mobile ? 260 : 520), this.trails.mesh, this.lights.mesh, this.whale, this.crown, this.pier);
@@ -221,7 +228,16 @@ export class DeepView {
     for (const m of [this.surface, this.layer]) m.position.set(camera.position.x, m === this.layer ? -DEPTH.layer : 0, camera.position.z);
     this.trails.forget(this.alive);
     this.trails.update(dt);
-    this.lights.update(this.glow, height);
+    // 불빛도 안개만큼 묻힌다. 멀면 아예 보이지 않는다.
+    const { x, y, z } = camera.position;
+    const seen = this.glow.map((p) => ({ ...p, s: p.s * Math.exp(-((Math.hypot(p.x - x, p.y - y, p.z - z) * this.fog) ** 2)) })).filter((p) => p.s > 0.5);
+    this.lights.update(seen, height);
+  }
+  /** 그 깊이의 흐림과 어두움을 입힌다 */
+  private dusk(fog: number, dim: number): void {
+    this.fog = fog;
+    this.rays.value = (ABYSS.fog / fog) ** 2;
+    for (const [m, base] of this.solids) m.color.copy(base).multiplyScalar(dim);
   }
   /** 뱃머리의 전조등과 사령탑의 등: 어두운 물에서 배의 앞뒤를 알려 준다 */
   private lamps(p: Spot & { yaw: number }, y: number): void {
@@ -244,8 +260,9 @@ export class DeepView {
   }
 
   /* ---------- 제3막 ---------- */
-  route(g: Route, dt: number, height: number, camera: THREE.Camera): void {
+  route(g: Route, dt: number, height: number, camera: THREE.Camera, murk: { fog: number; dim: number }): void {
     this.begin();
+    this.dusk(murk.fog, murk.dim);
     const { me } = g;
     const dive = g.crash.left ? -0.42 : me.climb * 0.16;
     this.pitch += (dive - this.pitch) * Math.min(1, dt * 1.6);
@@ -290,6 +307,9 @@ export class DeepView {
     }
     for (const p of g.puppets) this.puppet(p, p.t);
     for (const f of g.fish) this.torpedo(f.id, f, false);
+    for (const e of g.eels) this.torpedo(e.id + 3000, e, true);
+    // 우리 핑: 배에서 퍼져 나가는 세 겹의 물결
+    if (g.wave >= 0) for (const lag of [0, 40, 80]) this.wave({ x: me.x, y: -me.y, z: me.z }, Math.max(4, g.wave - lag), 0x6affd8, (1 - g.wave / (SONAR.range * 1.1)) * (1 - lag / 120));
     this.end(dt, height, camera);
   }
   private pitch = 0;
@@ -310,6 +330,7 @@ export class DeepView {
   /* ---------- 제4막의 물속 ---------- */
   last(g: Last, dt: number, height: number, camera: THREE.Camera): void {
     this.begin();
+    this.dusk(ABYSS.fog, 1);
     const { me, boss } = g;
     this.bank += (me.turn * 0.1 - this.bank) * Math.min(1, dt * 1.4);
     this.pitch = 0;

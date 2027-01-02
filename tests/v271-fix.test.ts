@@ -94,8 +94,8 @@ describe('두 손의 몸짓은 하는 일의 갈래마다 다르다', () => {
     }
     expect([...seen].sort()).toEqual([...order].sort());
   });
-  it('무력화는 서서 패널을 열고 끊고 뽑고 확인한다', () => {
-    expect(workNames('tamper')).toEqual(['패널', '절단', '분리', '확인']);
+  it('기계 장치 무력화는 서서 덮개를 열고 레버를 돌리고 신관을 뽑고 차단한다', () => {
+    expect(workNames('tamper')).toEqual(['덮개', '레버', '신관', '차단']);
     expect(workNames('tamper')).not.toEqual(workNames('bomb'));
     expect([0.1, 0.4, 0.7, 0.95].map((p) => workMotion('tamper', p, true, false).phase)).toEqual(['open', 'cut', 'pull', 'check']);
     expect(TAMPER.sink).toBeLessThan(PLANT.sink);
@@ -146,10 +146,10 @@ describe('시설마다 맞는 몸짓을 쓴다', () => {
     const motion = phasesAt(f, RAID.work + 0.2);
     const working = motion.filter((m) => m.vulnerable);
     expect(working.length).toBeGreaterThan(30);
-    expect(working.every((m) => m.kind === 'tamper')).toBe(true);
+    expect(working.every((m) => m.kind === 'hack')).toBe(true);
     expect(motion.some((m) => m.phase === 'kneel')).toBe(false);
-    expect(motion.some((m) => m.led || m.kneeling)).toBe(false);
-    expect(new Set(working.map((m) => m.phase))).toEqual(new Set(['open', 'cut', 'pull', 'check']));
+    expect(motion.some((m) => m.kneeling)).toBe(false);
+    expect(new Set(working.map((m) => m.phase))).toEqual(new Set(['device', 'cable', 'code', 'access']));
   });
   it('tel 작전의 지도는 확보 몸짓이다', () => {
     const f = start('tel');
@@ -160,25 +160,24 @@ describe('시설마다 맞는 몸짓을 쓴다', () => {
     expect(motion.some((m) => m.kind === 'take' && m.vulnerable && m.phase === 'lift')).toBe(true);
     expect(motion.some((m) => m.vulnerable && (m.kind === 'bomb' || m.phase === 'kneel'))).toBe(false);
   });
-  it('폭약을 붙이는 레이더만 폭탄 설치 몸짓이다', () => {
+  it('레이더는 해킹으로 폭약을 물려 놓고 물러난다', () => {
     const f = start('tel');
     f.to('sabotage');
     f.at('radar', 2.2);
     const motion = phasesAt(f, RAID.work + 0.2);
-    expect(motion.some((m) => m.kind === 'bomb' && m.phase === 'kneel' && m.kneeling)).toBe(true);
-    expect(motion.some((m) => m.kind === 'bomb' && m.phase === 'wire')).toBe(true);
-    expect(motion.some((m) => m.kind === 'bomb' && m.led)).toBe(true);
-    expect(motion.some((m) => m.kind === 'tamper' || m.kind === 'take')).toBe(false);
+    expect(motion.some((m) => m.kind === 'hack' && m.phase === 'cable')).toBe(true);
+    expect(motion.some((m) => m.kind === 'hack' && m.led)).toBe(true);
+    expect(motion.some((m) => m.vulnerable && m.kind !== 'hack')).toBe(false);
     expect(f.raid.site('radar')!.fuse).toBeGreaterThanOrEqual(0);
   });
   it('폭탄 설치 작전(stealth)에서도 무력화 시설은 다른 몸짓이다', () => {
     const f = start('stealth');
     f.to('sabotage');
-    for (const id of ['relay', 'generator'] as const) {
+    for (const [id, kind] of [['relay', 'hack'], ['generator', 'rig']] as const) {
       f.at(id);
       const motion = phasesAt(f, RAID.work * 0.5);
-      expect(motion.some((m) => m.kind === 'tamper' && m.vulnerable), id).toBe(true);
-      expect(motion.some((m) => m.vulnerable && m.kind !== 'tamper'), id).toBe(false);
+      expect(motion.some((m) => m.kind === kind && m.vulnerable), id).toBe(true);
+      expect(motion.some((m) => m.vulnerable && m.kind !== kind), id).toBe(false);
       expect(motion.some((m) => m.phase === 'kneel'), id).toBe(false);
     }
   });
@@ -288,5 +287,5 @@ describe('화면의 두 손도 갈래를 따로 그린다', () => {
     expect(viewmodel).not.toContain('charge: boolean');
     expect(viewmodel).not.toMatch(/charge\)/);
   });
-  it('판 번호는 0.28.1이다', () => expect(APP_VERSION).toBe('0.28.1'));
+  it('판 번호는 0.29.0이다', () => expect(APP_VERSION).toBe('0.29.0'));
 });

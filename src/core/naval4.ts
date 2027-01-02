@@ -1,5 +1,5 @@
 import { clamp, damp, lerp, wrapAngle, type Rng, type Vec3 } from './math';
-import { ahead, flat, relative, swing, yawOf, type NavalRules, type Spot } from './navalop';
+import { ahead, flat, Quarters, relative, swing, yawOf, type NavalRules, type Spot } from './navalop';
 
 /** 제4막 「마지막 카운트다운」의 국면: 물속의 저지 → 수면 돌파 → 하늘의 요격 → (놓치면) 재진입 */
 export const LAST_PHASES = ['count', 'breach', 'intercept', 'reentry', 'clear'] as const;
@@ -53,6 +53,7 @@ export type LastEvent =
   | { t: 'phase'; phase: LastPhase }
   | { t: 'tick'; left: number }
   | { t: 'half' }
+  | { t: 'quarters' }
   | { t: 'ten' }
   | { t: 'fire' }
   | { t: 'early' }
@@ -107,6 +108,7 @@ export class Last implements NavalRules {
   spearsLeft = 0;
   /** 요격 제원 0..1과, 지금 좇는 탄 */
   readonly track = { id: null as number | null, k: 0 };
+  readonly quarters = new Quarters();
   events: LastEvent[] = [];
   private next = 1;
   private fireT = 0;
@@ -256,6 +258,7 @@ export class Last implements NavalRules {
       this.eelT = RIPOSTE.every * (0.9 + this.rng() * 0.2);
       this.eels.push({ id: this.next++, x: boss.x, y: -boss.y, z: boss.z, yaw: yawOf(boss, me), t: 0, wired: false, lure: null });
       this.events.push({ t: 'hostile', yaw: yawOf(me, boss) });
+      if (!this.quarters.on) this.battle();
     }
     this.eels = this.eels.filter((e) => {
       e.t += dt;
@@ -278,8 +281,14 @@ export class Last implements NavalRules {
       if (flat(e, me) > NEST.r) return true;
       this.hp = Math.max(0, this.hp - RIPOSTE.damage);
       this.events.push({ t: 'hurt', at: { x: e.x, y: e.y, z: e.z }, by: 'torp' });
+      this.battle();
       return false;
     });
+  }
+
+  /** 적과 처음 맞닥뜨렸거나 맞았다 */
+  private battle(): void {
+    if (this.quarters.call(this.time)) this.events.push({ t: 'quarters' });
   }
 
   /* ---------- 하늘 ---------- */
@@ -410,6 +419,7 @@ export class Last implements NavalRules {
   step(dt: number): void {
     if (this.over) return;
     this.time += dt;
+    this.quarters.step(dt);
     if (this.phase === 'count') {
       const was = this.left;
       this.left = Math.max(0, this.left - dt);

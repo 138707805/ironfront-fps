@@ -11,6 +11,8 @@ import { clamp, lerp, mulberry32, smooth, type Vec3 } from './math';
 export const RAMP = { wait: 0.5, sec: 1.4, big: 4, len: CRAFT.ramp } as const;
 /** 배 한 척의 병력과 소형정의 병력, 뛰는 빠르기(램프 위와 모래, m/s), 첫 엄폐에서 엎드려 쏘는 시간 */
 export const ASSAULT = { squad: 8, ferry: 4, wade: 3.2, run: 4.8, pause: [2.4, 4.6], shots: 60 } as const;
+/** 엎드리며 표적 쪽으로, 일어나며 뛰는 쪽으로 몸을 돌리는 시간(초) */
+const SWING = 0.45;
 /** 병력이 뛰는 모래밭: 싸움터의 옆 울타리보다 바깥이고, 비탈의 진지 앞에서 멈춘다 */
 export const BEACHHEAD = { z: 58, x: -21 } as const;
 /** 옆 모래밭 비탈의 토치카. 병력과 서로 쏜다. */
@@ -101,16 +103,19 @@ export function trooperAt(i: number, t: number): TrooperPose {
   let u = t - q.leave;
   if (!(u >= 0)) return { x: homeOf(q.lander) + q.seat.x, y: CRAFT.deck, z: landOf(q.lander) + q.seat.z, state: 'aboard', yaw: 0, prone: 0 };
   let from = { x: homeOf(q.lander) + q.seat.x, z: landOf(q.lander) + q.seat.z };
+  // 후방 램프(+x)를 정면으로 보고 앞으로 뛰어내려, 엄폐할 때마다 맡은 토치카 쪽으로 돌아선다
+  let was = 0;
   for (const [leg, to] of q.path.entries()) {
     const sec = Math.hypot(to.x - from.x, to.z - from.z) / (leg ? ASSAULT.run : ASSAULT.wade);
     const yaw = -Math.atan2(to.z - from.z, to.x - from.x);
     if (u < sec) {
       const x = lerp(from.x, to.x, u / sec);
-      return { x, y: CRAFT.deck * clamp(1 - (x - bowOf(q.lander)) / RAMP.len, 0, 1), z: lerp(from.z, to.z, u / sec), state: 'charge', yaw, prone: leg ? smooth(sec - 0.35, sec, u) * (leg > 1 && !q.prone ? 0 : 1) : 0 };
+      return { x, y: CRAFT.deck * clamp(1 - (x - bowOf(q.lander)) / RAMP.len, 0, 1), z: lerp(from.z, to.z, u / sec), state: 'charge', yaw: lerp(was, yaw, smooth(0, SWING, u)), prone: leg ? smooth(sec - 0.35, sec, u) * (leg > 1 && !q.prone ? 0 : 1) : 0 };
     }
     u -= sec;
     const hold = leg === 1 ? q.pause : leg ? Infinity : 0;
-    if (u < hold) return { x: to.x, y: 0, z: to.z, state: 'fire', yaw: aim(q, to), prone: leg > 1 && !q.prone ? 0 : 1 - smooth(hold - 0.5, hold, u) };
+    was = hold ? aim(q, to) : yaw;
+    if (u < hold) return { x: to.x, y: 0, z: to.z, state: 'fire', yaw: lerp(yaw, was, smooth(0, SWING, u)), prone: leg > 1 && !q.prone ? 0 : 1 - smooth(hold - 0.5, hold, u) };
     u -= Math.min(u, hold);
     from = to;
   }

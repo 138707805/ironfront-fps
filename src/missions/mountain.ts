@@ -269,15 +269,17 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
     }
     const was = this.motion;
     const now = (this.motion = r.motion(m, sim));
-    // 두 손으로 하는 일은 갈래(폭탄 설치·무력화·확보)마다 다른 몸짓이다. 지금 하는 갈래를 화면에 그대로 넘긴다
+    // 두 손으로 하는 일은 갈래(폭탄 설치·교란기·해킹·기계·확보)마다 다른 몸짓이다. 지금 하는 갈래를 화면에 그대로 넘긴다
     vm.plant = now.vulnerable ? { motion: now } : null;
     if (now.vulnerable && now.phase !== was.phase) {
       const at = workSound(now);
       (at === 1 ? () => sound.thud(0.5, 0) : at === 2 ? () => sound.latch() : at === 3 ? () => sound.key() : () => sound.breech())();
     }
-    if (now.phase !== 'arm' && now.phase !== 'armed') return void (this.ledT = 0);
+    // 시계를 맞추거나 화면을 두드리는 동안에는 잦게, 다 놓은 폭약은 1초마다 운다
+    const beat = now.phase === 'armed' ? 1 : now.phase === 'arm' || now.phase === 'timer' || now.phase === 'code' ? 0.24 : 0;
+    if (!beat) return void (this.ledT = 0);
     if ((this.ledT -= dt) > 0) return;
-    this.ledT = now.phase === 'arm' ? 0.24 : 1;
+    this.ledT = beat;
     sound.tick(true);
   }
   private refuse(why: string): void {
@@ -957,7 +959,7 @@ export abstract class MountainFront<M extends MountainOp> extends SkyMission<Mou
     return {
       hp: p.hp,
       gauge: { label: w.alarm ? '발각' : `경계 ${Math.round(w.level)}%`, k: w.level / 100, level: w.alarm ? 'lock' : w.level > 38 ? 'hot' : '' },
-      data: [['시야', w.guards.some((g) => g.sees > 0) ? '보임' : '가림'], ['소리', v < 1 || low ? '조용' : v > 5 ? '큼' : '작음'], ['빛', w.light > 0.5 ? '밝음' : w.light > 0.1 ? '희미' : '어둠'], ['자세', this.motion.vulnerable && this.motion.kind !== 'bomb' ? '숙임' : this.motion.kneeling ? '무릎' : low ? '숙임' : '서기']],
+      data: [['시야', w.guards.some((g) => g.sees > 0) ? '보임' : '가림'], ['소리', v < 1 || low ? '조용' : v > 5 ? '큼' : '작음'], ['빛', w.light > 0.5 ? '밝음' : w.light > 0.1 ? '희미' : '어둠'], ['자세', this.motion.kneeling ? '무릎' : this.motion.vulnerable || low ? '숙임' : '서기']],
     };
   }
   private panel(m: M): SpecialHud {
